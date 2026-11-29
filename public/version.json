@@ -1,10 +1,16 @@
 {
   "product": "voter-list",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "9ed3c5d",
+  "commit": "4308e9f",
   "changes": [
+    {
+      "version": "0.9.0",
+      "commit": "4308e9f",
+      "releasedAt": null,
+      "notes": "Eligibility snapshot version 3, for the Attendance split (new, asked for with snapshotVersion=3; nothing existing changes). Version 3 adds each person's name, issuedTo (the e-mail ID of the Organizer who asked for the file) and the list's name, country and time zone to the signed body, and keeps every field of version 2; proxyEvent is optional (named: proxyEvent, proxyFor and proxiesFor as in version 2; not named: no proxy data). There is no team field. Only the Organizer of the list can ask: a co-organizer gets 403, a voter or a signed-out visitor 401, an uploaded attendance list 404, an open list 409, an erased list 410; the role is checked again inside the snapshot code, and issuedTo is always the caller. The file holds names and e-mail IDs, so it is personal data, and a consumer must pin the list's public key. A request that names no version still gets version 1 (or 2 with proxyEvent), byte for byte as before, and old signed files still verify. Schema docs/snapshot-v3.json and a signed made-up example docs/snapshot-v3.example.json; guide in docs/SNAPSHOT.md. No migration. Not deployed yet."
+    },
     {
       "version": "0.8.0",
       "commit": "9ed3c5d",

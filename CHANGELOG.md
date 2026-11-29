@@ -2,6 +2,21 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.9.0 - not deployed yet (IST)
+
+The commit field names `4308e9f`, the feature commit this release was built on (the parent of the bump commit). Release date: blank until it is deployed.
+
+Eligibility snapshot version 3, first step of giving Attendance its own repository (slice V1 of PLAN-AT1). One new way to ask for the snapshot; every existing address, the final list's fingerprint and every signed snapshot issued before work as before. No migration.
+
+- New: `GET /api/v/<link>/snapshot?asOf=YYYY-MM-DD&snapshotVersion=3` gives version 3. It adds, inside the signed body, each person's `name`, `issuedTo` (the e-mail ID of the Organizer who asked) and `list` (`name`, `country`, `tzOffsetMin`), and keeps every field of version 2. There is no `team` field: co-organizers are invited again by the product that reads the file.
+- `proxyEvent` in version 3: optional. Named, the file carries `proxyEvent`, `proxyFor` and `proxiesFor` as version 2 does. Not named, there is no proxy data (`proxyFor` is null, the proxy tables are not read), as in version 1.
+- Who may ask is the same as for version 1, or stricter: only the Organizer of the list, signed in as staff. A co-organizer gets 403, a voter or a signed-out visitor 401, an Organizer of another list 404, an uploaded attendance list 404, an open list 409 `not_frozen`, an erased list 410 `erased`. The role is checked again inside the snapshot code, and `issuedTo` is always the caller (after a list is handed over, the new Organizer's e-mail ID, not the person who made the list). Same hourly limit (60 per list, all versions together). The audit line `snapshot.issued` is the same, with one extra word `version: 3` for version 3 only; no names and no e-mail IDs.
+- Unchanged: a request that names no version, or any value other than the exact `3`, gets version 1 (or version 2 with `proxyEvent`), byte for byte as before. `docs/snapshot-v1.json` and `docs/snapshot-v2.json` are untouched. The verifier now accepts versions 1, 2 and 3; each signs with its own prefix.
+- Personal data: version 3 carries names and e-mail IDs. Keep the file only where the Organizer chose to, never in a public place or a code repository, and a consumer must pin the list's public key.
+- Files for the other repositories: `docs/snapshot-v3.json` (the schema, `additionalProperties` false) and `docs/snapshot-v3.example.json` (a made-up signed example with its test key; `sample.example` addresses only; made by `scripts/gen-snapshot-fixture-v3.ts`). Plain guide: `docs/SNAPSHOT.md`.
+- Tests: `test/snapshot-v3.test.ts` (13 cases) and two files of expected answers in `test/fixtures/` written by the code before this change. One older test changed: `test/snapshot.test.ts` used 3 as its example of an unknown version; it now uses 4, because 3 is a known version.
+- Not done: the Attendance side (reading the file, its own sign-in and audit), the other slices of PLAN-AT1, a list of the co-organizers in the file (decision D4 says no), and deployment.
+
 ## 0.8.0 - not deployed yet (IST)
 
 The commit field names `9ed3c5d`, the feature commit this release was built on (the parent of the bump commit). Release date: blank until it is deployed.
