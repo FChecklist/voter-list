@@ -64,8 +64,11 @@ describe("the pages", () => {
     expect(bad).toEqual([]);
   });
 
-  test("the voter page and the organizer page each move top to bottom in seven steps", () => {
+  test("the voter page and the organizer page each move top to bottom in seven steps (the voter page has one more, Appoint a proxy, from proxy-voter.js)", () => {
     expect((read("public/assets/voter.js").match(/mk\("/g) ?? []).length).toBe(7);
+    expect((read("public/assets/proxy-voter.js").match(/key: "proxy"/g) ?? []).length).toBe(1);
+    expect(read("public/v/index.html")).toContain("/assets/proxy-voter.js");
+    expect(read("public/index.html")).toContain("/assets/proxy-organizer.js");
     expect((read("public/assets/organizer.js").match(/mk\("(setup|share|team|review|checks|draft|frozen)"/g) ?? []).length).toBe(7);
   });
 });

@@ -9,6 +9,7 @@ import { mountElections } from "./elections-routes";
 import * as lists from "./lists";
 import { mountMeetings } from "./meeting-routes";
 import * as orders from "./orders";
+import { mountProxies } from "./proxies-routes";
 import { RULES } from "./model";
 import { overview } from "./overview";
 import * as publish from "./publish";
@@ -102,7 +103,7 @@ route("GET", "/api/v/:slug/proof", async (r) => json(await publish.publicProof(r
 // eligibility snapshot contract v1: the frozen final list for one date, signed. Personal data (e-mail IDs): only the Organizer of the list, signed in as staff (cookie vl); a voter's sign-in (vlm) never opens it
 route("GET", "/api/v/:slug/snapshot", async (r) => {
   const society = await slugList(r); const s = await staffSession(r);
-  return json(await publish.eligibilitySnapshot(await staffCtx(r.env, r.now, s.email, society.id), r.url.searchParams.get("asOf")));
+  return json(await publish.eligibilitySnapshot(await staffCtx(r.env, r.now, s.email, society.id), r.url.searchParams.get("asOf"), r.url.searchParams.get("proxyEvent")));
 });
 
 route("POST", "/api/v/:slug/start", async (r) => {
@@ -205,6 +206,8 @@ route("POST", "/api/lists/:sid/attendance/sessions/:aid/close", async (r) => { c
 
 // elections (dark unless ELECTIONS_ENABLED is "1"): the addresses are in elections-routes.ts
 mountElections({ route, json, staff, voter, slug: slugList, publicCache: PUBLIC_CACHE });
+// proxy register: the voter's step "Appoint a proxy" and the Organizer's review (the addresses are in proxies-routes.ts)
+mountProxies({ route, json, file, staff, voter });
 // results (dark until RESULTS_ENABLED is "1"): a closed meeting or election, the declared result made from it, and what the public may see of it
 route("POST", "/api/lists/:sid/results/closings", async (r) => json(await results.enterClosing(await resultsStaff(r), await r.body()), 201));
 route("GET", "/api/lists/:sid/results/closings", async (r) => json(await results.listClosings(await resultsStaff(r))));

@@ -1,10 +1,16 @@
 {
   "product": "voter-list",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "ad2d4e7",
+  "commit": "9ed3c5d",
   "changes": [
+    {
+      "version": "0.8.0",
+      "commit": "9ed3c5d",
+      "releasedAt": null,
+      "notes": "Proxy register (VL-3): a person on the approved list appoints one holder for one meeting or election, with the signed form; the Organizer approves it or sends it back with a reason, as with records; a revocation is a new append-only row. No limit is built in: the cap per holder, the days until a proxy runs out, the hours before the event for lodging, the barred roles and the form requirement are typed by the Organizer or passed in from a rule pack, and until they are set nothing can be lodged. The form is personal data (same size limit, same erasure; only the Organizer and the person who appointed can open it). When the rules bar a role the person lodging must choose a barred role (refused) or none of these, and the Organizer must answer that the holder is not in a barred role before approving (server and database enforce both). A proxy that would run out before the event is refused. A request without proxyEvent is the plain snapshotVersion 1 file, unchanged and with no proxy data; a request naming the meeting or election gets proxyFor and proxiesFor as snapshotVersion 2 (docs/snapshot-v2.json). Old signed snapshots still verify. New migration 0020_proxies.sql: apply 0019 then 0020 before the code. Voter page step 8, Organizer section under More, plain guide in docs/PROXIES.md. Not deployed yet."
+    },
     {
       "version": "0.7.0",
       "commit": "ad2d4e7",
