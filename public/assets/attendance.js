@@ -115,7 +115,7 @@
     const showPreview = () => {
       const x = S.sheet; if (!x) return;
       const sk = x.skipped; const bad = sk.noEmail + sk.noUnit + sk.badUnit + sk.noName + sk.duplicate;
-      window.VL.fill(note, el("p", { class: "note ok" }, window.VL.plural(x.willAdd, "person", "people"), " will be added. ", window.VL.plural(bad, "row"), " will be left out."),
+      window.VL.fill(note, x.rights && x.rights.wouldRefuse ? el("p", { class: "note bad" }, x.rights.wouldRefuse) : null, el("p", { class: "note ok" }, window.VL.plural(x.willAdd, "person", "people"), " will be added. ", window.VL.plural(bad, "row"), " will be left out."),
         bad ? el("ul", { class: "small" }, Object.keys(sk).filter((k) => sk[k]).map((k) => el("li", {}, window.VL.plural(sk[k], "row"), ": ", x.why[k]))) : null);
     };
     out.append(el("label", { for: "ut" }, "Name of the list"), title, el("label", { for: "uc" }, "Country"), country, el("label", { for: "uf" }, "How to bring in the rows"), fmt,

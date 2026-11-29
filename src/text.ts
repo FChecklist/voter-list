@@ -39,10 +39,19 @@ export function unitDisplay(s: string): string {
   return t.length <= 12 ? t.toUpperCase() : t;
 }
 
+/** The trim of a name, in one pass from each end. The pattern it replaces, a leading and a trailing run of white space and `.,;:'"-_*#` joined by "|" and anchored with ^ and $, took time that grows with the SQUARE of a long run of those characters (the trailing half starts again at every character of the run),
+ *  so a 100,000-character cell took 15 seconds. The result is the same (white space counts as in the pattern class for white space); the time is proportional to the length. */
+const NAME_LEAD = ".,;:'\"-_*#", NAME_TRAIL = ",;:'\"-_*#";
+function trimRuns(t: string, lead: string, trail: string): string {
+  let a = 0, b = t.length;
+  while (a < b && (lead.includes(t[a]!) || /\s/.test(t[a]!))) a++;
+  while (b > a && (trail.includes(t[b - 1]!) || /\s/.test(t[b - 1]!))) b--;
+  return t.slice(a, b);
+}
 const SMALL = new Set(["of", "de", "da", "di", "bin", "bint", "al", "van", "von"]);
 /** Title case ONLY when the whole name is upper case or lower case (shouted or lazily typed); a mixed-case name is left alone. */
 export function cleanName(s: string): { value: string; mended: boolean } {
-  const t = squeeze(s).replace(/^[\s.,;:'"\-_*#]+|[\s,;:'"\-_*#]+$/g, "");
+  const t = trimRuns(squeeze(s), NAME_LEAD, NAME_TRAIL);
   const letters = t.replace(/[^A-Za-z]/g, "");
   if (letters.length >= 3 && !/[^\x00-\x7F]/.test(t) && (letters === letters.toUpperCase() || letters === letters.toLowerCase())) {
     const v = t.toLowerCase().replace(/(^|[\s'\-.])([a-z])/g, (_m, a: string, b: string) => a + b.toUpperCase());
@@ -51,6 +60,9 @@ export function cleanName(s: string): { value: string; mended: boolean } {
   }
   return { value: t, mended: t !== s };
 }
+
+/** The "=" padding taken off the end of a base64 text, in one pass (the pattern `/=+$/` took time that grows with the square of a run of "=": 100,000 of them took 13 seconds, a 12 MB request hours). */
+export const stripPadding = (s: string): string => { let e = s.length; while (e > 0 && s.charCodeAt(e - 1) === 61) e--; return s.slice(0, e); };
 
 export interface Cleaned<T> { value: T; ok: boolean; mended: boolean; problem?: string }
 
@@ -76,8 +88,11 @@ export function cleanEmail(s: string): Cleaned<string> {
   const raw = squeeze(s);
   if (!raw) return { value: "", ok: false, mended: false, problem: "missing" };
   if ((raw.match(/@/g) ?? []).length > 1) return { value: raw, ok: false, mended: false, problem: "two e-mail IDs in one box" };
-  const v = raw.replace(/^mailto:/i, "").replace(/^<|>$/g, "").replace(/[.,;:]+$/g, "").toLowerCase();
-  const ok = EMAIL_RE.test(v) && v.length <= 120 && !v.includes("..") && !v.startsWith(".");
+  // the trailing `/[.,;:]+$/` was a loop over the rest of the text for every character of a long run (quadratic); now one pass back from the end, and the length is tested before the pattern runs
+  let v = raw.replace(/^mailto:/i, "").replace(/^<|>$/g, "");
+  let end = v.length; while (end > 0 && ".,;:".includes(v[end - 1]!)) end--;
+  v = v.slice(0, end).toLowerCase();
+  const ok = v.length <= 120 && EMAIL_RE.test(v) && !v.includes("..") && !v.startsWith(".");
   return { value: ok ? v : raw, ok, mended: ok && v !== raw, problem: ok ? undefined : "does not look like an e-mail ID" };
 }
 

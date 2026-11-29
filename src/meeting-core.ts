@@ -40,9 +40,17 @@ export interface Person { name: string; email: string }
 /** Control characters are removed before anything else is looked at. */
 export const noControls = (v: unknown) => String(v ?? "").replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g, "");
 
+/** Spaces and tabs taken off the end of every line, in one pass. The pattern it replaces (a run of spaces or tabs followed by a line break, global) read to the end of a long run of spaces for every space in it:
+ *  time grew with the SQUARE of the run (100,000 spaces took 8 seconds, the 12 MB a request may hold, hours). The text it gives is the same. */
+export function trimLineEnds(s: string): string {
+  const lines = s.split("\n");
+  for (let i = 0; i < lines.length - 1; i++) { const l = lines[i]!; let e = l.length; while (e > 0 && (l.charCodeAt(e - 1) === 32 || l.charCodeAt(e - 1) === 9)) e--; if (e < l.length) lines[i] = l.slice(0, e); }
+  return lines.join("\n");
+}
+
 /** Longer text with paragraphs (minutes): line breaks stay, control characters go, no phone numbers or e-mail IDs, and more than one blank line is squeezed. */
 export function longText(v: unknown, what: string, min: number, max: number): string {
-  const t = noControls(v).replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  const t = trimLineEnds(noControls(v)).replace(/\n{3,}/g, "\n\n").trim();
   if (t.length < min || t.length > max) throw new HttpError(400, `Please write ${what} in ${min} to ${max} letters.`, "bad_text");
   noContactDetails(t, what);
   return t;

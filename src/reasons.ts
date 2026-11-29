@@ -4,6 +4,7 @@ import { scanPublic } from "./vendor/masking";
 
 /** Phone numbers, e-mail IDs and links (also written with spaces, Hindi digits or "(at)") have no place in a reason. */
 export const hasContact = (t: string): boolean => {
+  if (t.length > 1000) return true; // no reason or note is this long (the callers cut it to 120 first); the patterns below must never run over long text (the domain pattern is quadratic in a long run), so it is refused as if it held a contact
   if (scanPublic(t).length > 0) return true;
   if (/\S@\S|\(at\)|\[at\]|https?:|www\.|\b[\w-]+\.(com|in|org|net|co|me|io|ly|gl|app)\b/i.test(t)) return true;
   // a run of digits in any script, even with spaces, dashes, dots or brackets between them (a phone number); dates and amounts are far shorter

@@ -409,7 +409,9 @@ describe("4. Hindi for the texts the server builds", () => {
       { name: "xl/workbook.xml", data: te.encode('<workbook><sheets><sheet name="S" r:id="(("/></sheets></workbook>') },
       { name: "xl/_rels/workbook.xml.rels", data: te.encode('<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>') },
     ]);
-    for (const base64 of ["@@@@", Buffer.from(crafted).toString("base64")]) { const r = await post({ base64 }); expect(r.status, base64.slice(0, 8)).toBe(400); expect(r.json.code).toBe("bad_file"); expect(r.json.error).toBe(EM.ERR.badFile); }
+    // 0.10.0: the sheet id is now looked for as plain text (it used to be put into a regular expression), so the crafted workbook no longer makes the reader fail; it gets the reader's own message for a sheet that is not there
+    { const r = await post({ base64: "@@@@" }); expect(r.status).toBe(400); expect(r.json.code).toBe("bad_file"); expect(r.json.error).toBe(EM.ERR.badFile); }
+    { const r = await post({ base64: Buffer.from(crafted).toString("base64") }); expect(r.status).toBe(400); expect(r.json.error).toBe("The first sheet of the Excel file could not be found."); expect(hasHindi(r.json.error)).toBe(true); }
     const own = await post({ base64: "AAAA" }); expect(own.json.error).toBe("This does not look like an Excel (.xlsx) file."); expect(hasHindi(own.json.error)).toBe(true);
     expect(hasHindi(EM.ERR.badFile)).toBe(true);
   });
@@ -419,7 +421,7 @@ describe("4. Hindi for the texts the server builds", () => {
     const block = /NEEDS NATIVE REVIEW[^\n]*\n([\s\S]*?)END NEEDS NATIVE REVIEW/.exec(src)?.[1] ?? "";
     const rows = [...block.matchAll(/^\s*\/\/\s+(\d+)\.\s+(".*")\s*$/gm)].map((m) => ({ n: Number(m[1]), text: JSON.parse(m[2]!) as string }));
     const listed = rows.map((r) => r.text);
-    const added = [...PAGE_TEXTS_ADDED, EM.ERR.onePerEmail, EM.ERR.closedMeanwhile, EM.ERR.alreadyClosed, CODE_LIMIT_HOUR, CODE_LIMIT_DAY, CONFLICT, SOMETHING_WRONG, RECORD_FIXED, ...EM.UPLOAD_ERRORS, ...EM.NO_CONTACT, ...Object.keys(EM.COUNTRY_TZ), "3 of 10"];
+    const added = [...PAGE_TEXTS_ADDED, EM.ERR.onePerEmail, EM.ERR.closedMeanwhile, EM.ERR.alreadyClosed, CODE_LIMIT_HOUR, CODE_LIMIT_DAY, CONFLICT, SOMETHING_WRONG, RECORD_FIXED, ...EM.UPLOAD_ERRORS.filter((m) => !EM.LIMIT_ERRORS.includes(m)), ...EM.NO_CONTACT, ...Object.keys(EM.COUNTRY_TZ), "3 of 10"]; // the six limit messages of 0.10.0 have their own block in hi.js (the next test)
     const expected = [...new Set(added)];
     expect(expected.length).toBe(added.length); // no line is counted twice
     expect(expected.length).toBe(40); // 5 page texts, 8 messages built in the server and the log, 3 for a phone number or e-mail ID, 14 from the sheet reader, 9 countries, "3 of 10"

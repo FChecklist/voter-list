@@ -482,6 +482,14 @@
     //   39. "This page could not be opened just now. Nothing was changed. Please try again."
     //   40. "Try again"
     // ---- END NEEDS NATIVE REVIEW ----------------------------------------------------------------------------------------------------
+    // ---- version 0.10.0: six more lines for the limits of one Excel file (src/error-messages.ts LIMIT_ERRORS). Written without a native Hindi reader: one must read them before release. ----
+    //   1. "This Excel file has more than 400,000 cells. Please split the list."
+    //   2. "This Excel file has more than 100,000 rows. Please split the list."
+    //   3. "This Excel file has more than 400,000 shared strings. Please split the list."
+    //   4. "This Excel file has more than 65,000 cell styles. Please save it again without the extra formatting."
+    //   5. "This Excel file has more than 1,000 number formats. Please save it again without the extra formatting."
+    //   6. "A row has more than 1,000 columns. Please remove the extra columns."
+    // ---- end of the version 0.10.0 lines ----
     // Server messages built in the sign-in code, the signed log and the sheet reader (a native Hindi reader should check these too)
     "This e-mail ID has already marked one person present in this session. An e-mail ID counts as one person, even on more than one flat. To mark someone else, please ask the Organizer or a co-organizer.": "इस ई-मेल आईडी से इस सत्र में एक व्यक्ति की उपस्थिति पहले ही दर्ज हो चुकी है। एक ई-मेल आईडी एक व्यक्ति गिनी जाती है, चाहे वह एक से ज़्यादा फ़्लैट में हो। किसी और की उपस्थिति दर्ज कराने के लिए कृपया आयोजक या सह-आयोजक से कहिए।",
     "This session was closed at the same moment.": "यह सत्र ठीक उसी समय बंद कर दिया गया।",
@@ -500,6 +508,12 @@
     "This Excel file has too many parts.": "इस Excel फ़ाइल में बहुत ज़्यादा हिस्से हैं।",
     "The Excel file is damaged.": "Excel फ़ाइल ख़राब है।",
     "This Excel file expands to an unreasonable size.": "यह Excel फ़ाइल खुलने पर बहुत ज़्यादा बड़ी हो जाती है।",
+    "This Excel file has more than 400,000 cells. Please split the list.": "इस Excel फ़ाइल में 4,00,000 से ज़्यादा खाने हैं। कृपया सूची को बाँट लीजिए।",
+    "This Excel file has more than 100,000 rows. Please split the list.": "इस Excel फ़ाइल में 1,00,000 से ज़्यादा पंक्तियाँ हैं। कृपया सूची को बाँट लीजिए।",
+    "This Excel file has more than 400,000 shared strings. Please split the list.": "इस Excel फ़ाइल में 4,00,000 से ज़्यादा साझा पाठ हैं। कृपया सूची को बाँट लीजिए।",
+    "This Excel file has more than 65,000 cell styles. Please save it again without the extra formatting.": "इस Excel फ़ाइल में 65,000 से ज़्यादा खाना-शैलियाँ हैं। कृपया फ़ालतू फ़ॉर्मैटिंग हटाकर इसे फिर सहेजिए।",
+    "This Excel file has more than 1,000 number formats. Please save it again without the extra formatting.": "इस Excel फ़ाइल में 1,000 से ज़्यादा संख्या-रूप हैं। कृपया फ़ालतू फ़ॉर्मैटिंग हटाकर इसे फिर सहेजिए।",
+    "A row has more than 1,000 columns. Please remove the extra columns.": "एक पंक्ति में 1,000 से ज़्यादा कॉलम हैं। कृपया फ़ालतू कॉलम हटा दीजिए।",
     "This Excel file uses a compression this reader does not know.": "यह Excel फ़ाइल ऐसे ढंग से सिकोड़ी गई है जिसे यह प्रोग्राम पढ़ नहीं सकता।",
     "This Excel file is larger than 8 MB. Please split the list.": "यह Excel फ़ाइल 8 MB से बड़ी है। कृपया सूची को बाँट लीजिए।",
     "The first sheet of the Excel file could not be found.": "Excel फ़ाइल की पहली शीट नहीं मिली।",
