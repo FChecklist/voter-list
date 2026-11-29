@@ -61,7 +61,7 @@ describe("0.9.0 took minutes for a few kilobytes; now these take a fraction of a
   test("the minutes text (longText) of 100,000 spaces and an x: 0.9.0 took 8.4 s (40,000: 1.3 s)", async () => {
     expect(await ms(() => longText(" ".repeat(100_000) + "x", "the minutes", 1, 20_000))).toBeLessThan(300);
   });
-  test("a CSV row of 3 million commas, or a heading row of 1.5 million columns, is refused at once with a plain message (0.9.0 read every cell: 2.7 s and 160 MB)", async () => {
+  test("a CSV row of 3 million commas, or a heading row of 1.5 million columns, is refused at once with a plain message (0.9.0 read every cell: 2.8 s and 145 MB)", async () => {
     const t0 = performance.now();
     await expect(parseUpload({ format: "csv", text: HEAD + "A-1" + ",".repeat(2_000_000) }, IN)).rejects.toThrow("A row has more than 1,000 columns. Please remove the extra columns.");
     expect(performance.now() - t0).toBeLessThan(500);
