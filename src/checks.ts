@@ -1,9 +1,9 @@
 // The checks: the whole rule book in one pure function. Errors stop a publish; warnings do not (they need one plain confirm press).
 // Also computes who may vote, weights and shares, and the fingerprint of a list. No I/O here, so it is tested exhaustively.
 import { canonical } from "./vendor/canonical";
-import { sha256Hex } from "./vendor/crypto";
+import { sha256Hex, signMessage, verifyMessage } from "./vendor/crypto";
 import { maskPhone } from "./vendor/masking";
-import { EQUAL_WEIGHT, ruleOf, type ListRow, type Settings } from "./model";
+import { EQUAL_WEIGHT, ruleOf, SNAPSHOT_VERSION, type ListRow, type Settings, type SignedSnapshot, type SnapshotBody } from "./model";
 import { DUES_REASON, OTHER_CHOSEN, PENDING_REASON, publicOk, reasonText, ruleReason, type PublicMode, type ReasonKind } from "./reasons";
 import { capLabel, cleanEmail, cleanMobile, editDistance, nameKey } from "./text";
 
@@ -200,4 +200,47 @@ export function diffLists(before: ListRow[], after: ListRow[]): RowDiff {
   }
   for (const [k, rs] of A) if (!B.has(k)) d.removed.push(rs[0]!.unit);
   return d;
+}
+
+// ------------------------------------------------------------------------------------------------------------------ eligibility snapshot (VL-2)
+
+/**
+ * Whether a person is in arrears on one date. The dues cut-off is the date by which dues must be paid.
+ *   dues check off, or no cut-off date: null (the list does not say)
+ *   asOf before the cut-off: false (nothing is due yet)
+ *   asOf on or after the cut-off: true unless a dues date is given and it is on or before asOf
+ * Dates are YYYY-MM-DD. No number of days of grace is used here: a bar after some days comes from the rule pack (a later change), never from this code.
+ */
+export function arrearsAt(duesPaidOn: string | null, s: Pick<Settings, "duesEnabled" | "duesCutoff">, asOf: string): boolean | null {
+  if (!s.duesEnabled || !s.duesCutoff) return null;
+  if (asOf < s.duesCutoff) return false;
+  return !(duesPaidOn && duesPaidOn <= asOf);
+}
+
+const snapshotBodyOf = (d: SignedSnapshot | SnapshotBody): SnapshotBody => { const { snapshotFingerprint: _f, signature: _s, ...body } = d as SignedSnapshot; return body as SnapshotBody; };
+export const snapshotFingerprint = (body: SnapshotBody): Promise<string> => sha256Hex("voter-list/snapshot/v1\n" + canonical(body as never));
+const snapshotSigMessage = (listId: string, fp: string) => `voter-list/snapshot-sig/v1\n${listId}\n${fp}`;
+
+/** Fingerprint and sign a snapshot body with the list's own Ed25519 key (the key of the signed audit log). */
+export async function signSnapshot(body: SnapshotBody, privateKey: string, publicKey: string): Promise<SignedSnapshot> {
+  const fp = await snapshotFingerprint(body);
+  return { ...body, snapshotFingerprint: fp, signature: { algorithm: "Ed25519", publicKey, sig: await signMessage(privateKey, snapshotSigMessage(body.listId, fp)) } };
+}
+
+/**
+ * What a consumer runs. `trustedPublicKey` is the list's public key the consumer already holds (from /api/public-key); the key written inside the snapshot is
+ * never trusted on its own, or anyone could re-sign a changed snapshot with their own key. An unsigned snapshot, a wrong version, a changed field and a key that is not the trusted one are all refused.
+ */
+export async function verifySnapshot(doc: unknown, trustedPublicKey: string): Promise<{ ok: boolean; problem: string }> {
+  const d = doc as SignedSnapshot | null;
+  if (!d || typeof d !== "object") return { ok: false, problem: "not a snapshot" };
+  if (d.snapshotVersion !== SNAPSHOT_VERSION) return { ok: false, problem: "unknown snapshotVersion" };
+  const sg = d.signature;
+  if (!sg || typeof sg.sig !== "string" || !sg.sig || typeof d.snapshotFingerprint !== "string") return { ok: false, problem: "unsigned" };
+  if (sg.algorithm !== "Ed25519") return { ok: false, problem: "unknown algorithm" };
+  if (sg.publicKey !== trustedPublicKey) return { ok: false, problem: "signed with a key that is not the trusted key" };
+  let fp: string; try { fp = await snapshotFingerprint(snapshotBodyOf(d)); } catch { return { ok: false, problem: "the snapshot cannot be read" }; }
+  if (fp !== d.snapshotFingerprint) return { ok: false, problem: "fingerprint does not match the content" };
+  if (!(await verifyMessage(trustedPublicKey, snapshotSigMessage(d.listId, fp), sg.sig))) return { ok: false, problem: "bad signature" };
+  return { ok: true, problem: "" };
 }

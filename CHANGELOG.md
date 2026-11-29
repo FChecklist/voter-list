@@ -2,6 +2,20 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.7.0 - not deployed yet (IST)
+
+The commit field names `ad2d4e7`, the feature commit this release was built on (the parent of the bump commit). Release date: blank until it is deployed.
+
+Eligibility snapshot contract v1. A new address only; every existing address, the live preview and the final list's fingerprint work as before.
+
+- New: `GET /api/v/<link>/snapshot?asOf=YYYY-MM-DD` returns the frozen final list for one date as one signed JSON file (`snapshotVersion` 1) that Attendance, Meetings and Elections can all read. For each person: e-mail ID, unit, capacity, canVote, canAttend, weight (in thousandths), weight basis, arrears flag at that date and proxy link. With it: the list fingerprint, a snapshot fingerprint and an Ed25519 signature made with the list's own key (the key of the signed audit trail).
+- Refused with 409 `not_frozen` until the list is frozen (and again after it is reopened). Bad or missing dates get 400.
+- Personal data, never public: only the Organizer of the list, signed in as staff, can ask. A co-organizer gets 403, a voter signed in on the common link or a signed-out visitor gets 401, an Organizer of another list gets 404. The answer is never cached. Each issue is one signed audit line (date, fingerprints and counts, no names or e-mail IDs).
+- Arrears at a date: nothing is due before the dues cut-off; from the cut-off on, a person is in arrears unless a dues date on or before that date is on the record. No number of days of grace is used (that comes from the rule pack in a later change).
+- Not available yet, so the field is there and is null (never invented): the weight basis (head, unit or share value; a list stores only equal or unequal weight), and the proxy link (the proxy register is a later change). The arrears flag is null when the dues check is off, and for a list frozen before this version (its dues dates were not kept).
+- New migration `0019_snapshot_dues.sql`: the dues date is kept with each line of a final list from now on. The final list's own fingerprint is unchanged.
+- Files for the other repositories: `docs/snapshot-v1.json` (the schema) and `docs/snapshot-v1.example.json` (a made-up signed example with its public key). How a consumer verifies: `docs/SNAPSHOT.md`. Tests: `test/snapshot.test.ts`.
+
 ## 0.6.0 - not deployed yet (IST)
 
 Elections, first chunks and the fixes after three audit rounds. The commit field names `0123e5e8`, the merge of main that this release was built on (the parent of the bump commit). Before the merge with main this was two notes, 0.4.0 and 0.4.1; they are one release now because main had moved on to 0.5.0. The migration is `0018_elections.sql` (it was `0012_elections.sql`; attendance uses 0012 to 0015, Results 0016, Meetings 0017).

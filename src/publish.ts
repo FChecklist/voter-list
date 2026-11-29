@@ -4,9 +4,9 @@
 // Also the public side (masked list, proof of the signature) and the exports.
 import { HttpError, rateLimit } from "./auth";
 import { commit, guardChanged, pubUnit, staffActor, auditEntries } from "./audit";
-import { runChecks, shortFingerprint, type CheckReport } from "./checks";
+import { arrearsAt, runChecks, shortFingerprint, signSnapshot, type CheckReport } from "./checks";
 import { uid, type D1Stmt, type Env } from "./db";
-import { ruleOf, RULES } from "./model";
+import { ruleOf, RULES, SNAPSHOT_VERSION, type SignedSnapshot, type SnapshotPerson } from "./model";
 import { noContactDetails, msToLocal } from "./lists";
 import { buildRoll, enrolOpen, need, seesFull, settingsOf, type RollLine, type SocietyRow, type StaffCtx } from "./store";
 import { fmtMilli } from "./checks";
@@ -26,7 +26,7 @@ export const pubMobile = (m: string) => { const d = m.replace(/\D/g, ""); return
 export const pubEmail = (e: string) => { const c = Array.from(e.trim()); return c.length < 6 || !e.includes("@") ? "********" : "********" + c.slice(-4).join(""); };
 
 // ------------------------------------------------------------------------------------------------------------------ the checks
-export interface Snap { unit: string; unitKey: string; name: string; capacity: string; mobile: string; email: string; proxyFor: string; isVoter: boolean; weightMilli: number; canAttend: boolean; canVote: boolean; reasonPublic: string; reasonFull: string }
+export interface Snap { unit: string; unitKey: string; name: string; capacity: string; mobile: string; email: string; proxyFor: string; isVoter: boolean; weightMilli: number; canAttend: boolean; canVote: boolean; reasonPublic: string; reasonFull: string; duesPaidOn: string | null }
 
 /** The list's own state: who is on it now, the report of the checks, and the one line per person a publication would hold. */
 export async function rollReport(env: Env, society: SocietyRow, maskNames = false) {
@@ -41,7 +41,7 @@ export async function rollReport(env: Env, society: SocietyRow, maskNames = fals
     const rs = [...u.rows].sort((a, b) => Number(auth.has(b.id)) - Number(auth.has(a.id)) || a.rowNo - b.rowNo);
     for (const r of rs) {
       const p = auth.get(r.id), isVoter = !!p;
-      snaps.push({ unit: pubUnit(u.unit), unitKey: u.unitKey, name: roll.rows[r.id - 1]!.name, capacity: r.capacity ?? "", mobile: roll.rows[r.id - 1]!.mobile, email: r.email, proxyFor: proxy.get(r.id)?.proxyFor ?? "", isVoter, weightMilli: isVoter ? u.weightMilli : 0, canAttend: !!p && p.canAttend, canVote: !!p && p.canVote, reasonPublic: why.get(r.id)?.publicReason ?? "", reasonFull: why.get(r.id)?.reason ?? "" });
+      snaps.push({ unit: pubUnit(u.unit), unitKey: u.unitKey, name: roll.rows[r.id - 1]!.name, capacity: r.capacity ?? "", mobile: roll.rows[r.id - 1]!.mobile, email: r.email, proxyFor: proxy.get(r.id)?.proxyFor ?? "", isVoter, weightMilli: isVoter ? u.weightMilli : 0, canAttend: !!p && p.canAttend, canVote: !!p && p.canVote, reasonPublic: why.get(r.id)?.publicReason ?? "", reasonFull: why.get(r.id)?.reason ?? "", duesPaidOn: r.duesPaidOn });
     }
   }
   return { roll, report, snaps };
@@ -78,7 +78,7 @@ export async function checksView(ctx: StaffCtx, find = "") {
 }
 
 // ------------------------------------------------------------------------------------------------------------------ publications
-export interface PubRow { id: string; society_id: string; kind: "draft" | "frozen"; seq: number; event_name: string; event_type: string; cutoff_at: number | null; rule_code: number; weight_mode: string; dues_enabled: number; dues_cutoff: string | null; units: number; people: number; voters: number; total_weight_milli: number; not_included: number; fingerprint: string; audit_seq: number; published_by: string; published_at: number }
+export interface PubRow { id: string; society_id: string; kind: "draft" | "frozen"; seq: number; event_name: string; event_type: string; cutoff_at: number | null; rule_code: number; weight_mode: string; dues_enabled: number; dues_cutoff: string | null; units: number; people: number; voters: number; total_weight_milli: number; not_included: number; fingerprint: string; audit_seq: number; published_by: string; published_at: number; dues_recorded: number }
 
 async function pubFingerprint(kind: string, cutoffAt: number | null, event: string, s: SocietyRow, snaps: Snap[]): Promise<string> {
   const body = snaps.map((r) => [r.unit, r.name, r.capacity, r.mobile, r.email, r.proxyFor, r.isVoter ? 1 : 0, r.weightMilli, r.canAttend ? 1 : 0, r.canVote ? 1 : 0]);
@@ -87,13 +87,13 @@ async function pubFingerprint(kind: string, cutoffAt: number | null, event: stri
 
 function pubStatements(env: Env, society: SocietyRow, id: string, kind: "draft" | "frozen", meta: { eventName: string; eventType: string; cutoffAt: number | null; fp: string; by: string; now: number; notIncluded: number }, snaps: Snap[], report: CheckReport): D1Stmt[] {
   const db = env.DB, sid = society.id;
-  const stmts: D1Stmt[] = [db.prepare(`INSERT INTO publications (id, society_id, kind, seq, event_name, event_type, cutoff_at, rule_code, weight_mode, dues_enabled, dues_cutoff, units, people, voters, total_weight_milli, not_included, fingerprint, audit_seq, published_by, published_at)
-    VALUES (?, ?, ?, (SELECT IFNULL(MAX(seq), 0) + 1 FROM publications WHERE society_id = ? AND kind = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT IFNULL(MAX(seq), 0) + 1 FROM audit_entries WHERE society_id = ?), ?, ?)`)
+  const stmts: D1Stmt[] = [db.prepare(`INSERT INTO publications (id, society_id, kind, seq, event_name, event_type, cutoff_at, rule_code, weight_mode, dues_enabled, dues_cutoff, units, people, voters, total_weight_milli, not_included, fingerprint, audit_seq, published_by, published_at, dues_recorded)
+    VALUES (?, ?, ?, (SELECT IFNULL(MAX(seq), 0) + 1 FROM publications WHERE society_id = ? AND kind = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT IFNULL(MAX(seq), 0) + 1 FROM audit_entries WHERE society_id = ?), ?, ?, 1)`)
     .bind(id, sid, kind, sid, kind, meta.eventName, meta.eventType, meta.cutoffAt, society.rule_code, society.weight_mode, society.dues_enabled, society.dues_enabled ? society.dues_cutoff : null, report.summary.units, snaps.length, report.summary.canVote, report.summary.totalWeightMilli, meta.notIncluded, meta.fp, sid, meta.by, meta.now)];
   for (let i = 0; i < snaps.length; i += 400) {
-    const chunk = snaps.slice(i, i + 400).map((r, k) => [i + k + 1, r.unit, r.unitKey, r.name, r.capacity, r.mobile, r.email, r.proxyFor, r.isVoter ? 1 : 0, r.weightMilli, r.canAttend ? 1 : 0, r.canVote ? 1 : 0, r.reasonPublic, r.reasonFull]);
-    stmts.push(db.prepare(`INSERT INTO publication_rows (society_id, publication_id, seq, unit, unit_key, name, capacity, mobile, email, proxy_for, is_voter, weight_milli, can_attend, can_vote, reason_public, reason_full)
-      SELECT ?, ?, json_extract(j.value,'$[0]'), json_extract(j.value,'$[1]'), json_extract(j.value,'$[2]'), json_extract(j.value,'$[3]'), json_extract(j.value,'$[4]'), json_extract(j.value,'$[5]'), json_extract(j.value,'$[6]'), json_extract(j.value,'$[7]'), json_extract(j.value,'$[8]'), json_extract(j.value,'$[9]'), json_extract(j.value,'$[10]'), json_extract(j.value,'$[11]'), json_extract(j.value,'$[12]'), json_extract(j.value,'$[13]') FROM json_each(?) j ORDER BY j.key`).bind(sid, id, JSON.stringify(chunk)));
+    const chunk = snaps.slice(i, i + 400).map((r, k) => [i + k + 1, r.unit, r.unitKey, r.name, r.capacity, r.mobile, r.email, r.proxyFor, r.isVoter ? 1 : 0, r.weightMilli, r.canAttend ? 1 : 0, r.canVote ? 1 : 0, r.reasonPublic, r.reasonFull, r.duesPaidOn]);
+    stmts.push(db.prepare(`INSERT INTO publication_rows (society_id, publication_id, seq, unit, unit_key, name, capacity, mobile, email, proxy_for, is_voter, weight_milli, can_attend, can_vote, reason_public, reason_full, dues_paid_on)
+      SELECT ?, ?, json_extract(j.value,'$[0]'), json_extract(j.value,'$[1]'), json_extract(j.value,'$[2]'), json_extract(j.value,'$[3]'), json_extract(j.value,'$[4]'), json_extract(j.value,'$[5]'), json_extract(j.value,'$[6]'), json_extract(j.value,'$[7]'), json_extract(j.value,'$[8]'), json_extract(j.value,'$[9]'), json_extract(j.value,'$[10]'), json_extract(j.value,'$[11]'), json_extract(j.value,'$[12]'), json_extract(j.value,'$[13]'), json_extract(j.value,'$[14]') FROM json_each(?) j ORDER BY j.key`).bind(sid, id, JSON.stringify(chunk)));
   }
   return stmts;
 }
@@ -268,7 +268,7 @@ export async function publicProof(env: Env, society: SocietyRow, pubId?: string)
   const [e] = await auditEntries(env, society.id, { from: p.audit_seq, limit: 1 });
   let linesMatch: boolean | null = null;
   if (!society.erased_at && p.kind === "frozen") { // a draft may change (a withdrawn voter's line is cleared), so only a final list can be re-checked line by line
-    const snaps: Snap[] = rows.map((r) => ({ unit: r.unit, unitKey: "", name: r.name, capacity: r.capacity, mobile: r.mobile, email: r.email, proxyFor: r.proxy_for, isVoter: !!r.is_voter, weightMilli: r.weight_milli, canAttend: !!r.can_attend, canVote: !!r.can_vote, reasonPublic: "", reasonFull: "" }));
+    const snaps: Snap[] = rows.map((r) => ({ unit: r.unit, unitKey: "", name: r.name, capacity: r.capacity, mobile: r.mobile, email: r.email, proxyFor: r.proxy_for, isVoter: !!r.is_voter, weightMilli: r.weight_milli, canAttend: !!r.can_attend, canVote: !!r.can_vote, reasonPublic: "", reasonFull: "", duesPaidOn: null }));
     const s = { ...society, rule_code: p.rule_code, weight_mode: p.weight_mode, dues_enabled: p.dues_enabled, dues_cutoff: p.dues_cutoff } as SocietyRow;
     linesMatch = (await pubFingerprint(p.kind, p.kind === "frozen" ? p.cutoff_at : null, p.kind === "frozen" ? p.event_name.toLowerCase() + "|" + p.event_type : "", s, snaps)) === p.fingerprint;
   }
@@ -277,3 +277,41 @@ export async function publicProof(env: Env, society: SocietyRow, pubId?: string)
   return { kind: p.kind, seq: p.seq, fingerprint: p.fingerprint, linesMatchFingerprint: linesMatch, signature: { valid: entryOk, entryCarriesFingerprint: sameFp, auditSeq: p.audit_seq, entry: e ?? null, publicKey, algorithm: "Ed25519" }, ok: entryOk && sameFp && linesMatch !== false };
 }
 export { RULES, fmtMilli, pubUnit };
+
+// ------------------------------------------------------------------------------------------------------------------ eligibility snapshot contract v1 (VL-2)
+const isDate = (s: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s); if (!m) return false; const d = new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!)); return d.getUTCFullYear() === +m[1]! && d.getUTCMonth() === +m[2]! - 1 && d.getUTCDate() === +m[3]!; };
+
+/**
+ * The frozen final list, read for one date, signed with the list's Ed25519 key. It holds e-mail IDs, so it is personal data: only the Organizer of the list may ask (a Host, a voter, a
+ * stranger and a signed-out visitor are refused), and it is refused until the list is frozen. Each issue is written to the signed audit trail (counts only, no names).
+ * `asOf` is a date YYYY-MM-DD; the arrears flag of each person is worked out for that date from the dues dates kept with the final list.
+ */
+export async function eligibilitySnapshot(ctx: StaffCtx, asOf: string | null): Promise<SignedSnapshot> {
+  need(ctx, "snapshot");
+  const { env, society } = ctx;
+  if (society.erased_at) throw new HttpError(410, "This list's personal data has been erased.", "erased");
+  if (society.phase !== "frozen") throw new HttpError(409, "The list is not frozen yet. A snapshot is made only from the final list.", "not_frozen");
+  if (!asOf || !isDate(asOf)) throw new HttpError(400, "Please give the date as YYYY-MM-DD (asOf).", "as_of");
+  await rateLimit(env, `snapshot:${society.id}`, 60, 3_600_000, ctx.now);
+  const p = await env.DB.prepare("SELECT * FROM publications WHERE society_id = ? AND kind = 'frozen' ORDER BY seq DESC LIMIT 1").bind(society.id).first<PubRow>();
+  if (!p || p.cutoff_at === null || (p.event_type !== "meeting" && p.event_type !== "election")) throw new HttpError(409, "The list is not frozen yet. A snapshot is made only from the final list.", "not_frozen");
+  const rows = (await env.DB.prepare("SELECT seq, unit, unit_key, capacity, email, is_voter, weight_milli, can_attend, can_vote, dues_paid_on FROM publication_rows WHERE publication_id = ? ORDER BY seq").bind(p.id).all<{ seq: number; unit: string; unit_key: string; capacity: string; email: string; is_voter: number; weight_milli: number; can_attend: number; can_vote: number; dues_paid_on: string | null }>()).results;
+  // the same rule as the checks: a person with no dues date takes the latest date given for the unit
+  const unitDues = new Map<string, string>();
+  for (const r of rows) if (r.dues_paid_on && (unitDues.get(r.unit_key) ?? "") < r.dues_paid_on) unitDues.set(r.unit_key, r.dues_paid_on);
+  const rules = { duesEnabled: !!p.dues_enabled, duesCutoff: p.dues_enabled ? p.dues_cutoff : null };
+  const people: SnapshotPerson[] = rows.map((r) => ({
+    emailId: r.email, unit: r.unit, capacity: r.capacity, canVote: !!r.can_vote, canAttend: !!r.can_attend, weightMilli: r.weight_milli, weightBasis: null,
+    arrears: p.dues_recorded ? arrearsAt(r.dues_paid_on ?? unitDues.get(r.unit_key) ?? null, rules, asOf) : null, proxyFor: null,
+  }));
+  const body = {
+    snapshotVersion: SNAPSHOT_VERSION, asOf, listId: society.id, event: { name: p.event_name, type: p.event_type as "meeting" | "election" },
+    frozenList: { id: p.id, seq: p.seq, fingerprint: p.fingerprint, cutoffAt: p.cutoff_at, auditSeq: p.audit_seq },
+    rules: { weightMode: p.weight_mode as "equal" | "unequal", duesEnabled: rules.duesEnabled, duesCutoff: rules.duesCutoff, duesDatesKept: !!p.dues_recorded },
+    issuedAt: ctx.now, people,
+    counts: { people: people.length, canVote: people.filter((x) => x.canVote).length, canAttend: people.filter((x) => x.canAttend).length, inArrears: people.filter((x) => x.arrears === true).length },
+  } as const;
+  const signed = await signSnapshot(body as never, env.SIGNING_KEY, await publicKeyFromPrivate(env.SIGNING_KEY));
+  await commit(env, society.id, [], "snapshot.issued", await staffActor(env, ctx.email, ctx.role), { pub: p.id, asOf, snapshot: signed.snapshotFingerprint, people: people.length, inArrears: body.counts.inArrears }, ctx.now);
+  return signed;
+}
