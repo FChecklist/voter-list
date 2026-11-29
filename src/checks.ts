@@ -3,7 +3,7 @@
 import { canonical } from "./vendor/canonical";
 import { sha256Hex, signMessage, verifyMessage } from "./vendor/crypto";
 import { maskPhone } from "./vendor/masking";
-import { EQUAL_WEIGHT, ruleOf, SNAPSHOT_VERSION, type ListRow, type Settings, type SignedSnapshot, type SnapshotBody } from "./model";
+import { EQUAL_WEIGHT, ruleOf, SNAPSHOT_VERSIONS, type ListRow, type Settings, type SignedSnapshot, type SnapshotBody } from "./model";
 import { DUES_REASON, OTHER_CHOSEN, PENDING_REASON, publicOk, reasonText, ruleReason, type PublicMode, type ReasonKind } from "./reasons";
 import { capLabel, cleanEmail, cleanMobile, editDistance, nameKey } from "./text";
 
@@ -218,13 +218,14 @@ export function arrearsAt(duesPaidOn: string | null, s: Pick<Settings, "duesEnab
 }
 
 const snapshotBodyOf = (d: SignedSnapshot | SnapshotBody): SnapshotBody => { const { snapshotFingerprint: _f, signature: _s, ...body } = d as SignedSnapshot; return body as SnapshotBody; };
-export const snapshotFingerprint = (body: SnapshotBody): Promise<string> => sha256Hex("voter-list/snapshot/v1\n" + canonical(body as never));
-const snapshotSigMessage = (listId: string, fp: string) => `voter-list/snapshot-sig/v1\n${listId}\n${fp}`;
+// Each version has its own signing prefix, so a version 2 file can never be passed off as version 1 (or the other way round) by changing the number: the fingerprint would not match.
+export const snapshotFingerprint = (body: SnapshotBody): Promise<string> => sha256Hex(`voter-list/snapshot/v${body.snapshotVersion}\n` + canonical(body as never));
+const snapshotSigMessage = (version: number, listId: string, fp: string) => `voter-list/snapshot-sig/v${version}\n${listId}\n${fp}`;
 
 /** Fingerprint and sign a snapshot body with the list's own Ed25519 key (the key of the signed audit log). */
 export async function signSnapshot(body: SnapshotBody, privateKey: string, publicKey: string): Promise<SignedSnapshot> {
   const fp = await snapshotFingerprint(body);
-  return { ...body, snapshotFingerprint: fp, signature: { algorithm: "Ed25519", publicKey, sig: await signMessage(privateKey, snapshotSigMessage(body.listId, fp)) } };
+  return { ...body, snapshotFingerprint: fp, signature: { algorithm: "Ed25519", publicKey, sig: await signMessage(privateKey, snapshotSigMessage(body.snapshotVersion, body.listId, fp)) } };
 }
 
 /**
@@ -234,13 +235,13 @@ export async function signSnapshot(body: SnapshotBody, privateKey: string, publi
 export async function verifySnapshot(doc: unknown, trustedPublicKey: string): Promise<{ ok: boolean; problem: string }> {
   const d = doc as SignedSnapshot | null;
   if (!d || typeof d !== "object") return { ok: false, problem: "not a snapshot" };
-  if (d.snapshotVersion !== SNAPSHOT_VERSION) return { ok: false, problem: "unknown snapshotVersion" };
+  if (!(SNAPSHOT_VERSIONS as readonly unknown[]).includes(d.snapshotVersion)) return { ok: false, problem: "unknown snapshotVersion" };
   const sg = d.signature;
   if (!sg || typeof sg.sig !== "string" || !sg.sig || typeof d.snapshotFingerprint !== "string") return { ok: false, problem: "unsigned" };
   if (sg.algorithm !== "Ed25519") return { ok: false, problem: "unknown algorithm" };
   if (sg.publicKey !== trustedPublicKey) return { ok: false, problem: "signed with a key that is not the trusted key" };
   let fp: string; try { fp = await snapshotFingerprint(snapshotBodyOf(d)); } catch { return { ok: false, problem: "the snapshot cannot be read" }; }
   if (fp !== d.snapshotFingerprint) return { ok: false, problem: "fingerprint does not match the content" };
-  if (!(await verifyMessage(trustedPublicKey, snapshotSigMessage(d.listId, fp), sg.sig))) return { ok: false, problem: "bad signature" };
+  if (!(await verifyMessage(trustedPublicKey, snapshotSigMessage(d.snapshotVersion, d.listId, fp), sg.sig))) return { ok: false, problem: "bad signature" };
   return { ok: true, problem: "" };
 }

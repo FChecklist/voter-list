@@ -18,7 +18,11 @@ export const PX = {
   needForm: "Please add the signed proxy form (a PDF, JPG or PNG, 400 KB at most). The rules ask for it.",
   notOnList: "You are not on the approved list for this one, so you cannot appoint a proxy. Please enrol first, or wait for the list team to approve.",
   cannotVote: "The list team has marked you as not allowed to vote, so there is nothing to hand to a proxy. Please ask the Organizer.",
-  capFull: "This person already acts for the most people the rules allow, so they cannot take another proxy. Please choose someone else.",
+  capFull: "This person cannot take a proxy for this one. Please choose someone else.", // neutral on purpose: it does not say why, so it does not tell a member that another person already holds a full set
+  capFullOrganizer: "This holder already acts for the most people the rules allow, so this one cannot be approved.",
+  needRoleChoice: "Please say whether the person who will act for you is in one of the roles the rules bar. Choose one of the roles, or \"none of these\".",
+  needRoleCheck: "Please answer whether the holder is in one of the roles the rules bar. Approve only if the holder is not in any of them.",
+  endsBeforeEvent: "A proxy signed on that date would run out before the meeting or voting. Please sign a new form closer to the date.",
   alreadyHave: "You already have a proxy for this one. Please revoke it first if you want to appoint someone else.",
   decided: "This proxy has already been decided or revoked.",
   ownDecision: "A reviewer cannot approve or send back a proxy that they appointed themselves. Please ask the Organizer.",
@@ -66,7 +70,7 @@ export function parseRules(raw: unknown): ProxyRules {
   const expiryDays = need("expiryDays", whole(pick(o, "expiryDays"), 1, 3660));
   const lodgeHours = need("lodgeHours", whole(pick(o, "lodgeHours"), 0, 8760));
   const br = pick(o, "bannedRoles");
-  const bannedRoles = need("bannedRoles", Array.isArray(br) && br.length <= 30 && br.every((x) => typeof x === "string" && roleWord(x).length >= 2 && roleWord(x).length <= 40) ? [...new Set((br as string[]).map(roleWord))].sort() : null);
+  const bannedRoles = need("bannedRoles", Array.isArray(br) && br.length <= 30 && br.every((x) => typeof x === "string" && roleWord(x).length >= 2 && roleWord(x).length <= 40 && roleWord(x) !== NO_BARRED_ROLE) ? [...new Set((br as string[]).map(roleWord))].sort() : null);
   const formRequired = need("formRequired", yesNo(pick(o, "formRequired")));
   const countInQuorum = need("countInQuorum", yesNo(pick(o, "countInQuorum")));
   const separateBallots = need("separateBallots", yesNo(pick(o, "separateBallots")));
@@ -86,11 +90,24 @@ export const isDate = (s: string): boolean => { const m = /^(\d{4})-(\d{2})-(\d{
 export const addDays = (date: string, n: number): string => new Date(Date.parse(date + "T00:00:00Z") + n * 86_400_000).toISOString().slice(0, 10);
 export const dayOf = (ms: number, tzOffsetMin: number): string => new Date(ms + tzOffsetMin * 60_000).toISOString().slice(0, 10);
 
-/** True when the role the principal declared is one of the barred roles: the whole text, or any whole word of it, matches. */
+/** A role word with a plural folded away ("managers" = "manager"), so a plural does not get round a barred role. */
+const singular = (w: string): string => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w);
+const folded = (s: string): string => roleWord(s).split(" ").map(singular).join(" ");
+/** True when the free words the principal typed match a barred role: the whole text, or any whole word of it (a plural counts). This is information for the Organizer; the explicit choice is the real control. */
 export function isBannedRole(declared: string, banned: string[]): boolean {
-  const d = roleWord(declared); if (!d) return false;
+  const d = folded(declared); if (!d) return false;
   const words = d.split(" ");
-  return banned.some((b) => d === b || words.includes(b) || (b.includes(" ") && ` ${d} `.includes(` ${b} `)));
+  return banned.map(folded).some((b) => d === b || words.includes(b) || (b.includes(" ") && ` ${d} `.includes(` ${b} `)));
+}
+
+/** What the person lodging chose when the rules bar any role: "none" (none of these) or one of the barred roles. Anything else, or nothing, is not an answer. */
+export const NO_BARRED_ROLE = "none";
+export function checkRoleChoice(banned: string[], choice: unknown): Problem | null {
+  if (!banned.length) return null;
+  const c = typeof choice === "string" ? roleWord(choice) : "";
+  if (c === NO_BARRED_ROLE) return null;
+  if (c && banned.includes(c)) return { status: 409, code: "banned_role", message: PX.banned };
+  return { status: 400, code: "need_role_choice", message: PX.needRoleChoice };
 }
 
 export interface LodgeFacts { nowMs: number; tzOffsetMin: number; appointedOn: string; eventAt: number; holderRole: string; hasDoc: boolean }
@@ -100,6 +117,7 @@ export function checkLodge(rules: ProxyRules, f: LodgeFacts): Problem | null {
   const today = dayOf(f.nowMs, f.tzOffsetMin);
   if (!isDate(f.appointedOn) || f.appointedOn > today) return { status: 400, code: "bad_date", message: PX.badDate };
   if (addDays(f.appointedOn, rules.expiryDays) < today) return { status: 409, code: "run_out", message: PX.runOut };
+  if (addDays(f.appointedOn, rules.expiryDays) < dayOf(f.eventAt, f.tzOffsetMin)) return { status: 409, code: "ends_before_event", message: PX.endsBeforeEvent };
   if (f.nowMs > f.eventAt - rules.lodgeHours * 3_600_000) return { status: 409, code: "late", message: PX.late };
   if (isBannedRole(f.holderRole, rules.bannedRoles)) return { status: 409, code: "banned_role", message: PX.banned };
   if (rules.formRequired && !f.hasDoc) return { status: 400, code: "need_form", message: PX.needForm };

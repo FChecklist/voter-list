@@ -19,7 +19,7 @@
       `A proxy runs out ${r.expiryDays} ${r.expiryDays === 1 ? "day" : "days"} after the date on the form.`,
       r.lodgeHours ? `It must be lodged at least ${r.lodgeHours} ${r.lodgeHours === 1 ? "hour" : "hours"} before the meeting starts or the voting opens.` : "It must be lodged before the meeting starts or the voting opens.",
       r.formRequired ? `The signed form is needed${r.formName ? " (" + r.formName + ")" : ""}.` : null,
-      r.bannedRoles.length ? `A person who is a ${r.bannedRoles.join(", ")} of the society cannot act as a proxy.` : null].filter(Boolean);
+      r.bannedRoles.length ? `A person who is a ${r.bannedRoles.join(", ")} of the society cannot act as a proxy. You are asked to say which, if any, the person is.` : null].filter(Boolean);
     return el("ul", { class: "small" }, bits.map((b) => el("li", {}, b)));
   }
 
@@ -49,12 +49,15 @@
     const ev = el("select", { id: "px-ev" }, d.events.map((e) => el("option", { value: e.kind + ":" + e.id }, `${KIND[e.kind]}: ${e.title}, ${when(e.startsAt)} (lodge by ${when(e.lodgeBy)})`)));
     const holder = el("input", { id: "px-holder", type: "email", autocomplete: "off", required: true, maxlength: "120", placeholder: "name@example.com" });
     const role = el("input", { id: "px-role", type: "text", autocomplete: "off", maxlength: "40", placeholder: "for example neighbour, relative" });
+    // when the rules bar any role the person must answer: one of the barred roles (refused) or "none of these". No answer is chosen for them.
+    const choice = r.bannedRoles.length ? el("select", { id: "px-rolechoice", required: true }, [["", "Choose..."], ...r.bannedRoles.map((x) => [x, "This person is a " + x]), ["none", "None of these: this person is not in any of these roles"]].map(([v, l]) => el("option", { value: v, selected: false }, l))) : null;
     const date = el("input", { id: "px-date", type: "date", required: true, value: d.today, max: d.today });
     const file = el("input", { id: "px-file", type: "file", accept: ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" });
     const btn = el("button", { class: "btn brass big", type: "submit" }, "Lodge this proxy");
     return el("form", { on: { submit: async (e) => {
       e.preventDefault(); err.clear();
       const f = file.files[0];
+      if (choice && !choice.value) { err.show("Please say whether the person is in one of the roles the rules bar. Choose one, or \"None of these\"."); return; }
       if (r.formRequired && !f) { err.show("Please choose the signed form first."); return; }
       if (f && f.size > 400 * 1024) { err.show("That file is larger than 400 KB. Please use a smaller scan or photo."); return; }
       const mime = f ? f.type || (/\.pdf$/i.test(f.name) ? "application/pdf" : "") : "";
@@ -64,14 +67,15 @@
         try {
           const b64 = f ? await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1] || ""); fr.onerror = () => no(new Error("That file could not be read.")); fr.readAsDataURL(f); }) : "";
           const [kind, id] = ev.value.split(":");
-          await api("POST", A("/proxies"), { scopeKind: kind, scopeId: id, holderEmail: holder.value, holderRole: role.value, appointedOn: date.value, filename: f ? f.name : "", mime, base64: b64 });
+          await api("POST", A("/proxies"), { scopeKind: kind, scopeId: id, holderEmail: holder.value, holderRole: role.value, holderRoleChoice: choice ? choice.value : "", appointedOn: date.value, filename: f ? f.name : "", mime, base64: b64 });
           toast("Lodged. The Organizer will check it."); await load(redraw);
         } catch (x) { err.show(x.message); }
       });
     } } },
     el("label", { for: "px-ev" }, "Which meeting or election?"), ev,
     el("label", { for: "px-holder" }, "E-mail ID of the person who will act for you"), holder,
-    el("label", { for: "px-role" }, "What is this person in the society, if anything?"), role,
+    choice ? el("label", { for: "px-rolechoice" }, "Is this person in one of the roles the rules bar?") : null, choice,
+    el("label", { for: "px-role" }, "Anything else the Organizer should know about this person in the society? (optional)"), role,
     el("label", { for: "px-date" }, "Date the form was signed"), date,
     el("label", { for: "px-file" }, r.formRequired ? "The signed form (PDF, JPG or PNG, 400 KB at most)" : "The signed form, if you have one (PDF, JPG or PNG, 400 KB at most)"), file,
     el("p", { class: "tiny muted" }, "Please cover any Aadhaar or other ID number before you add a photo or scan. The form is kept like the other documents of this list: only the Organizer and you can open it."),

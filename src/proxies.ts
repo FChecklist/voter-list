@@ -11,10 +11,13 @@ import { checkDoc, voterActor, type VoterCtx } from "./records";
 import { need, onList, type SocietyRow, type StaffCtx, type VoterRow } from "./store";
 import { cleanEmail } from "./text";
 import { maskEmail } from "./vendor/masking";
-import { addDays, checkLodge, dayOf, inForceOn, parseRules, PX, shownState, type ProxyRules, type StoredState } from "./proxies-core";
+import { addDays, checkLodge, checkRoleChoice, dayOf, inForceOn, NO_BARRED_ROLE, parseRules, PX, shownState, type ProxyRules, type StoredState } from "./proxies-core";
+import { proxyTablesExist, usedDocBytes } from "./proxy-tables";
 
 export { PX };
 
+/** Abuse protection, not a rule of any law: attempts of every kind per person per day, and lodgings that got as far as the insert per person per day. */
+const TRIES_PER_DAY = 200, LODGES_PER_DAY = 20;
 const SCOPES = ["meeting", "election"] as const;
 type Scope = (typeof SCOPES)[number];
 const STATE_TEXT = { sent: "With the Organizer", approved: "Approved", sent_back: "Sent back", revoked: "Revoked", expired: "Run out" } as const;
@@ -24,7 +27,7 @@ interface RulesRow {
   clause: string; source_url: string; confidence: string; set_at: number;
 }
 export interface ProxyRow {
-  id: string; society_id: string; scope_kind: Scope; scope_id: string; principal_email: string; principal_unit: string; holder_email: string; holder_role: string;
+  id: string; society_id: string; scope_kind: Scope; scope_id: string; principal_email: string; principal_unit: string; holder_email: string; holder_role: string; role_answer: "none" | "not_asked";
   appointed_on: string; expires_on: string; lodged_at: number; event_at: number; state: StoredState;
 }
 const rulesOf = (r: RulesRow): ProxyRules => ({
@@ -82,7 +85,7 @@ const view = (s: SocietyRow, p: Full, now: number, who: "principal" | "organizer
     id: p.id, scopeKind: p.scope_kind, scopeId: p.scope_id, state: shown, stateText: STATE_TEXT[shown], appointedOn: p.appointed_on, expiresOn: p.expires_on, lodgedAt: p.lodged_at,
     holderRole: p.holder_role, hasForm: p.docs > 0, formName: who === "holder" ? null : p.docName, formSize: who === "holder" ? null : p.docSize, reason: p.state === "sent_back" || p.state === "revoked" ? p.reason : "",
     ...(who === "holder" ? { principalUnit: p.principal_unit, principalEmail: maskEmail(p.principal_email) } : { holderEmail: p.holder_email }),
-    ...(who === "organizer" ? { principalEmail: p.principal_email, principalUnit: p.principal_unit, approvedAt: p.approvedTs, revokedAt: p.revokedTs } : {}),
+    ...(who === "organizer" ? { principalEmail: p.principal_email, principalUnit: p.principal_unit, approvedAt: p.approvedTs, revokedAt: p.revokedTs, roleChoice: p.role_answer, roleDeclared: p.role_answer === "none" ? "None of the barred roles" : "Not asked (the rules barred no role then)" } : {}),
     canRevoke: who !== "holder" && (p.state === "sent" || p.state === "approved"),
   };
 };
@@ -114,13 +117,15 @@ export async function mine(c: VoterCtx) {
   };
 }
 
-export interface LodgeInput { scopeKind: string; scopeId: string; holderEmail: string; holderRole: string; appointedOn: string; filename: string; mime: string; base64: string }
+export interface LodgeInput { scopeKind: string; scopeId: string; holderEmail: string; holderRole: string; holderRoleChoice: string; appointedOn: string; filename: string; mime: string; base64: string }
 /** The principal (signed in on the common link) lodges a proxy. Every limit is checked here against the rules, and again by the database inside the same insert. */
 export async function lodge(c: VoterCtx, i: LodgeInput) {
   notErased(c.society);
   const rules = await getRules(c.env, c.society.id);
   if (!rules) throw new HttpError(409, PX.noRules, "no_rules");
-  await rateLimit(c.env, `proxy-lodge:${c.society.id}:${c.email}`, 20, 86_400_000, c.now);
+  // abuse protection in two parts: every attempt counts against a large daily limit; only an attempt that passes every check and reaches the insert counts against the small lodge limit below,
+  // so a few refusals (a wrong date, a missing form) can never lock a person out of lodging
+  await rateLimit(c.env, `proxy-try:${c.society.id}:${c.email}`, TRIES_PER_DAY, 86_400_000, c.now);
   if (!(SCOPES as readonly string[]).includes(i.scopeKind) || !i.scopeId) throw new HttpError(400, PX.badScope, "bad_scope");
   const scope = await scopeFacts(c.env, c.society.id, i.scopeKind, i.scopeId);
   if (!scope) throw new HttpError(404, PX.scopeGone, "scope_gone");
@@ -135,7 +140,9 @@ export async function lodge(c: VoterCtx, i: LodgeInput) {
   if (holder.value === c.email) throw new HttpError(400, PX.ownHolder, "own_holder");
   const hasDoc = !!i.base64;
   const f = hasDoc ? await checkDoc({ docType: "Proxy Nomination Form", filename: i.filename, mime: i.mime, base64: i.base64 }) : null;
-  const holderRole = String(i.holderRole ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+  const holderRole = String(i.holderRole ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40); // free words: information for the Organizer only
+  const noRole = checkRoleChoice(rules.bannedRoles, i.holderRoleChoice); // the explicit choice is the control: a barred role, nothing, or an unknown value is refused
+  if (noRole) throw new HttpError(noRole.status, noRole.message, noRole.code);
   const bad = checkLodge(rules, { nowMs: c.now, tzOffsetMin: c.society.tz_offset_min, appointedOn: String(i.appointedOn ?? ""), eventAt: scope.eventAt, holderRole, hasDoc });
   if (bad) throw new HttpError(bad.status, bad.message, bad.code);
   const appointedOn = String(i.appointedOn);
@@ -144,14 +151,12 @@ export async function lodge(c: VoterCtx, i: LodgeInput) {
   const mineLive = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM proxy_now n WHERE ${live} AND n.principal_email = ?`).bind(c.society.id, scope.kind, scope.id, appointedOn, c.email).first<{ n: number }>();
   if ((mineLive?.n ?? 0) > 0) throw new HttpError(409, PX.alreadyHave, "already_have");
   const held = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM proxy_now n WHERE ${live} AND n.holder_email = ?`).bind(c.society.id, scope.kind, scope.id, appointedOn, holder.value).first<{ n: number }>();
-  if ((held?.n ?? 0) >= rules.maxPerHolder) throw new HttpError(409, PX.capFull, "cap_full");
-  if (f) {
-    const used = (await c.env.DB.prepare("SELECT (SELECT IFNULL(SUM(size), 0) FROM voter_docs WHERE society_id = ?1) + (SELECT IFNULL(SUM(size), 0) FROM proxy_docs WHERE society_id = ?1) AS n").bind(c.society.id).first<{ n: number }>())?.n ?? 0;
-    if (used + f.bytes.length > 100 * 1024 * 1024) throw new HttpError(409, PX.docSpace, "docs_full");
-  }
+  if ((held?.n ?? 0) >= rules.maxPerHolder) throw new HttpError(409, PX.capFull, "holder_unavailable"); // neutral wording and code: see PX.capFull
+  if (f && (await usedDocBytes(c.env, c.society.id)) + f.bytes.length > 100 * 1024 * 1024) throw new HttpError(409, PX.docSpace, "docs_full");
+  await rateLimit(c.env, `proxy-lodge:${c.society.id}:${c.email}`, LODGES_PER_DAY, 86_400_000, c.now);
   const id = uid("px");
-  const stmts = [c.env.DB.prepare("INSERT INTO proxies (id, society_id, scope_kind, scope_id, principal_email, principal_unit, holder_email, holder_role, appointed_on, expires_on, lodged_at, event_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .bind(id, c.society.id, scope.kind, scope.id, c.email, voting.unit, holder.value, holderRole, appointedOn, addDays(appointedOn, rules.expiryDays), c.now, scope.eventAt)];
+  const stmts = [c.env.DB.prepare("INSERT INTO proxies (id, society_id, scope_kind, scope_id, principal_email, principal_unit, holder_email, holder_role, role_answer, appointed_on, expires_on, lodged_at, event_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(id, c.society.id, scope.kind, scope.id, c.email, voting.unit, holder.value, holderRole, rules.bannedRoles.length ? NO_BARRED_ROLE : "not_asked", appointedOn, addDays(appointedOn, rules.expiryDays), c.now, scope.eventAt)];
   if (f) stmts.push(c.env.DB.prepare("INSERT INTO proxy_docs (proxy_id, society_id, filename, mime, size, sha256, data_b64, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(id, c.society.id, f.name, i.mime, f.bytes.length, f.sha, i.base64, c.now));
   await commit(c.env, c.society.id, stmts, "proxy.lodged", await voterActor(c.env, c.email), { proxy: id, scope: scope.kind, scopeId: scope.id, unit: pubUnit(voting.unit), form: f ? 1 : 0 }, c.now);
   return (await mine(c)).made.find((p) => p.id === id)!;
@@ -189,26 +194,34 @@ async function staffProxy(ctx: StaffCtx, id: string): Promise<Full> {
   if (!p) throw notFound();
   return p;
 }
+/** The e-mail IDs on the latest final list (lower case), or null when the list has not been frozen. The snapshot shows a proxy only on a holder who is on it. */
+async function finalListEmails(env: Env, societyId: string): Promise<Set<string> | null> {
+  const p = await env.DB.prepare("SELECT id FROM publications WHERE society_id = ? AND kind = 'frozen' ORDER BY seq DESC LIMIT 1").bind(societyId).first<{ id: string }>();
+  if (!p) return null;
+  const rows = (await env.DB.prepare("SELECT email FROM publication_rows WHERE publication_id = ?").bind(p.id).all<{ email: string }>()).results;
+  return new Set(rows.map((r) => r.email.toLowerCase()));
+}
 export async function list(ctx: StaffCtx, o: { state?: string | null; scopeId?: string | null }) {
   need(ctx, "proxies"); notErased(ctx.society);
   const rules = await getRules(ctx.env, ctx.society.id);
   const rows = await load(ctx.env, "n.society_id = ?", ctx.society.id);
   const today = dayOf(ctx.now, ctx.society.tz_offset_min);
   const titles = new Map<string, string>();
+  const finalList = await finalListEmails(ctx.env, ctx.society.id); // null: no final list yet, so nobody can be said to be off it
   const out = [];
   for (const p of rows) {
     if (o.scopeId && p.scope_id !== o.scopeId) continue;
-    const v = view(ctx.society, p, ctx.now, "organizer");
+    const v = { ...view(ctx.society, p, ctx.now, "organizer"), holderOnFinalList: finalList === null ? null : finalList.has(p.holder_email.toLowerCase()) };
     if (o.state && o.state !== "all" && v.state !== o.state) continue;
     if (!titles.has(p.scope_id)) titles.set(p.scope_id, await titleOf(ctx.env, ctx.society, p));
     out.push({ ...v, title: titles.get(p.scope_id) ?? "" });
   }
   const count = (s: string) => rows.filter((p) => shownState(p.state, p.expires_on, today) === s).length;
-  return { today, rulesSet: !!rules, proxies: out, counts: { sent: count("sent"), approved: count("approved"), sent_back: count("sent_back"), revoked: count("revoked"), expired: count("expired") } };
+  return { today, rulesSet: !!rules, bannedRoles: rules ? rules.bannedRoles : [], proxies: out, counts: { sent: count("sent"), approved: count("approved"), sent_back: count("sent_back"), revoked: count("revoked"), expired: count("expired") } };
 }
 
 /** Approve, or send back with a reason: the same two answers the records have. The rules are read again now, so a rule changed since the lodging is still kept. */
-export async function decide(ctx: StaffCtx, id: string, input: { decision: unknown; reason: unknown }) {
+export async function decide(ctx: StaffCtx, id: string, input: { decision: unknown; reason: unknown; roleCheck?: unknown }) {
   const p = await staffProxy(ctx, id);
   const decision = input.decision;
   if (decision !== "approve" && decision !== "send_back") throw new HttpError(400, "Choose Approve or Not approved.", "bad_decision");
@@ -216,18 +229,21 @@ export async function decide(ctx: StaffCtx, id: string, input: { decision: unkno
   const reason = String(input.reason ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 400);
   if (decision === "send_back" && reason.length < 3) throw new HttpError(400, PX.needReason, "need_reason");
   if (p.state !== "sent") throw new HttpError(409, PX.decided, "decided");
+  let roleCheck: "" | "not_barred" | "not_needed" = "";
   if (decision === "approve") {
     const rules = await getRules(ctx.env, ctx.society.id);
     if (!rules) throw new HttpError(409, PX.noRules, "no_rules");
     const today = dayOf(ctx.now, ctx.society.tz_offset_min);
     if (p.expires_on < today) throw new HttpError(409, PX.runOut, "run_out");
+    // the Organizer's own answer: when the rules bar any role, approving needs "the holder is not in a barred role" said in so many words (the form sends roleCheck = "not_barred"); nothing is assumed
+    if (rules.bannedRoles.length) { if (input.roleCheck !== "not_barred") throw new HttpError(400, PX.needRoleCheck, "need_role_check"); roleCheck = "not_barred"; } else roleCheck = "not_needed";
     const bad = checkLodge(rules, { nowMs: p.lodged_at, tzOffsetMin: ctx.society.tz_offset_min, appointedOn: p.appointed_on, eventAt: p.event_at, holderRole: p.holder_role, hasDoc: p.docs > 0 });
     if (bad) throw new HttpError(bad.status, bad.message, bad.code);
     const n = await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM proxy_now n WHERE n.society_id = ? AND n.scope_kind = ? AND n.scope_id = ? AND n.holder_email = ? AND n.state = 'approved' AND n.expires_on >= ? AND n.id <> ?").bind(ctx.society.id, p.scope_kind, p.scope_id, p.holder_email, today, p.id).first<{ n: number }>();
-    if ((n?.n ?? 0) >= rules.maxPerHolder) throw new HttpError(409, PX.capFull, "cap_full");
+    if ((n?.n ?? 0) >= rules.maxPerHolder) throw new HttpError(409, PX.capFullOrganizer, "cap_full");
   }
-  await commit(ctx.env, ctx.society.id, [ctx.env.DB.prepare("INSERT INTO proxy_events (society_id, proxy_id, ts, kind, actor_email, actor_role, reason) VALUES (?, ?, ?, ?, ?, 'organizer', ?)").bind(ctx.society.id, id, ctx.now, decision === "approve" ? "approved" : "sent_back", ctx.email, decision === "approve" ? "" : reason)],
-    decision === "approve" ? "proxy.approved" : "proxy.sent_back", await staffActor(ctx.env, ctx.email, ctx.role), { proxy: id, scope: p.scope_kind }, ctx.now);
+  await commit(ctx.env, ctx.society.id, [ctx.env.DB.prepare("INSERT INTO proxy_events (society_id, proxy_id, ts, kind, actor_email, actor_role, reason, role_check) VALUES (?, ?, ?, ?, ?, 'organizer', ?, ?)").bind(ctx.society.id, id, ctx.now, decision === "approve" ? "approved" : "sent_back", ctx.email, decision === "approve" ? "" : reason, roleCheck)],
+    decision === "approve" ? "proxy.approved" : "proxy.sent_back", await staffActor(ctx.env, ctx.email, ctx.role), { proxy: id, scope: p.scope_kind, ...(decision === "approve" ? { roleCheck, roleDeclared: p.role_answer } : {}) }, ctx.now);
   return (await list(ctx, {})).proxies.find((x) => x.id === id)!;
 }
 /** The Organizer revokes a proxy (for example when the principal asks on paper). A new row, with the reason. */
@@ -251,20 +267,19 @@ export async function staffForm(ctx: StaffCtx, id: string) {
 
 // ------------------------------------------------------------------------------------------------------------------ the snapshot
 /**
- * Who holds a proxy for whom on `asOf`, for the eligibility snapshot: only proxies that were approved on or before that date, are not revoked by it and have not run out.
- * Proxies belong to one meeting or election. `eventId` names it; without it the one event that has proxies in force is used, and if there are several the caller must say which (409).
+ * Who holds a proxy for whom on `asOf`, for the version 2 eligibility snapshot: only proxies of the named meeting or election that were approved on or before that date, are not revoked by it and have not run out.
+ * The event must be one of this list's own meetings or elections (anything else is refused, 400). The plain snapshot (no proxyEvent) never calls this and never touches the proxy tables.
  * Returns holder e-mail ID -> principal e-mail IDs (sorted). The caller keeps only the people who are on the frozen list.
  */
-export async function inForce(env: Env, society: SocietyRow, asOf: string, eventId: string | null): Promise<{ eventId: string | null; byHolder: Map<string, string[]> }> {
-  if (eventId !== null && !(await scopeFacts(env, society.id, "meeting", eventId)) && !(await scopeFacts(env, society.id, "election", eventId))) throw new HttpError(400, "That meeting or election was not found on this list (proxyEvent).", "proxy_event");
-  const rows = (await env.DB.prepare(`SELECT n.scope_id, n.principal_email, n.holder_email, n.appointed_on, n.expires_on,
+export async function inForce(env: Env, society: SocietyRow, asOf: string, eventId: string): Promise<{ eventId: string; byHolder: Map<string, string[]> }> {
+  if (!(await proxyTablesExist(env))) throw new HttpError(409, "Proxies are not set up on this server yet, so proxyEvent cannot be used. Please leave it out.", "proxy_not_ready");
+  if (!eventId || (!(await scopeFacts(env, society.id, "meeting", eventId)) && !(await scopeFacts(env, society.id, "election", eventId)))) throw new HttpError(400, "That meeting or election was not found on this list (proxyEvent).", "proxy_event");
+  const rows = (await env.DB.prepare(`SELECT n.principal_email, n.holder_email, n.appointed_on, n.expires_on,
       (SELECT MIN(ts) FROM proxy_events e WHERE e.proxy_id = n.id AND e.kind = 'approved') AS approvedTs, (SELECT MIN(ts) FROM proxy_events e WHERE e.proxy_id = n.id AND e.kind = 'revoked') AS revokedTs
-    FROM proxy_now n WHERE n.society_id = ?${eventId ? " AND n.scope_id = ?" : ""}`).bind(...(eventId ? [society.id, eventId] : [society.id])).all<{ scope_id: string; principal_email: string; holder_email: string; appointed_on: string; expires_on: string; approvedTs: number | null; revokedTs: number | null }>()).results;
+    FROM proxy_now n WHERE n.society_id = ? AND n.scope_id = ?`).bind(society.id, eventId).all<{ principal_email: string; holder_email: string; appointed_on: string; expires_on: string; approvedTs: number | null; revokedTs: number | null }>()).results;
   const day = (ts: number | null) => (ts === null ? null : dayOf(ts, society.tz_offset_min));
   const live = rows.filter((r) => inForceOn({ principal_email: r.principal_email, holder_email: r.holder_email, appointed_on: r.appointed_on, expires_on: r.expires_on, approved_on: day(r.approvedTs), revoked_on: day(r.revokedTs) }, asOf));
-  const events = [...new Set(live.map((r) => r.scope_id))];
-  if (events.length > 1) throw new HttpError(409, "More than one meeting or election has proxies in force on that date. Please say which one with proxyEvent=<id>.", "proxy_event");
   const byHolder = new Map<string, string[]>();
   for (const r of live) byHolder.set(r.holder_email, [...(byHolder.get(r.holder_email) ?? []), r.principal_email].sort());
-  return { eventId: events[0] ?? eventId, byHolder };
+  return { eventId, byHolder };
 }

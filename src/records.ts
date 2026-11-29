@@ -6,6 +6,7 @@ import { looksPrivate, commit, guardChanged, pseudonym, pubUnit } from "./audit"
 import { uid, type D1Stmt, type Env } from "./db";
 import { ruleOf } from "./model";
 import { runChecks } from "./checks";
+import { usedDocBytes } from "./proxy-tables";
 import { buildRoll, enrolOpen, getVoter, onList, ownedOf, settingsOf, type Owned, type SocietyRow, type VoterRow } from "./store";
 import { capLabel, cleanEmail, cleanMobile, cleanName, squeeze, unitDisplay, unitKey, parseCapacity, type Capacity } from "./text";
 import { scanPublic } from "./vendor/masking";
@@ -222,7 +223,7 @@ export async function addDoc(c: VoterCtx, id: string, d: DocInput) {
   if (v.status === "approved" && d.docType !== "Proxy Nomination Form") throw new HttpError(409, "This record is approved, so its documents are kept as they are. To change them, change the details first so it is checked again.", "approved_docs");
   const f = await checkDoc(d);
   // the free database is small: one list may keep at most 100 MB of documents, so no single list can fill it for everybody
-  const used = (await c.env.DB.prepare("SELECT (SELECT IFNULL(SUM(size), 0) FROM voter_docs WHERE society_id = ?1) + (SELECT IFNULL(SUM(size), 0) FROM proxy_docs WHERE society_id = ?1) AS n").bind(c.society.id).first<{ n: number }>())?.n ?? 0; // proxy forms share the same space
+  const used = await usedDocBytes(c.env, c.society.id); // proxy forms share the same space (when migration 0020 has been applied)
   if (used + f.bytes.length > 100 * 1024 * 1024) throw new HttpError(409, "This list has used all of its document space. Please ask the Organizer.", "docs_full");
   const did = uid("doc");
   const touch = mutation(c.env, c.now, v, {}, { kind: "doc_added", actorEmail: c.email, actorRole: "voter", reason: d.docType });

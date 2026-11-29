@@ -53,22 +53,24 @@
 
   function table(sid, list, again) {
     if (!list.proxies.length) return el("p", { class: "muted" }, "No proxy has been lodged yet.");
+    const worded = list.bannedRoles && list.bannedRoles.length; // the rules bar a role: approving is a worded answer
     const act = async (id, decision) => {
       let reason = "";
       if (decision === "send_back") { const a = await window.VL.ask("Why is it not approved?", "The person reads this, so please say what to fix.", [{ name: "reason", label: "Reason", type: "text", max: 400 }], "Send it back"); if (!a) return; reason = a.reason; }
-      try { await api("POST", `/api/lists/${sid}/proxies/${id}/decide`, { decision, reason }); toast(decision === "approve" ? "Approved." : "Sent back."); await again(); } catch (x) { fail(x); }
+      try { await api("POST", `/api/lists/${sid}/proxies/${id}/decide`, { decision, reason, roleCheck: decision === "approve" && worded ? "not_barred" : "" }); toast(decision === "approve" ? "Approved." : "Sent back."); await again(); } catch (x) { fail(x); }
     };
     const revoke = async (id) => {
       const a = await window.VL.ask("Revoke this proxy?", "It stops counting. The person who appointed it can lodge a new one.", [{ name: "reason", label: "Reason", type: "text", max: 400 }], "Revoke");
       if (!a) return;
       try { await api("POST", `/api/lists/${sid}/proxies/${id}/revoke`, { reason: a.reason }); toast("Revoked."); await again(); } catch (x) { fail(x); }
     };
-    return window.VL.table(["For", "Appointed by", "Acts for them", "Role said", "Form dated", "Counts until", "State", ""], list.proxies.map((p) => el("tr", {},
-      el("td", {}, `${KIND[p.scopeKind]}: ${p.title}`), el("td", {}, `${p.principalUnit}, ${p.principalEmail}`), el("td", {}, p.holderEmail), el("td", {}, p.holderRole || "None said"), el("td", {}, p.appointedOn), el("td", {}, p.expiresOn),
+    return window.VL.table(["For", "Appointed by", "Acts for them", "Said about the role", "Form dated", "Counts until", "State", ""], list.proxies.map((p) => el("tr", {},
+      el("td", {}, `${KIND[p.scopeKind]}: ${p.title}`), el("td", {}, `${p.principalUnit}, ${p.principalEmail}`), el("td", {}, p.holderEmail, p.holderOnFinalList === false ? el("div", { class: "note bad tiny" }, "Not on the final list: this proxy will not show in the snapshot.") : p.holderOnFinalList === null ? el("div", { class: "tiny muted" }, "No final list yet.") : null),
+      el("td", {}, el("div", {}, el("b", {}, "Declared: "), p.roleDeclared), el("div", { class: "tiny" }, "Free words: ", p.holderRole || "none said")), el("td", {}, p.appointedOn), el("td", {}, p.expiresOn),
       el("td", {}, el("span", { class: "badge " + (p.state === "approved" ? "ok" : p.state === "sent" ? "info" : "bad") }, p.stateText), p.reason ? el("div", { class: "tiny" }, p.reason) : null),
       el("td", {}, el("div", { class: "row" },
         p.hasForm ? el("a", { class: "btn ghost small", href: `/api/lists/${sid}/proxies/${p.id}/form`, target: "_blank", rel: "noopener", "aria-label": "Open the form of " + p.principalUnit }, "Open the form") : null,
-        p.state === "sent" ? el("button", { class: "btn small", type: "button", "aria-label": "Approve the proxy of " + p.principalUnit, on: { click: () => act(p.id, "approve") } }, "Approve") : null,
+        p.state === "sent" ? el("button", { class: "btn small", type: "button", "aria-label": (worded ? "Approve the proxy of " + p.principalUnit + ": the holder is not in a barred role" : "Approve the proxy of " + p.principalUnit), on: { click: () => act(p.id, "approve") } }, worded ? "Approve: the holder is not in a barred role (" + list.bannedRoles.join(", ") + ")" : "Approve") : null,
         p.state === "sent" ? el("button", { class: "btn ghost small", type: "button", "aria-label": "Not approved: the proxy of " + p.principalUnit, on: { click: () => act(p.id, "send_back") } }, "Not approved") : null,
         p.canRevoke ? el("button", { class: "btn ghost small", type: "button", "aria-label": "Revoke the proxy of " + p.principalUnit, on: { click: () => revoke(p.id) } }, "Revoke") : null)))));
   }

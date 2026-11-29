@@ -1,12 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://townhall-records.com/schemas/voter-list/snapshot-v1.1.json",
-  "title": "Voter List eligibility snapshot, version 1 (with proxiesFor)",
-  "description": "Same contract as snapshot-v1.json (snapshotVersion stays 1) plus one optional field on a person: proxiesFor, present only when the person holds proxies for two or more people. Signature and fingerprint rules are unchanged. See docs/SNAPSHOT.md.",
+  "$id": "https://townhall-records.com/schemas/voter-list/snapshot-v2.json",
+  "title": "Voter List eligibility snapshot, version 2 (with proxy data)",
+  "description": "The snapshot of snapshot-v1.json for a request that names a meeting or election (proxyEvent). Differences from version 1: snapshotVersion is 2; proxyEvent (the id of that meeting or election) is required; proxyFor is filled from the proxy register; proxiesFor (all of the people a holder acts for, sorted; proxyFor is the first) is on every person who holds a proxy. Everything else is the same. The fingerprint and the signature use the version 2 prefixes (voter-list/snapshot/v2 and voter-list/snapshot-sig/v2). A call without proxyEvent still returns version 1, unchanged. See docs/SNAPSHOT.md.",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "snapshotVersion",
+    "proxyEvent",
     "asOf",
     "listId",
     "event",
@@ -20,7 +21,12 @@
   ],
   "properties": {
     "snapshotVersion": {
-      "const": 1
+      "const": 2
+    },
+    "proxyEvent": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The id of the meeting or election (of this list) the proxy data is for."
     },
     "asOf": {
       "type": "string",
@@ -179,15 +185,15 @@
               "string",
               "null"
             ],
-            "description": "E-mail ID of the person this one holds an approved, unexpired, unrevoked proxy for at asOf (the first in e-mail order when there are several). null when there is none."
+            "description": "E-mail ID of the first, in e-mail order, of the people this one holds an approved, unexpired, unrevoked proxy for at asOf, for the meeting or election in proxyEvent. null when there is none."
           },
           "proxiesFor": {
             "type": "array",
+            "minItems": 1,
             "items": {
-              "type": "string",
-              "minLength": 3
+              "type": "string"
             },
-            "description": "Present only when the person holds proxies for two or more people: all of their e-mail IDs, sorted. proxyFor is the first."
+            "description": "Present only on a person who holds at least one proxy: all of the e-mail IDs they hold a proxy for, sorted. proxyFor is the first of them. A consumer that must count every proxy reads this field."
           }
         }
       }

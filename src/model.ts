@@ -54,6 +54,9 @@ export const CLAIM_FIELDS = ["name", "mobile", "email", "capacity"] as const;
 // ------------------------------------------------------------------------------------------------------------------ eligibility snapshot contract v1
 // The frozen final list, read for one date by Attendance, Meetings and Elections. The shape is fixed in docs/snapshot-v1.json (a JSON Schema); changes are additive only.
 export const SNAPSHOT_VERSION = 1;
+/** The versions a consumer may meet. 1 is the plain snapshot (what every call without proxyEvent returns, unchanged). 2 is the snapshot that names a meeting or election with proxyEvent and carries the proxy data. */
+export const SNAPSHOT_VERSIONS = [1, 2] as const;
+export type SnapshotVersion = (typeof SNAPSHOT_VERSIONS)[number];
 /** head = one vote per person, unit = a flat or house counts as one share, share = a stated share value. No list stores a weight basis yet, so every snapshot says null; see docs/SNAPSHOT.md. */
 export type WeightBasis = "head" | "unit" | "share";
 export interface SnapshotPerson {
@@ -70,13 +73,15 @@ export interface SnapshotPerson {
   weightBasis: WeightBasis | null;
   /** true / false at the asOf date; null when the list cannot say (the dues check is off, or the list was frozen before dues dates were kept) */
   arrears: boolean | null;
-  /** the e-mail ID of the person this one holds an approved, unrevoked, unexpired proxy for (the first, in e-mail order, when there are several); null when there is none. Never guessed. */
+  /** version 1: always null (the plain snapshot carries no proxy data). Version 2: the first, in e-mail order, of the people this one holds an approved, unrevoked, unexpired proxy for; null when there is none. Never guessed. */
   proxyFor: string | null;
-  /** only present when the person holds proxies for two or more people: all of their e-mail IDs, sorted. A consumer that reads proxyFor alone sees the first one only. */
+  /** version 2 only, and only on a person who holds at least one proxy: all of the e-mail IDs they hold a proxy for, sorted; proxyFor is the first of them. */
   proxiesFor?: string[];
 }
 export interface SnapshotBody {
-  snapshotVersion: 1;
+  snapshotVersion: SnapshotVersion;
+  /** version 2 only: the meeting or election (an id of this list) that the proxy data is for */
+  proxyEvent?: string;
   asOf: string;
   listId: string;
   event: { name: string; type: "meeting" | "election" };
@@ -87,7 +92,7 @@ export interface SnapshotBody {
   counts: { people: number; canVote: number; canAttend: number; inArrears: number };
 }
 export interface SignedSnapshot extends SnapshotBody {
-  /** sha256 of "voter-list/snapshot/v1\n" + canonical JSON of every other field (not this one and not the signature) */
+  /** sha256 of "voter-list/snapshot/v<snapshotVersion>\n" + canonical JSON of every other field (not this one and not the signature) */
   snapshotFingerprint: string;
   signature: { algorithm: "Ed25519"; publicKey: string; sig: string };
 }
