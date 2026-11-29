@@ -1,0 +1,86 @@
+{
+  "trustedPublicKey": "GK-biFOvb2ZgCtMWdJaSEE8tTpuzjl4mDa9NcLwt5_E",
+  "snapshot": {
+    "snapshotVersion": 3,
+    "proxyEvent": "mtg_example0001",
+    "asOf": "2026-12-15",
+    "listId": "soc_example0001",
+    "event": {
+      "name": "Annual general meeting 2026",
+      "type": "meeting"
+    },
+    "frozenList": {
+      "id": "pub_example0001",
+      "seq": 1,
+      "fingerprint": "0000000000000000000000000000000000000000000000000000000000000001",
+      "cutoffAt": 1796104800000,
+      "auditSeq": 42
+    },
+    "rules": {
+      "weightMode": "unequal",
+      "duesEnabled": true,
+      "duesCutoff": "2026-12-01",
+      "duesDatesKept": true
+    },
+    "issuedAt": 1797314400000,
+    "issuedTo": "organizer@sample.example",
+    "list": {
+      "name": "Sample Heights Residents Welfare Association (made up)",
+      "country": "India",
+      "tzOffsetMin": 330
+    },
+    "people": [
+      {
+        "emailId": "asha@sample.example",
+        "name": "Asha Sample",
+        "unit": "A-101",
+        "capacity": "Owner",
+        "canVote": true,
+        "canAttend": true,
+        "weightMilli": 1000,
+        "weightBasis": null,
+        "arrears": false,
+        "proxyFor": "ravi@sample.example",
+        "proxiesFor": [
+          "ravi@sample.example"
+        ]
+      },
+      {
+        "emailId": "ravi@sample.example",
+        "name": "Ravi Sample",
+        "unit": "A-102",
+        "capacity": "Owner",
+        "canVote": false,
+        "canAttend": true,
+        "weightMilli": 0,
+        "weightBasis": null,
+        "arrears": true,
+        "proxyFor": null
+      },
+      {
+        "emailId": "meera@sample.example",
+        "name": "Meera Sample",
+        "unit": "B-201",
+        "capacity": "Tenant",
+        "canVote": true,
+        "canAttend": true,
+        "weightMilli": 2500,
+        "weightBasis": null,
+        "arrears": false,
+        "proxyFor": null
+      }
+    ],
+    "counts": {
+      "people": 3,
+      "canVote": 2,
+      "canAttend": 3,
+      "inArrears": 1
+    },
+    "snapshotFingerprint": "f4784e0151f222b5c2c1bab744638d2a1a4c08ea159d4fb7be1b3ad0abe805c8",
+    "signature": {
+      "algorithm": "Ed25519",
+      "publicKey": "GK-biFOvb2ZgCtMWdJaSEE8tTpuzjl4mDa9NcLwt5_E",
+      "sig": "pgEKv6vEisy5EKpxcUW5GeVNhrxsK0wfxvKcI7tyAqUm7OacvRat0ipH90reQtVOiK_A-ihHpGerpE-MkdgZBg"
+    }
+  }
+}

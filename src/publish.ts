@@ -288,9 +288,12 @@ const isDate = (s: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s); i
  * `asOf` is a date YYYY-MM-DD; the arrears flag of each person is worked out for that date from the dues dates kept with the final list.
  * Without `proxyEvent` the answer is exactly the version 1 file it always was: no proxy data, proxyFor null, and the proxy tables are not read (so it also works before migration 0020 is applied, and it is never
  * refused because of proxies). Only a request that names a meeting or election of this list with `proxyEvent` gets proxy data, and then the file says snapshotVersion 2 (see docs/snapshot-v2.json).
+ * `version` 3 (asked for with snapshotVersion=3, never the default) adds each person's name, `issuedTo` (the Organizer who asked) and the list's name, country and time zone (docs/snapshot-v3.json). It is made only for the Organizer of the list,
+ * checked again here on top of the role table. `proxyEvent` works in version 3 as in version 2 (proxyEvent, proxyFor and proxiesFor), and without it version 3 carries no proxy data, as version 1.
  */
-export async function eligibilitySnapshot(ctx: StaffCtx, asOf: string | null, proxyEvent: string | null = null): Promise<SignedSnapshot> {
+export async function eligibilitySnapshot(ctx: StaffCtx, asOf: string | null, proxyEvent: string | null = null, version: 1 | 3 = 1): Promise<SignedSnapshot> {
   need(ctx, "snapshot");
+  if (version === 3 && ctx.role !== "organizer") throw new HttpError(403, "This role cannot do this. Please ask the Organizer.", "forbidden"); // issuedTo names the Organizer, so nobody else may ask for this version
   const { env, society } = ctx;
   if (society.erased_at) throw new HttpError(410, "This list's personal data has been erased.", "erased");
   if (society.phase !== "frozen") throw new HttpError(409, "The list is not frozen yet. A snapshot is made only from the final list.", "not_frozen");
@@ -298,7 +301,7 @@ export async function eligibilitySnapshot(ctx: StaffCtx, asOf: string | null, pr
   await rateLimit(env, `snapshot:${society.id}`, 60, 3_600_000, ctx.now);
   const p = await env.DB.prepare("SELECT * FROM publications WHERE society_id = ? AND kind = 'frozen' ORDER BY seq DESC LIMIT 1").bind(society.id).first<PubRow>();
   if (!p || p.cutoff_at === null || (p.event_type !== "meeting" && p.event_type !== "election")) throw new HttpError(409, "The list is not frozen yet. A snapshot is made only from the final list.", "not_frozen");
-  const rows = (await env.DB.prepare("SELECT seq, unit, unit_key, capacity, email, is_voter, weight_milli, can_attend, can_vote, dues_paid_on FROM publication_rows WHERE publication_id = ? ORDER BY seq").bind(p.id).all<{ seq: number; unit: string; unit_key: string; capacity: string; email: string; is_voter: number; weight_milli: number; can_attend: number; can_vote: number; dues_paid_on: string | null }>()).results;
+  const rows = (await env.DB.prepare("SELECT seq, unit, unit_key, name, capacity, email, is_voter, weight_milli, can_attend, can_vote, dues_paid_on FROM publication_rows WHERE publication_id = ? ORDER BY seq").bind(p.id).all<{ seq: number; unit: string; unit_key: string; name: string; capacity: string; email: string; is_voter: number; weight_milli: number; can_attend: number; can_vote: number; dues_paid_on: string | null }>()).results;
   // the same rule as the checks: a person with no dues date takes the latest date given for the unit
   const unitDues = new Map<string, string>();
   for (const r of rows) if (r.dues_paid_on && (unitDues.get(r.unit_key) ?? "") < r.dues_paid_on) unitDues.set(r.unit_key, r.dues_paid_on);
@@ -312,18 +315,18 @@ export async function eligibilitySnapshot(ctx: StaffCtx, asOf: string | null, pr
     const mine = !px || shownFor.has(r.email.toLowerCase()) ? [] : (px.byHolder.get(r.email.toLowerCase()) ?? []).filter((e) => votingEmails.has(e));
     if (mine.length) shownFor.add(r.email.toLowerCase());
     return {
-      emailId: r.email, unit: r.unit, capacity: r.capacity, canVote: !!r.can_vote, canAttend: !!r.can_attend, weightMilli: r.weight_milli, weightBasis: null,
+      emailId: r.email, ...(version === 3 ? { name: r.name } : {}), unit: r.unit, capacity: r.capacity, canVote: !!r.can_vote, canAttend: !!r.can_attend, weightMilli: r.weight_milli, weightBasis: null,
       arrears: p.dues_recorded ? arrearsAt(r.dues_paid_on ?? unitDues.get(r.unit_key) ?? null, rules, asOf) : null, proxyFor: mine[0] ?? null, ...(mine.length ? { proxiesFor: mine } : {}),
     };
   });
   const body = {
-    snapshotVersion: px ? 2 : SNAPSHOT_VERSION, ...(px ? { proxyEvent: px.eventId } : {}), asOf, listId: society.id, event: { name: p.event_name, type: p.event_type as "meeting" | "election" },
+    snapshotVersion: version === 3 ? 3 : px ? 2 : SNAPSHOT_VERSION, ...(px ? { proxyEvent: px.eventId } : {}), ...(version === 3 ? { issuedTo: ctx.email, list: { name: society.name, country: society.country, tzOffsetMin: society.tz_offset_min } } : {}), asOf, listId: society.id, event: { name: p.event_name, type: p.event_type as "meeting" | "election" },
     frozenList: { id: p.id, seq: p.seq, fingerprint: p.fingerprint, cutoffAt: p.cutoff_at, auditSeq: p.audit_seq },
     rules: { weightMode: p.weight_mode as "equal" | "unequal", duesEnabled: rules.duesEnabled, duesCutoff: rules.duesCutoff, duesDatesKept: !!p.dues_recorded },
     issuedAt: ctx.now, people,
     counts: { people: people.length, canVote: people.filter((x) => x.canVote).length, canAttend: people.filter((x) => x.canAttend).length, inArrears: people.filter((x) => x.arrears === true).length },
   } satisfies SnapshotBody;
   const signed = await signSnapshot(body as never, env.SIGNING_KEY, await publicKeyFromPrivate(env.SIGNING_KEY));
-  await commit(env, society.id, [], "snapshot.issued", await staffActor(env, ctx.email, ctx.role), { pub: p.id, asOf, snapshot: signed.snapshotFingerprint, people: people.length, inArrears: body.counts.inArrears, ...(px ? { proxies: people.filter((x) => x.proxyFor !== null).length, proxyEvent: px.eventId } : {}) }, ctx.now);
+  await commit(env, society.id, [], "snapshot.issued", await staffActor(env, ctx.email, ctx.role), { pub: p.id, asOf, snapshot: signed.snapshotFingerprint, people: people.length, inArrears: body.counts.inArrears, ...(version === 3 ? { version: 3 } : {}), ...(px ? { proxies: people.filter((x) => x.proxyFor !== null).length, proxyEvent: px.eventId } : {}) }, ctx.now);
   return signed;
 }

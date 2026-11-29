@@ -101,7 +101,7 @@ describe("VL-2 eligibility snapshot v1", () => {
     expect((await verifySnapshot(forged, forger.publicKeyRaw)).ok).toBe(true); // control: it is a well-formed signed snapshot, just not by the list's key
     expect((await verifySnapshot(forged, w.key)).problem).toMatch(/not the trusted key/);
     const f = clone(); f.signature.sig = f.signature.sig.slice(0, -2) + (f.signature.sig.endsWith("AA") ? "BB" : "AA"); expect((await verifySnapshot(f, w.key)).problem).toBe("bad signature");
-    const g = clone(); g.snapshotVersion = 3; expect((await verifySnapshot(g, w.key)).problem).toBe("unknown snapshotVersion");
+    const g = clone(); g.snapshotVersion = 4; expect((await verifySnapshot(g, w.key)).problem).toBe("unknown snapshotVersion"); // 3 became known with version 3 (test/snapshot-v3.test.ts)
     const g2 = clone(); g2.snapshotVersion = 2; expect((await verifySnapshot(g2, w.key)).problem).toBe("fingerprint does not match the content"); // version 2 is known, but a version 1 file cannot be re-labelled as one
     const { signature: _h, ...unsigned } = clone(); expect((await verifySnapshot(unsigned, w.key)).problem).toBe("unsigned");
   });
