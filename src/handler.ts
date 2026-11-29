@@ -4,6 +4,7 @@ import { auditAll, auditEntries, auditHead, pseudonym, verifyAudit, verifySegmen
 import { checkTurnstile, endSession, HttpError, sessionFrom, startCode, verifyCode, MEMBER_SESSION_MS, STAFF_SESSION_MS, type Session } from "./auth";
 import type { Env } from "./db";
 import * as attendance from "./attendance";
+import { serviceConfig, statusOf } from "./attendance-service";
 import { eraseList, eraseStatus } from "./erase";
 import { mountElections } from "./elections-routes";
 import * as lists from "./lists";
@@ -61,6 +62,9 @@ const slugList = async (r: Req) => { const s = await anySlug(r); if (s.purpose !
 // Results stay dark: until RESULTS_ENABLED is "1" every Results address answers "not found" before anything else is looked at (not even a missing sign-in is shown)
 const resultsStaff = async (r: Req): Promise<StaffCtx> => { results.requireOn(r.env); return staff(r); };
 const resultsSlug = async (r: Req) => { results.requireOn(r.env); const s = await slugList(r); results.notErased(s); return s; };
+// When the separate Attendance service is switched on (all three settings right), the Attendance addresses of this site are hidden: a plain 404 that says where attendance went. Nothing is deleted and the tables stay.
+const ATTENDANCE_HERE = [/^\/api\/v\/[^/]+\/attendance(\/|$)/, /^\/api\/v\/[^/]+\/attend\/me\/?$/, /^\/api\/attendance(\/|$)/, /^\/api\/lists\/[^/]+\/attendance(\/|$)/];
+const MOVED = "Attendance now runs as its own service and is no longer part of this site. Please use the attendance link the Organizer was given.";
 const NOINDEX = { "x-robots-tag": "noindex" };
 async function voter(r: Req): Promise<records.VoterCtx> {
   const society = await slugList(r);
@@ -77,6 +81,8 @@ const SENT = { ok: true, message: "If that e-mail ID can be reached, a six-digit
 
 // ------------------------------------------------------------------------------------------------------------------ open routes
 route("GET", "/api/health", async () => json({ ok: true, service: "voter-list" }));
+// What the Organizer needs to know about the separate Attendance service: off, on, or set up wrongly (names only, never a value)
+route("GET", "/api/attendance-service", async (r) => { await staffSession(r); return json(statusOf(r.env)); });
 route("GET", "/api/config", async (r) => json({ turnstileSiteKey: r.env.TURNSTILE_SECRET && r.env.TURNSTILE_SITE_KEY ? r.env.TURNSTILE_SITE_KEY : "" }));
 route("GET", "/api/public-key", async (r) => json({ algorithm: "Ed25519", publicKey: await publicKeyFromPrivate(r.env.SIGNING_KEY) }));
 route("GET", "/api/template.xlsx", async () => file(buildTemplateXlsx({ rows: 300 }), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "voter-list-template.xlsx"));
@@ -257,6 +263,7 @@ export async function handle(req: Request, env: Env, now: number = Date.now()): 
   try {
     if (!url.pathname.startsWith("/api/")) return json({ error: "Not found.", code: "not_found" }, 404);
     const method = req.method.toUpperCase();
+    if (ATTENDANCE_HERE.some((re) => re.test(url.pathname)) && serviceConfig(env).mode === "on") throw new HttpError(404, MOVED, "attendance_moved");
     if (method !== "GET" && method !== "HEAD") {
       if (req.headers.get("x-vl") !== "1") throw new HttpError(403, "This request was not made by the Voter List page.", "csrf");
       const origin = req.headers.get("origin"); if (origin && (() => { try { return new URL(origin).host !== url.host; } catch { return true; } })()) throw new HttpError(403, "This request came from another site.", "csrf");

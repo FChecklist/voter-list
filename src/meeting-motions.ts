@@ -69,7 +69,7 @@ export async function quorumView(ctx: StaffCtx, meetingId: string) {
   need(ctx, "view"); notErased(ctx.society);
   const m = await meetingOf(ctx.env, ctx.society.id, meetingId);
   const rule = await ruleOf(ctx.env, ctx.society.id, m.meeting_type);
-  const quorum = await quorumOf(ctx.env, ctx.society, m, rule);
+  const quorum = await quorumOf(ctx.env, ctx.society, m, rule, ctx.now);
   return { quorum, next: quorum.ruleSet && quorum.linked && !quorum.met ? noQuorumNext(rule) : null };
 }
 
@@ -182,7 +182,7 @@ export async function recordResult(ctx: StaffCtx, meetingId: string, motionId: s
   const chair = await ctx.env.DB.prepare("SELECT email FROM mtg_people WHERE meeting_id = ? AND role = 'chair'").bind(m.id).first<{ email: string }>();
   if (!counters.length || !counters.some((c) => c.email.toLowerCase() !== (chair?.email ?? "").toLowerCase())) throw new HttpError(400, MSG.needCounter, "need_counter");
   const rule = await ruleOf(ctx.env, ctx.society.id, m.meeting_type);
-  const q = await quorumOf(ctx.env, ctx.society, m, rule);
+  const q = await quorumOf(ctx.env, ctx.society, m, rule, ctx.now);
   if (!q.met) throw new HttpError(409, !q.ruleSet ? MSG.noQuorumRule : !q.linked ? MSG.needAttendance : MSG.noQuorum, "no_quorum");
   const interests = (await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM mtg_interests WHERE motion_id = ?").bind(x.id).first<{ n: number }>())?.n ?? 0;
   if (q.linked && forCount + againstCount + abstainCount > Math.max(0, q.present - interests)) throw new HttpError(400, MSG.tooManyVotes, "too_many_votes");

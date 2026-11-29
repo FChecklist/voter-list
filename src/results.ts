@@ -6,6 +6,7 @@
 //   closing (fixed) -> DRAFT result (the outcomes, the checks, a fingerprint, a challenge window) -> FINAL (the Organizer types FINAL, after the window, with no failed check)
 //   A mistake is put right by a CORRECTION: a new result that points at the old one. The old one stays, marked as replaced, and is still shown.
 // Every step writes one signed entry into the list's audit trail, with ids, counts and the fingerprint only (never a name, an e-mail ID or a phone number).
+import { failure, readCounts, serviceTouched } from "./attendance-service";
 import { rateLimit } from "./auth";
 import { auditEntries, commit, guardChanged, pseudonym, staffActor } from "./audit";
 import { shortFingerprint } from "./checks";
@@ -80,7 +81,13 @@ async function frozenList(env: Env, society: SocietyRow, wanted: string | null, 
 }
 
 /** The attendance count of one session, read the way the Attendance product shows it (who may attend now; who is marked present). Attendance code is not touched. */
-async function attendanceFacts(env: Env, society: SocietyRow, id: string): Promise<AttFacts> {
+async function attendanceFacts(env: Env, society: SocietyRow, id: string, now: number = Date.now()): Promise<AttFacts> {
+  if (serviceTouched(env)) { // the separate Attendance service: only a verified, CLOSED session makes a result. The service offers no title, so none is kept; eligible is that session's own list, not today's roll.
+    const v = await readCounts(env, id, now, { requireClosed: true });
+    if (!v.ok) throw v.kind === "missing" ? new HttpError(404, RES.noSuchAttendance, "no_such_attendance") : failure(v);
+    const b = v.value;
+    return { id: b.sessionId, title: "", startsAt: b.startsAt, startsAtMs: b.startsAtMs, closedAt: b.closedAt, status: b.status, eligible: b.counts.eligible, present: b.counts.present };
+  }
   const s = await env.DB.prepare("SELECT id, title, starts_at, status, closed_at FROM att_sessions WHERE society_id = ? AND id = ?").bind(society.id, id).first<{ id: string; title: string; starts_at: number; status: "open" | "closed"; closed_at: number | null }>();
   if (!s) throw new HttpError(404, RES.noSuchAttendance, "no_such_attendance");
   const present = (await env.DB.prepare("SELECT COUNT(*) AS n FROM att_marks WHERE session_id = ?").bind(s.id).first<{ n: number }>())?.n ?? 0;
@@ -99,7 +106,7 @@ function closedAtOf(ctx: StaffCtx, c: Closing): number {
 /** The content of a result, its fingerprint and its failed checks, made from one closing and the facts of the other products. */
 async function build(env: Env, society: SocietyRow, c: Closing, meta: { revision: number; source: string; closedAt: number }, version: number, now: number, sup: { fp: string; reason: string } | null) {
   const list = await frozenList(env, society, c.listPubId, meta.closedAt);
-  const att = c.attendanceId ? await attendanceFacts(env, society, c.attendanceId) : null;
+  const att = c.attendanceId ? await attendanceFacts(env, society, c.attendanceId, now) : null;
   return buildContent(c, { society: society.id, version, supersedesFp: sup?.fp ?? null, correctionReason: sup?.reason ?? null, closingRevision: meta.revision, source: meta.source, closedAt: meta.closedAt, closedAtLocal: c.closedAtLocal, tz: society.tz_offset_min, now, list, att });
 }
 
@@ -171,7 +178,7 @@ const namesFor = (ctx: StaffCtx): ((n: string) => string) | null => (seesFull(ct
 // ------------------------------------------------------------------------------------------------------------------ the closed meeting or election (CP-311, CP-333)
 async function checkLinks(ctx: StaffCtx, c: Closing, closedAt: number): Promise<void> {
   if (c.listPubId) await frozenList(ctx.env, ctx.society, c.listPubId, closedAt);
-  if (c.attendanceId) await attendanceFacts(ctx.env, ctx.society, c.attendanceId);
+  if (c.attendanceId) await attendanceFacts(ctx.env, ctx.society, c.attendanceId, ctx.now);
 }
 
 /** The Organizer enters a meeting or election that has closed, with its counts. Today this is the only way in; the Meetings and Elections products will deliver theirs the same way later. */

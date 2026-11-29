@@ -1,6 +1,7 @@
 // Shared pieces of the Meetings product: the kinds and words, the database rows, small checks on what people type, loaders, the quorum, and the way a meeting is shown.
 // Meetings reads Attendance only through attendance.publicSession (its public counts). It never reads the attendance tables.
 import * as attendance from "./attendance";
+import { failure, parseRef, readCounts, serviceTouched } from "./attendance-service";
 import { HttpError } from "./auth";
 import type { Env } from "./db";
 import { msToLocal, noContactDetails } from "./lists";
@@ -111,8 +112,13 @@ export async function peopleOf(env: Env, meetingId: string): Promise<PersonRow[]
 }
 
 /** An attendance session of this same list, checked through Attendance's public function. A session of another list answers "not found". */
-export async function linkable(env: Env, society: SocietyRow, id: unknown): Promise<string> {
+export async function linkable(env: Env, society: SocietyRow, id: unknown, now: number = Date.now()): Promise<string> {
   const sid = String(id ?? "").slice(0, 60);
+  if (serviceTouched(env)) { // the separate Attendance service is set up (or half set up): its signed counts decide, this database's Attendance tables are not asked
+    const v = await readCounts(env, sid, now);
+    if (!v.ok) throw v.kind === "missing" ? new HttpError(404, MSG.noSession, "no_session") : failure(v);
+    return sid.trim();
+  }
   try { await attendance.publicSession(env, society, sid); }
   catch (e) { if (e instanceof HttpError && e.status === 404) throw new HttpError(404, MSG.noSession, "no_session"); throw e; }
   return sid;
@@ -120,10 +126,16 @@ export async function linkable(env: Env, society: SocietyRow, id: unknown): Prom
 
 export interface Quorum { ruleSet: boolean; percent: number | null; linked: boolean; eligible: number; present: number; required: number; met: boolean; words: string }
 /** The quorum for a meeting, from the rule of its kind and the public counts of its linked attendance session. Weighted quorum is not computed: people are counted. */
-export async function quorumOf(env: Env, society: SocietyRow, m: MeetingRow, rule: RuleRow | null): Promise<Quorum> {
+export async function quorumOf(env: Env, society: SocietyRow, m: MeetingRow, rule: RuleRow | null, now: number = Date.now()): Promise<Quorum> {
   if (!rule) return { ruleSet: false, percent: null, linked: !!m.attendance_session_id, eligible: 0, present: 0, required: 0, met: false, words: MSG.noQuorumRule };
   const p = rule.quorum_percent;
   if (!m.attendance_session_id) return { ruleSet: true, percent: p, linked: false, eligible: 0, present: 0, required: 0, met: p === 0, words: p === 0 ? MSG.quorumNone : MSG.needAttendance };
+  if (serviceTouched(env)) { // signed counts from the separate service; any doubt = no figure and no quorum (met stays false, even for a rule that asks for 0 percent, because the link cannot be checked)
+    const v = await readCounts(env, m.attendance_session_id, now);
+    if (!v.ok) return { ruleSet: true, percent: p, linked: true, eligible: 0, present: 0, required: 0, met: false, words: v.text };
+    const k = v.value.counts, req = p === 0 ? 0 : Math.max(1, Math.ceil((k.eligible * p) / 100)), ok = k.present >= req;
+    return { ruleSet: true, percent: p, linked: true, eligible: k.eligible, present: k.present, required: req, met: ok, words: p === 0 ? MSG.quorumNone : `Quorum: ${p} percent of the ${k.eligible} people who may attend, which is ${req}. Present now: ${k.present}. ${ok ? "The quorum is met." : "The quorum is not met."}` };
+  }
   const c = (await attendance.publicSession(env, society, m.attendance_session_id)).body.session.counts; // the answer is { body: { list, session }, personal } since attendance 0.3.3
   const required = p === 0 ? 0 : Math.max(1, Math.ceil((c.eligible * p) / 100));
   const met = c.present >= required;

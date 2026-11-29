@@ -205,7 +205,7 @@ async function parseDraft(ctx: StaffCtx, input: ElectionInput, base: ElectionRow
   }
   if (input.attendanceSessionId !== undefined) {
     if (input.attendanceSessionId === null || input.attendanceSessionId === "") out.cols.attendance_session_id = null;
-    else { const sid = String(input.attendanceSessionId).slice(0, 60); if (!(await attendanceSessionExists(ctx.env, ctx.society.id, sid))) throw new HttpError(400, EL.badAttendance, "bad_attendance"); out.cols.attendance_session_id = sid; }
+    else { const sid = String(input.attendanceSessionId).slice(0, 60); if (!(await attendanceSessionExists(ctx.env, ctx.society.id, sid, ctx.now))) throw new HttpError(400, EL.badAttendance, "bad_attendance"); out.cols.attendance_session_id = sid; }
   }
   return out;
 }

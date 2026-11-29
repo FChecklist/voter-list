@@ -1,0 +1,21 @@
+{
+  "body": {
+    "format": "attendance-counts/1",
+    "listSlug": "0123456789abcdef",
+    "sessionId": "att_0123456789abcdef01",
+    "issuedAt": 1796474400000,
+    "startsAt": "2026-12-05T18:00",
+    "startsAtMs": 1796473800000,
+    "mode": "online",
+    "status": "open",
+    "closedAt": null,
+    "counts": {
+      "eligible": 120,
+      "present": 87
+    }
+  },
+  "signature": {
+    "alg": "Ed25519",
+    "sig": "Uuan4PZdgZgLfqaILRZNpZVjQ4uBFfPyAFK-QGJ9-D4MLyqe1kp9lTtKycCJr-aEmDIpCh7pC7mvAnSEAHtJDQ"
+  }
+}

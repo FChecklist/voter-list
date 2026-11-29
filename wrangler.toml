@@ -9,7 +9,7 @@ database_name = "voter-list"
 database_id = "REPLACE_WITH_D1_ID_AFTER_wrangler_d1_create"
 migrations_dir = "migrations"
 
-# Secrets (never in this file): SIGNING_KEY, PEPPER, PAY_SERVICE_KEY (with the plain variables PAY_SITE and PRICE_INR; the central payment service of IT SERVICES BY RAJAT AGARWAL, off until all are set), and CF_EMAIL_TOKEN and CF_ACCOUNT_ID (the Cloudflare Email Service; RESEND_API_KEY is the older route), MAIL_FROM.
+# Secrets (never in this file): SIGNING_KEY, PEPPER, PAY_SERVICE_KEY (with the plain variables PAY_SITE and PRICE_INR; the central payment service of IT SERVICES BY RAJAT AGARWAL, off until all are set), and CF_EMAIL_TOKEN and CF_ACCOUNT_ID (the Cloudflare Email Service; RESEND_API_KEY is the older route), MAIL_FROM. The separate Attendance service (off unless all three are set; docs/ATTENDANCE-SERVICE.md): the plain variables ATTENDANCE_URL and ATTENDANCE_PUBLIC_KEY, and the secret ATTENDANCE_SERVICE_KEY.
 # Do NOT set TEST_MODE in production.
 # Results stay dark: leave RESULTS_ENABLED unset (every Results address then answers "not found"). Set it to "1" only when the owner gives the go-ahead.
 
