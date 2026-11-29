@@ -22,7 +22,7 @@ export function mountElections(M: Mount): void {
   const { route, json, staff, voter, slug, publicCache } = M;
   const eid = (r: RouteReq) => r.params.eid!;
   /** The role a signed-in person has in this election, if it is one of `allowed`. */
-  const official = async (m: el.MemberCtx, id: string, allowed: el.ActorRole[]) => { el.gate(m.env); return el.actorFor(m.env, m.society, await el.getElection(m.env, m.society.id, id), { staffEmail: null, memberEmail: m.email }, allowed); };
+  const official = async (m: el.MemberCtx, id: string, allowed: el.ActorRole[]) => { el.gate(m.env); return el.actorFor(m.env, m.society, await el.getElection(m.env, m.society.id, id, m.now), { staffEmail: null, memberEmail: m.email }, allowed); };
   const TEAM: el.ActorRole[] = ["returning_officer", "counting_agent"], ALL: el.ActorRole[] = ["returning_officer", "counting_agent", "observer"], RO: el.ActorRole[] = ["returning_officer"];
 
   // ---------------------------------------------------------------------------------------------------------------- Organizer and co-organizers
@@ -39,12 +39,12 @@ export function mountElections(M: Mount): void {
   route("POST", "/api/lists/:sid/elections/:eid/extend", async (r) => json(await el.extendVoting(await staff(r), eid(r), await r.body())));
 
   // ---------------------------------------------------------------------------------------------------------------- anyone with the common link (no personal data)
-  route("GET", "/api/v/:slug/elections", async (r) => json(await el.publicElections(r.env, await slug(r)), 200, publicCache));
-  route("GET", "/api/v/:slug/elections/:eid", async (r) => json(await el.publicElection(r.env, await slug(r), eid(r)), 200, publicCache));
-  route("GET", "/api/v/:slug/elections/:eid/trail", async (r) => json(await el.publicTrail(r.env, await slug(r), eid(r)), 200, publicCache));
-  route("GET", "/api/v/:slug/elections/:eid/results", async (r) => json(await cnt.publicResults(r.env, await slug(r), eid(r)), 200, publicCache));
-  route("GET", "/api/v/:slug/elections/:eid/report", async (r) => json(await cnt.report(r.env, await slug(r), eid(r)), 200, publicCache));
-  route("GET", "/api/v/:slug/elections/:eid/challenges", async (r) => json(await cnt.listChallenges(r.env, await slug(r), eid(r))));
+  route("GET", "/api/v/:slug/elections", async (r) => json(await el.publicElections(r.env, r.now, await slug(r)), 200, publicCache));
+  route("GET", "/api/v/:slug/elections/:eid", async (r) => json(await el.publicElection(r.env, r.now, await slug(r), eid(r)), 200, publicCache));
+  route("GET", "/api/v/:slug/elections/:eid/trail", async (r) => json(await el.publicTrail(r.env, r.now, await slug(r), eid(r)), 200, publicCache));
+  route("GET", "/api/v/:slug/elections/:eid/results", async (r) => json(await cnt.publicResults(r.env, r.now, await slug(r), eid(r)), 200, publicCache));
+  route("GET", "/api/v/:slug/elections/:eid/report", async (r) => json(await cnt.report(r.env, r.now, await slug(r), eid(r)), 200, publicCache));
+  route("GET", "/api/v/:slug/elections/:eid/challenges", async (r) => json(await cnt.listChallenges(r.env, r.now, await slug(r), eid(r))));
   route("GET", "/api/v/:slug/elections/:eid/receipt/:code", async (r) => json(await vote.checkReceipt(r.env, r.now, await slug(r), eid(r), r.params.code, r.ip)));
 
   // ---------------------------------------------------------------------------------------------------------------- a signed-in voter
@@ -59,12 +59,12 @@ export function mountElections(M: Mount): void {
   route("POST", "/api/v/:slug/elections/:eid/challenges", async (r) => json(await cnt.fileChallenge(await voter(r), eid(r), await r.body()), 201));
 
   // ---------------------------------------------------------------------------------------------------------------- the people named for one election
-  route("GET", "/api/v/:slug/elections/:eid/nominations", async (r) => { const m = await voter(r); return json(await el.nominationsForOfficial(m.env, m.society, await official(m, eid(r), ALL), eid(r))); });
+  route("GET", "/api/v/:slug/elections/:eid/nominations", async (r) => { const m = await voter(r); return json(await el.nominationsForOfficial(m.env, m.now, m.society, await official(m, eid(r), ALL), eid(r))); });
   route("POST", "/api/v/:slug/elections/:eid/nominations/:nid/decide", async (r) => { const m = await voter(r); return json(await el.decideNomination(m.env, m.now, m.society, await official(m, eid(r), RO), eid(r), r.params.nid!, await r.body())); });
-  route("GET", "/api/v/:slug/elections/:eid/roll", async (r) => { const m = await voter(r); return json(await vote.findOnRoll(m.env, m.society, await official(m, eid(r), TEAM), eid(r), r.url.searchParams.get("find") ?? "")); });
+  route("GET", "/api/v/:slug/elections/:eid/roll", async (r) => { const m = await voter(r); return json(await vote.findOnRoll(m.env, m.now, m.society, await official(m, eid(r), TEAM), eid(r), r.url.searchParams.get("find") ?? "")); });
   route("POST", "/api/v/:slug/elections/:eid/paper/issue", async (r) => { const m = await voter(r); return json(await vote.issuePaper(m.env, m.now, m.society, await official(m, eid(r), TEAM), eid(r), await r.body()), 201); });
   route("POST", "/api/v/:slug/elections/:eid/count", async (r) => { const m = await voter(r); return json(await cnt.runCount(m.env, m.now, m.society, await official(m, eid(r), TEAM), eid(r), await r.body()), 201); });
-  route("GET", "/api/v/:slug/elections/:eid/count", async (r) => { const m = await voter(r); return json(await cnt.countView(m.env, m.society, await official(m, eid(r), ALL), eid(r))); });
+  route("GET", "/api/v/:slug/elections/:eid/count", async (r) => { const m = await voter(r); return json(await cnt.countView(m.env, m.now, m.society, await official(m, eid(r), ALL), eid(r))); });
   route("POST", "/api/v/:slug/elections/:eid/challenges/:n/answer", async (r) => { const m = await voter(r); return json(await cnt.answerChallenge(m.env, m.now, m.society, await official(m, eid(r), RO), eid(r), Number(r.params.n), await r.body())); });
   route("POST", "/api/v/:slug/elections/:eid/declare", async (r) => { const m = await voter(r); return json(await cnt.declare(m.env, m.now, m.society, await official(m, eid(r), RO), eid(r), await r.body())); });
 }

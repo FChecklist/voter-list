@@ -154,7 +154,7 @@ const teamOnly = (a: Actor) => { if (a.role !== "returning_officer" && a.role !=
 /** The returning officer or a counting agent counts the votes (first count) or counts again with a written reason (recount). */
 export async function runCount(env: Env, now: number, society: SocietyRow, actor: Actor, eid: string, input: { paper?: unknown; reason?: unknown }) {
   gate(env); teamOnly(actor);
-  const e = await getElection(env, society.id, eid);
+  const e = await getElection(env, society.id, eid, now);
   if (e.status === "declared") throw new HttpError(409, EL.declared, "declared");
   if (e.status !== "closed" && e.status !== "counted") throw new HttpError(409, EL.notClosed, "not_closed");
   const recount = e.status === "counted", prev = await latestCount(env, e.id);
@@ -188,9 +188,9 @@ const viewResults = (results: PostResult[]) => results.map((r) => ({
 }));
 
 /** What the people named for the election may read after the count: the numbers, the checks and the fingerprint. Nothing before the count. */
-export async function countView(env: Env, society: SocietyRow, actor: Actor, eid: string) {
+export async function countView(env: Env, now: number, society: SocietyRow, actor: Actor, eid: string) {
   gate(env);
-  const e = await getElection(env, society.id, eid);
+  const e = await getElection(env, society.id, eid, now);
   if (e.status === "draft" || e.status === "notice" || e.status === "candidates_final" || e.status === "voting") throw new HttpError(409, EL.resultsLocked, "results_locked");
   const c = await latestCount(env, e.id);
   if (!c) throw new HttpError(409, EL.noCounts, "no_count");
@@ -204,7 +204,7 @@ export async function countView(env: Env, society: SocietyRow, actor: Actor, eid
 export async function fileChallenge(m: MemberCtx, eid: string, input: { text?: unknown }) {
   gate(m.env);
   if (m.society.erased_at) throw new HttpError(410, EL.erased, "erased");
-  const e = await getElection(m.env, m.society.id, eid);
+  const e = await getElection(m.env, m.society.id, eid, m.now);
   if (e.status === "declared") throw new HttpError(409, EL.challengeClosed, "challenge_closed");
   if (e.status !== "counted") throw new HttpError(409, EL.notStatus, "bad_status");
   const c = await latestCount(m.env, e.id);
@@ -227,9 +227,9 @@ export async function fileChallenge(m: MemberCtx, eid: string, input: { text?: u
   return { filed: true };
 }
 
-export async function listChallenges(env: Env, society: SocietyRow, eid: string) {
+export async function listChallenges(env: Env, now: number, society: SocietyRow, eid: string) {
   gate(env);
-  const e = await getElection(env, society.id, eid);
+  const e = await getElection(env, society.id, eid, now);
   if (e.status !== "counted" && e.status !== "declared") throw new HttpError(409, EL.resultsLocked, "results_locked");
   const rs = (await env.DB.prepare("SELECT n, text, filed_at, status, answer, answered_at FROM el_challenges WHERE election_id = ? ORDER BY n").bind(e.id).all<{ n: number; text: string; filed_at: number; status: string; answer: string; answered_at: number | null }>()).results;
   return { challenges: rs.map((x) => ({ n: x.n, text: x.text, status: x.status, answer: x.answer, filedAt: msToLocal(x.filed_at, society.tz_offset_min), answeredAt: x.answered_at === null ? null : msToLocal(x.answered_at, society.tz_offset_min) })) };
@@ -238,7 +238,7 @@ export async function listChallenges(env: Env, society: SocietyRow, eid: string)
 export async function answerChallenge(env: Env, now: number, society: SocietyRow, actor: Actor, eid: string, n: number, input: { answer?: unknown }) {
   gate(env);
   if (actor.role !== "returning_officer") throw new HttpError(403, EL.notReturningOfficer, "forbidden");
-  const e = await getElection(env, society.id, eid);
+  const e = await getElection(env, society.id, eid, now);
   if (e.status !== "counted") throw new HttpError(409, EL.notStatus, "bad_status");
   if (!Number.isSafeInteger(n)) throw new HttpError(404, EL.noChallenge, "not_found");
   const ch = await env.DB.prepare("SELECT status FROM el_challenges WHERE election_id = ? AND n = ?").bind(e.id, n).first<{ status: string }>();
@@ -260,7 +260,7 @@ export async function answerChallenge(env: Env, now: number, society: SocietyRow
 export async function declare(env: Env, now: number, society: SocietyRow, actor: Actor, eid: string, input: { confirm?: unknown }) {
   gate(env);
   if (actor.role !== "returning_officer") throw new HttpError(403, EL.notReturningOfficer, "forbidden");
-  const e = await getElection(env, society.id, eid);
+  const e = await getElection(env, society.id, eid, now);
   if (e.status === "declared") throw new HttpError(409, EL.declared, "declared");
   if (e.status !== "counted") throw new HttpError(409, EL.needCount, "need_count");
   if (!confirmIs(input.confirm, "DECLARE")) throw new HttpError(400, EL.confirmDeclare, "confirm");
@@ -283,13 +283,13 @@ export async function declare(env: Env, now: number, society: SocietyRow, actor:
     guardChanged(env, EL.declared),
     eventStmt(env, society.id, e.id, now, "election.declared", "returning officer", "The result was declared."),
   ], "election.declared", { pid: by, role: actor.role }, { election: e.id, count: last.count_no, fingerprint: last.fingerprint }, now);
-  return { declared: true, result: await publicResults(env, society, e.id) };
+  return { declared: true, result: await publicResults(env, now, society, e.id) };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ what anyone may read
-export async function publicResults(env: Env, society: SocietyRow, eid: string) {
+export async function publicResults(env: Env, now: number, society: SocietyRow, eid: string) {
   gate(env);
-  const e = await getElection(env, society.id, eid);
+  const e = await getElection(env, society.id, eid, now);
   if (e.status !== "declared") throw new HttpError(409, EL.resultsLocked, "results_locked");
   const c = await latestCount(env, e.id);
   if (!c) throw new HttpError(409, EL.noCounts, "no_count");
@@ -298,11 +298,11 @@ export async function publicResults(env: Env, society: SocietyRow, eid: string) 
 }
 
 /** One page that holds the whole story, for the notice board and for anyone who wants to check: rules, dates, candidates, trail, counts, challenges, result. */
-export async function report(env: Env, society: SocietyRow, eid: string) {
+export async function report(env: Env, now: number, society: SocietyRow, eid: string) {
   gate(env);
-  const e = await getElection(env, society.id, eid);
+  const e = await getElection(env, society.id, eid, now);
   if (e.status !== "declared") throw new HttpError(409, EL.resultsLocked, "results_locked");
-  const [pub, trail, results, chal, head, officials] = await Promise.all([publicElection(env, society, e.id), publicTrail(env, society, e.id), publicResults(env, society, e.id), listChallenges(env, society, e.id), auditHead(env, society.id), officialsOf(env, e.id)]);
+  const [pub, trail, results, chal, head, officials] = await Promise.all([publicElection(env, now, society, e.id), publicTrail(env, now, society, e.id), publicResults(env, now, society, e.id), listChallenges(env, now, society, e.id), auditHead(env, society.id), officialsOf(env, e.id)]);
   const counts = (await env.DB.prepare("SELECT count_no, kind, reason, fingerprint, reconciled, counted_at FROM el_counts WHERE election_id = ? ORDER BY count_no").bind(e.id).all<{ count_no: number; kind: string; reason: string; fingerprint: string; reconciled: number; counted_at: number }>()).results;
   return {
     election: pub, trail: trail.events, challenges: chal.challenges, result: results,

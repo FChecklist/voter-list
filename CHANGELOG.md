@@ -2,6 +2,22 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.12.0 - not deployed yet (IST)
+
+The commit field names `2d9ee67`, the parent of the commit that bumped the version. Release date: blank until it is deployed.
+
+Elections (EL-5, still dark): voting closes by itself at the stated closing time.
+
+- The first request that reads or acts on the election once the server clock reaches `voting_close_at` closes it (this runtime has no scheduled job). One guarded statement (`status = 'voting' AND voting_close_at <= now`) with the trail line and the signed audit entry in the same batch, so it happens once under parallel requests (tested with 16 at once).
+- `closed_at` is the stated closing time. The trail line and the audit entry (type `election.voting_closed_auto`) say it closed by itself at the stated time. Staff and public lists, detail, trail, the voter page, count, extend and early close all see the closed election.
+- A ballot one second before the closing time is accepted; at the closing time it is refused (as before). The count works with no manual CLOSE. Extending after the time has passed is impossible. Closing early with a written reason is unchanged.
+- **Fail closed:** the rule that stops a manual CLOSE (nobody who runs the election may stand) also stops the automatic close. The election then stays `voting`, but no vote is accepted, no count can start and no extension is possible until the rule is mended; the next request closes it at the stated time.
+- **Fixed after an independent audit (blocker):** if the close could not be written (broken signing key, database error, busy after retries) every read of that election answered 500, and one failing election took down the whole list. Now a read logs a line with the election id and no personal data and serves the row as stored; one election never affects another; votes stay refused by the clock; count, extend and declare answer a plain error while it is not recorded closed; every later request retries the close.
+- Also fixed: when the "nobody who runs the election may stand" rule blocks the close, the staff view says plainly that it has not closed, why, and what to do (it no longer says it closes by itself); the proxy register treats an election past its closing time as over (see docs/ELECTIONS.md for what is not covered); a test fails if the guarded close compares strictly-after instead of at-or-after.
+- `getElection` and the public/list functions now take the clock. The test helpers `closeAndCount` and `closeOnly` no longer press CLOSE after the closing time (that now answers `bad_status`).
+- Tests: `test/elections-auto-close.test.ts` (14 cases; 7 of the first 9 fail against the 0.11.0 source, the 2 that pass pin behaviour that did not change; of the 5 added after the audit, 4 fail against the audited code and the at-or-after test fails if either comparison is made strictly-after).
+- No migration, no new dependency. **Not done (open item in `docs/ELECTIONS.md`):** the reminder e-mail before the close.
+
 ## 0.11.0 - not deployed yet (IST)
 
 The commit field names `1e8f825`, the parent of the commit that bumped the version. Release date: blank until it is deployed.

@@ -16,7 +16,7 @@ async function castAll(w: World, votes: Array<Record<number, Array<number | "NOT
 }
 async function closeOnly(w: World) {
   w.h.clock.now = at("2026-11-20T18:05");
-  const c = await w.h.call("POST", staffUrl(w, "/close"), { confirm: "CLOSE" }, w.jar); if (c.status !== 200) throw new Error("close failed " + c.text);
+  const c = await w.h.call("GET", staffUrl(w), undefined, w.jar); if (c.status !== 200 || c.json.status !== "closed") throw new Error("close failed " + c.text); // EL-5: it closed by itself at the stated time
   return asMember(w, RO);
 }
 const countAs = (w: World, jar: any, body: unknown = {}) => w.h.call("POST", voterUrl(w, "/count"), body, jar);
