@@ -60,14 +60,14 @@ export async function setRules(ctx: StaffCtx, raw: unknown) {
 
 // ------------------------------------------------------------------------------------------------------------------ the meeting or election a proxy is for
 interface ScopeFacts { kind: Scope; id: string; title: string; eventAt: number; over: boolean }
-export async function scopeFacts(env: Env, societyId: string, kind: string, id: string): Promise<ScopeFacts | null> {
+export async function scopeFacts(env: Env, societyId: string, kind: string, id: string, now?: number): Promise<ScopeFacts | null> {
   if (kind === "meeting") {
     const m = await env.DB.prepare("SELECT id, title, starts_at, status FROM mtg_meetings WHERE society_id = ? AND id = ?").bind(societyId, id).first<{ id: string; title: string; starts_at: number; status: string }>();
     return m ? { kind: "meeting", id: m.id, title: m.title, eventAt: m.starts_at, over: m.status === "closed" || m.status === "cancelled" } : null;
   }
   if (kind === "election") {
-    const e = await env.DB.prepare("SELECT id, title, voting_open_at, status FROM el_elections WHERE society_id = ? AND id = ?").bind(societyId, id).first<{ id: string; title: string; voting_open_at: number; status: string }>();
-    return e ? { kind: "election", id: e.id, title: e.title, eventAt: e.voting_open_at, over: ["closed", "counted", "declared"].includes(e.status) } : null;
+    const e = await env.DB.prepare("SELECT id, title, voting_open_at, voting_close_at, status FROM el_elections WHERE society_id = ? AND id = ?").bind(societyId, id).first<{ id: string; title: string; voting_open_at: number; voting_close_at: number; status: string }>();
+    return e ? { kind: "election", id: e.id, title: e.title, eventAt: e.voting_open_at, over: ["closed", "counted", "declared"].includes(e.status) || (now !== undefined && e.status === "voting" && now >= e.voting_close_at) } : null;
   }
   return null;
 }
@@ -127,7 +127,7 @@ export async function lodge(c: VoterCtx, i: LodgeInput) {
   // so a few refusals (a wrong date, a missing form) can never lock a person out of lodging
   await rateLimit(c.env, `proxy-try:${c.society.id}:${c.email}`, TRIES_PER_DAY, 86_400_000, c.now);
   if (!(SCOPES as readonly string[]).includes(i.scopeKind) || !i.scopeId) throw new HttpError(400, PX.badScope, "bad_scope");
-  const scope = await scopeFacts(c.env, c.society.id, i.scopeKind, i.scopeId);
+  const scope = await scopeFacts(c.env, c.society.id, i.scopeKind, i.scopeId, c.now);
   if (!scope) throw new HttpError(404, PX.scopeGone, "scope_gone");
   if (scope.over) throw new HttpError(409, PX.scopeOver, "scope_over");
   // the principal must be on the approved list, and allowed to vote (a record that is still waiting has nothing to hand over)

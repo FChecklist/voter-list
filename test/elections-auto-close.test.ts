@@ -129,3 +129,76 @@ describe("fail closed when the rule that stops a manual CLOSE is broken", () => 
     expect(row(w)).toEqual({ status: "closed", closed_at: CLOSE }); expect(autoEntries(w)).toHaveLength(1);
   });
 });
+
+describe("the time comparison is at-or-after, in both places", () => {
+  test("at exactly the closing time the first read closes it; one millisecond before it does not (fails if the guarded close became strictly-after)", async () => {
+    const w = await story(1);
+    w.h.clock.now = CLOSE - 1; expect((await w.h.call("GET", voterUrl(w))).json.status).toBe("voting"); expect(row(w).status).toBe("voting");
+    w.h.clock.now = CLOSE; expect((await w.h.call("GET", voterUrl(w))).json.status).toBe("closed");
+    expect(row(w)).toEqual({ status: "closed", closed_at: CLOSE }); expect(autoEntries(w)).toHaveLength(1);
+  });
+});
+
+describe("a close that cannot be written never breaks a read (the audit blocker)", () => {
+  const reads = (w: World, jar = w.jar) => [
+    () => w.h.call("GET", voterUrl(w)), () => w.h.call("GET", voterUrl(w, "/trail")), () => w.h.call("GET", `/api/v/${w.slug}/elections`),
+    () => w.h.call("GET", staffUrl(w), undefined, jar), () => w.h.call("GET", `/api/lists/${w.sid}/elections`, undefined, jar),
+  ];
+  test("a broken signing key: every read answers 200 with the row as stored, votes are refused, nothing is counted, and once the key is mended the next request closes it", async () => {
+    const w = await story(); const good = w.h.env.SIGNING_KEY; const nTrail = q(w, "SELECT COUNT(*) AS n FROM el_events")[0].n;
+    w.h.clock.now = CLOSE + 60_000; const ro = await asMember(w, RO), me = await asMember(w, emailOf(5));
+    w.h.env.SIGNING_KEY = "not a key";
+    const logged: string[] = []; const orig = console.error; console.error = (...a: unknown[]) => { logged.push(a.join(" ")); };
+    try {
+      for (const call of reads(w)) { const r = await call(); expect(r.status).toBe(200); }
+      expect((await w.h.call("GET", voterUrl(w))).json.status).toBe("voting"); // as stored
+      expect((await w.h.call("GET", `/api/lists/${w.sid}/elections`, undefined, w.jar)).json.elections[0].status).toBe("voting");
+      expect((await w.h.call("GET", voterUrl(w, "/me"), undefined, me)).json.canVoteNow).toBe(false);
+      expect((await castAs(w, emailOf(6), {})).sent.json.code).toBe("too_late"); // the clock still refuses votes
+      const c = await w.h.call("POST", voterUrl(w, "/count"), {}, ro); expect([c.status, c.json.code]).toEqual([409, "not_closed"]); // a plain error, no result
+      expect([409]).toContain((await w.h.call("POST", staffUrl(w, "/extend"), { until: "2026-11-20T20:00", reason: "More time was asked for." }, w.jar)).status);
+    } finally { console.error = orig; }
+    expect(logged.length).toBeGreaterThan(0); for (const l of logged) { expect(l).not.toContain("sample.example"); expect(l).toContain(w.eid); }
+    expect(row(w).status).toBe("voting"); expect(q(w, "SELECT COUNT(*) AS n FROM el_voted")[0]).toEqual({ n: 3 }); expect(q(w, "SELECT COUNT(*) AS n FROM el_events")[0].n).toBe(nTrail);
+    expect((await w.h.call("POST", voterUrl(w, "/declare"), {}, ro)).status).toBeGreaterThanOrEqual(400);
+    w.h.env.SIGNING_KEY = good; // mended: the next request retries and closes it at the stated time
+    expect((await w.h.call("GET", voterUrl(w))).json.status).toBe("closed"); expect(row(w)).toEqual({ status: "closed", closed_at: CLOSE });
+  });
+
+  test("one broken election beside a good one: the lists and the good election are unaffected, the broken one is served as stored", async () => {
+    const b = await base({ voters: 8 }); const w1 = await draft(b); const w2 = await draft(b, { body: { title: "Second election 2027" } });
+    await toVoting(w1); w2.h.clock.now = at("2026-11-10T10:00"); w2.jar = await w2.h.staff(w2.organizer); w2.coJar = await w2.h.staff("co@sample.example"); await toVoting(w2); w1.jar = w2.jar = await w2.h.staff(w2.organizer);
+    q(w1, `CREATE TRIGGER boom BEFORE UPDATE ON el_elections WHEN NEW.id = '${w1.eid}' AND NEW.status = 'closed' BEGIN SELECT RAISE(ABORT, 'disk failure'); END`);
+    w1.h.clock.now = CLOSE + 1000; const logged: string[] = []; const orig = console.error; console.error = (...a: unknown[]) => { logged.push(a.join(" ")); };
+    try {
+      const pub = await w1.h.call("GET", `/api/v/${w1.slug}/elections`); expect(pub.status).toBe(200);
+      const st = Object.fromEntries(pub.json.elections.map((e: any) => [e.id, e.status])); expect(st).toEqual({ [w1.eid]: "voting", [w2.eid]: "closed" });
+      const sl = await w1.h.call("GET", `/api/lists/${w1.sid}/elections`, undefined, w1.jar); expect(sl.status).toBe(200); expect(sl.json.elections).toHaveLength(2);
+      expect((await w1.h.call("GET", voterUrl(w1))).status).toBe(200); expect((await w1.h.call("GET", voterUrl(w1, "/trail"))).status).toBe(200); expect((await w1.h.call("GET", staffUrl(w1), undefined, w1.jar)).status).toBe(200);
+      expect((await w2.h.call("GET", voterUrl(w2))).json.status).toBe("closed");
+    } finally { console.error = orig; }
+    expect(logged.length).toBeGreaterThan(0); expect(logged.join("\n")).not.toContain("sample.example");
+    expect(q(w1, "SELECT id, status FROM el_elections ORDER BY id").find((r) => r.id === w1.eid)!.status).toBe("voting");
+  });
+});
+
+describe("what the staff are told when the close is blocked", () => {
+  test("a standing candidate on the team: the staff view says why it has not closed and what to do, not that it closes by itself", async () => {
+    const w = await story();
+    const standing = q(w, "SELECT email FROM el_nominations WHERE status = 'accepted' ORDER BY id LIMIT 1")[0].email as string;
+    w.jar = await w.h.staff(w.organizer); await w.h.call("POST", `/api/lists/${w.sid}/team`, { email: standing }, w.jar);
+    w.h.clock.now = CLOSE - 60_000; expect((await w.h.call("GET", staffUrl(w), undefined, w.jar)).json.next).toContain("closes by itself");
+    w.h.clock.now = CLOSE + 60_000; const v = (await w.h.call("GET", staffUrl(w), undefined, w.jar)).json;
+    expect(v.status).toBe("voting"); expect(v.next).toContain("NOT closed"); expect(v.next).toContain("Remove that person"); expect(v.next).not.toContain("closes by itself");
+    expect((await w.h.call("GET", voterUrl(w))).json.next).not.toContain("closes by itself");
+  });
+});
+
+describe("the proxy register treats an election past its closing time as over", () => {
+  test("scopeFacts says over for a voting election at or after the closing time, even while it is not recorded closed", async () => {
+    const { scopeFacts } = await import("../src/proxies");
+    const w = await story(0);
+    expect((await scopeFacts(w.h.env, w.sid, "election", w.eid, CLOSE - 1))!.over).toBe(false);
+    expect((await scopeFacts(w.h.env, w.sid, "election", w.eid, CLOSE))!.over).toBe(true);
+  });
+});

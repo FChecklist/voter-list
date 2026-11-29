@@ -62,7 +62,10 @@ export async function getElection(env: Env, societyId: string, eid: string, now:
 /** The list screens: any election of the list that is past its closing time is closed first, so a list never shows 'voting' for a closed election. */
 async function settleAll(env: Env, societyId: string, rs: ElectionRow[], now: number): Promise<ElectionRow[]> {
   const out: ElectionRow[] = [];
-  for (const e of rs) out.push(e.status === "voting" && now >= e.voting_close_at ? await getElection(env, societyId, e.id, now) : e);
+  for (const e of rs) {
+    if (e.status !== "voting" || now < e.voting_close_at) { out.push(e); continue; }
+    try { out.push(await getElection(env, societyId, e.id, now)); } catch { out.push(e); } // one election that cannot be settled never affects the others
+  }
   return out;
 }
 
@@ -80,7 +83,10 @@ async function settleClosing(env: Env, societyId: string, e: ElectionRow, now: n
       eventStmt(env, societyId, e.id, closeAt, "election.voting_closed", "system", "Voting closed by itself at the stated closing time."),
     ], "election.voting_closed_auto", { system: true }, { election: e.id, closedAt: closeAt, auto: 1 }, now);
   } catch (err) {
-    if (!(err instanceof HttpError) || err.status !== 409) throw err; // closed by another request at the same moment, or the staff rule is broken: read again and go on
+    if (err instanceof HttpError && err.status === 409) return; // closed by another request at the same moment, or the staff rule is broken: read again and go on
+    // The close could not be written (signing key, database error, busy). A read must never fail for that: log a line with no personal data (the election id only)
+    // and serve the row as stored. It stays 'voting', so votes are still refused by the clock and nothing that needs 'closed' can start; a later request tries again.
+    console.error(`election auto-close not written (election ${e.id}): ${err instanceof HttpError ? `status ${err.status}` : err instanceof Error ? err.name : "unknown error"}`);
   }
 }
 export const postsOf = async (env: Env, eid: string): Promise<PostRow[]> => (await env.DB.prepare("SELECT * FROM el_posts WHERE election_id = ? ORDER BY n").bind(eid).all<PostRow>()).results;
@@ -294,13 +300,20 @@ async function counts(env: Env, e: ElectionRow) {
   return { voted, eligible: e.roll_voters ?? 0 };
 }
 
+const OVERDUE_PUBLIC = "The voting time is over and no vote is taken. The close is not recorded yet; it is tried again on the next visit.";
+/** True when anybody who can run the election (the Organizer or an active co-organizer) has a nomination that still stands: the rule that also stops a manual CLOSE. */
+const staffStands = async (env: Env, societyId: string, eid: string): Promise<boolean> => !!(await env.DB.prepare("SELECT 1 AS x FROM el_nominations n WHERE n.election_id = ? AND n.status IN ('submitted','accepted') AND lower(n.email) IN (SELECT lower(email) FROM memberships WHERE society_id = ? AND status = 'active') LIMIT 1").bind(eid, societyId).first());
+
 /** The whole election for the Organizer and co-organizers. A co-organizer sees the officials' e-mail IDs masked. */
 export async function staffView(ctx: StaffCtx, eid: string) {
   gate(ctx.env); need(ctx, "electView");
   const e = await getElection(ctx.env, ctx.society.id, eid, ctx.now);
   const [posts, officials, noms] = await Promise.all([postsOf(ctx.env, e.id), officialsOf(ctx.env, e.id), nominationsOf(ctx.env, e.id)]);
+  const overdue = e.status === "voting" && ctx.now >= e.voting_close_at;
   return {
-    ...baseView(e, posts, ctx.society), next: NEXT[e.status],
+    ...baseView(e, posts, ctx.society), next: overdue ? (await staffStands(ctx.env, ctx.society.id, e.id)
+      ? "The voting time is over and no vote is taken, but the election has NOT closed: a person who runs this election (the Organizer or a co-organizer) has a nomination that still stands. Remove that person from the team or have the nomination withdrawn; the next visit then closes it at the stated closing time."
+      : "The voting time is over and no vote is taken, but the close could not be recorded just now. It is tried again on every visit; if this stays, ask whoever looks after the system.") : NEXT[e.status],
     officials: officials.map((o) => ({ role: o.role, name: o.name, email: ctx.role === "organizer" ? o.email : maskEmail(o.email) })),
     nominations: noms.map((n) => nomView(n, true)),
     turnout: e.status === "draft" || e.status === "notice" || e.status === "candidates_final" ? null : await counts(ctx.env, e),
@@ -334,7 +347,7 @@ export async function publicElection(env: Env, now: number, society: SocietyRow,
   const final = ["candidates_final", "voting", "closed", "counted", "declared"].includes(e.status);
   const accepted = noms.filter((n) => n.status === "accepted");
   return {
-    ...baseView(e, posts, society), next: NEXT[e.status],
+    ...baseView(e, posts, society), next: e.status === "voting" && now >= e.voting_close_at ? OVERDUE_PUBLIC : NEXT[e.status],
     officials: officials.map((o) => ({ role: o.role, name: o.name })),
     nominationsReceived: noms.length,
     candidates: final ? accepted.map((n) => nomView(n, false)) : [],
