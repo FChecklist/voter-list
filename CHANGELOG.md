@@ -2,6 +2,20 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.11.0 - not deployed yet (IST)
+
+The commit field names `1e8f825`, the parent of the commit that bumped the version. Release date: blank until it is deployed.
+
+Meetings, Elections and Results can read the separate Attendance service (PLAN-AT1, slice V2). It is **off by default**: with none of `ATTENDANCE_URL`, `ATTENDANCE_PUBLIC_KEY` and `ATTENDANCE_SERVICE_KEY` set, behaviour is the same as 0.10.0 and every existing test passes unchanged. The service is not deployed yet and nothing here ran against a real one; the tests use a fake service with a made-up key. Plain guide: `docs/ATTENDANCE-SERVICE.md`.
+
+- **On** (all three set and right): Meetings, Elections and Results read the service's signed counts file (checked with the pinned key, the list, the session and the age) and, for a paper ballot, the keyed yes/no address. The Voter List attendance addresses answer 404 with a plain message. Nothing is deleted; the tables stay; switching the settings off brings everything back.
+- **Half set or wrong** (one or two settings, an address that is not plain https, a bad key): every reader fails closed. Nobody is treated as present, no quorum is assumed (also for a rule of 0 percent), no paper ballot and no result is made, and the Organizer is told which setting is missing. A signed-in staff member can ask `GET /api/attendance-service`.
+- **Fails closed** also for a changed or wrongly signed file, a file of another list or session, an open session's file older than 5 minutes, a service that cannot be reached, answers an error, redirects, answers 429, answers too much, or takes more than 6 seconds. An error status never counts as a yes.
+- **Safety:** https only, no redirect followed, the address is only the setting plus a link and a session id that must match their patterns; the counts call carries no key, cookie or body; the yes/no call carries only the flat and e-mail ID of the one person; the service key goes into one header and is not in any log, error, audit line, stored row or answer to a browser.
+- Tests: `test/attendance-service.test.ts` (55 cases). Key checks were mutated and the mutants caught (signature, list and session, freshness, closed-only, redirect, key on every call, extra answer fields, status of the yes/no, https, half set, quorum on failure, size limit, hidden routes, local fallbacks); one mutant (status of the yes/no not checked) survived the first version of the tests and a test was added for it.
+- No migration, no new dependency. `src/attendance-counts.ts` is a copy of the service's reader (0.17.0), pinned by its hash.
+- **Not done:** removing the old Attendance code (V3, needs the owner's go); a page for naming a service session (the Organizer's API call takes `<link>-<session id>`); Hindi for the new messages; a key rotation plan; any run against a real service or real Cloudflare; the service's 600 yes/no calls an hour per address is not tested here.
+
 ## 0.10.0 - not deployed yet (IST)
 
 The commit field names `e3c0def`, the parent of the commit that bumped the version. The fixes below, made after the first audit and CI run, came later (`d17cd9b`). Release date: blank until it is deployed.

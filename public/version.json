@@ -1,10 +1,16 @@
 {
   "product": "voter-list",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "e3c0def",
+  "commit": "1e8f825",
   "changes": [
+    {
+      "version": "0.11.0",
+      "commit": "1e8f825",
+      "releasedAt": null,
+      "notes": "Voter List can now read the separate Attendance service, and it is OFF by default. Three new settings (ATTENDANCE_URL, ATTENDANCE_PUBLIC_KEY, ATTENDANCE_SERVICE_KEY): with none set, nothing changes and every existing test passes unchanged. With all three set and right, Meetings (linking a session, the quorum), Elections (naming a session, giving a paper ballot) and Results (a result from a closed session) read the service through its contract: a signed counts file checked with the pinned key, the list, the session and the age, and the keyed yes/no address for one person. The Voter List attendance addresses then answer 404 with a plain message; nothing is deleted and the tables stay. With one or two settings set, or a value that is not usable, every reader fails closed: nobody is treated as present, no quorum is assumed, no paper ballot or result is made, and the Organizer is told which setting is wrong. The service key goes into one header of one call and never into a log, audit line, stored row or answer to a browser. Every call has a time limit of 6 seconds and a size limit, follows no redirect, and uses https only. No migration, no new dependency. The service is not deployed yet and nothing was run against a real one: the tests use a fake service. Not deployed yet."
+    },
     {
       "version": "0.10.0",
       "commit": "e3c0def",
