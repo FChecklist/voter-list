@@ -55,7 +55,7 @@ export async function createMeeting(ctx: StaffCtx, raw: unknown) {
   const place = words(input.place, "the place", 2, 120, true);
   const at = localToMs(String(input.startsAt ?? ""), ctx.society.tz_offset_min); if (at === null) throw new HttpError(400, MSG.badTime, "bad_time");
   const visibility = input.visibility === undefined ? "private" : oneOf(input.visibility, VISIBILITY, MSG.badVisibility);
-  const session = input.attendanceSessionId === undefined || input.attendanceSessionId === null || input.attendanceSessionId === "" ? null : await linkable(ctx.env, ctx.society, input.attendanceSessionId);
+  const session = input.attendanceSessionId === undefined || input.attendanceSessionId === null || input.attendanceSessionId === "" ? null : await linkable(ctx.env, ctx.society, input.attendanceSessionId, ctx.now);
   const pid = await pseudonym(ctx.env, ctx.email);
   for (let attempt = 0; ; attempt++) {
     const id = uid("mtg");
@@ -96,7 +96,7 @@ export async function showMeeting(ctx: StaffCtx, id: string) {
   const tz = ctx.society.tz_offset_min;
   const rule = await ruleOf(ctx.env, ctx.society.id, m.meeting_type);
   const full = seesFull(ctx);
-  const quorum = await quorumOf(ctx.env, ctx.society, m, rule);
+  const quorum = await quorumOf(ctx.env, ctx.society, m, rule, ctx.now);
   return {
     meeting: viewMeeting(m, tz), rule: viewRuleOrNone(rule, m.meeting_type),
     agenda: (await itemsOf(ctx.env, m.id)).map((i, k) => viewItem(i, k + 1)),
@@ -122,7 +122,7 @@ export async function patchMeeting(ctx: StaffCtx, id: string, raw: unknown) {
   if (input.visibility !== undefined) { sets.push("visibility = ?"); binds.push(oneOf(input.visibility, VISIBILITY, MSG.badVisibility)); fields.push("visibility"); }
   if (input.attendanceSessionId !== undefined) {
     if (m.status === "closed" || m.status === "cancelled") throw new HttpError(409, MSG.closedFixed, "closed");
-    sets.push("attendance_session_id = ?"); binds.push(input.attendanceSessionId === null || input.attendanceSessionId === "" ? null : await linkable(ctx.env, ctx.society, input.attendanceSessionId)); fields.push("attendanceSessionId");
+    sets.push("attendance_session_id = ?"); binds.push(input.attendanceSessionId === null || input.attendanceSessionId === "" ? null : await linkable(ctx.env, ctx.society, input.attendanceSessionId, ctx.now)); fields.push("attendanceSessionId");
   }
   if (!sets.length) throw new HttpError(400, MSG.noChange, "no_change");
   const seq = await commit(ctx.env, ctx.society.id, [
@@ -357,7 +357,7 @@ export async function startMeeting(ctx: StaffCtx, meetingId: string) {
   ], "meeting.opened", await actorOf(ctx), { meeting: m.id, version: m.notice_version }, ctx.now);
   const rule = await ruleOf(ctx.env, ctx.society.id, m.meeting_type);
   const fresh = await meetingOf(ctx.env, ctx.society.id, m.id);
-  return { meeting: viewMeeting(fresh, ctx.society.tz_offset_min), quorum: await quorumOf(ctx.env, ctx.society, fresh, rule), audit: seq };
+  return { meeting: viewMeeting(fresh, ctx.society.tz_offset_min), quorum: await quorumOf(ctx.env, ctx.society, fresh, rule, ctx.now), audit: seq };
 }
 
 export async function adjournMeeting(ctx: StaffCtx, meetingId: string, raw: unknown) {

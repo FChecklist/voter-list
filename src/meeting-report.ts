@@ -99,7 +99,7 @@ export async function reportOf(ctx: StaffCtx, id: string) {
   const approved = [...minutes].reverse().find((r) => r.status === "approved") ?? null;
   const head = await auditHead(ctx.env, ctx.society.id);
   const body = JSON.parse(JSON.stringify({
-    list: ctx.society.name, meeting: viewMeeting(m, tz), final: m.status === "closed", rule: viewRuleOrNone(rule, m.meeting_type), attendance: await quorumOf(ctx.env, ctx.society, m, rule),
+    list: ctx.society.name, meeting: viewMeeting(m, tz), final: m.status === "closed", rule: viewRuleOrNone(rule, m.meeting_type), attendance: await quorumOf(ctx.env, ctx.society, m, rule, ctx.now),
     notices: (await noticesOf(ctx, m.id)).map((n: NoticeRow) => viewNotice(n, tz)), agenda: (await itemsOf(ctx.env, m.id)).map((i, k) => viewItem(i, k + 1)),
     people: (await peopleOf(ctx.env, m.id)).map((p) => viewPerson(p, full)), events: viewEvents(await eventsOf(ctx, m.id)), motions: await motionsOf(ctx, m),
     minutes: { versions: minutes.map((r) => viewMinutes(r, false)), approved: approved ? viewMinutes(approved) : null },

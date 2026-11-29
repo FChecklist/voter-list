@@ -224,7 +224,7 @@ export async function issuePaper(env: Env, now: number, society: SocietyRow, act
   if (!Number.isSafeInteger(id)) throw new HttpError(400, EL.badRollId, "bad_roll_id");
   const line = await rollRow(env, e, id);
   if (!line) throw new HttpError(404, EL.noPerson, "not_found");
-  if (e.attendance_session_id && !(await presentInSession(env, society.id, e.attendance_session_id, line.unit_key, line.email))) throw new HttpError(409, EL.notPresent, "not_present");
+  if (e.attendance_session_id && !(await presentInSession(env, society.id, e.attendance_session_id, line.unit_key, line.email, line.unit))) throw new HttpError(409, EL.notPresent, "not_present");
   if (await registered(env, e.id, line.id)) throw new HttpError(409, EL.alreadyVoted, "already_voted");
   const pid = await pseudonym(env, actor.email), day = dayOf(now, society.tz_offset_min);
   const stmts: D1Stmt[] = [

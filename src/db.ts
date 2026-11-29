@@ -56,6 +56,14 @@ export interface Env {
   ELECTIONS_ENABLED?: string;
   /** Results (declared results of closed meetings and elections) stay dark until this is "1": every Results address answers "not found" without it. */
   RESULTS_ENABLED?: string;
+  /** The separate Attendance service (PLAN-AT1 V2). All three unset (the default) = off: today's behaviour, byte for byte. All three set and right = Meetings, Elections and Results read the service and the Attendance addresses here answer 404. Anything in between fails closed. See docs/ATTENDANCE-SERVICE.md. */
+  ATTENDANCE_URL?: string;
+  /** The service's public key (Ed25519, base64url), pinned here by the site owner. Signed counts files are checked against it and nothing else. */
+  ATTENDANCE_PUBLIC_KEY?: string;
+  /** Secret. The key for the service's yes/no "is this person present" address. Never logged, never sent to a browser. */
+  ATTENDANCE_SERVICE_KEY?: string;
+  /** For tests only: stands in for fetch when the service is called. A deployed environment never has this. */
+  attendanceFetch?: typeof fetch;
 }
 
 export const uid = (prefix: string) => `${prefix}_${[...globalThis.crypto.getRandomValues(new Uint8Array(9))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
