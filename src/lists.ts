@@ -14,7 +14,10 @@ const TZ: Record<string, number> = { India: 330, Bangladesh: 360, Bhutan: 360, N
 export const MAX_HOSTS = 10;
 export const permanentHostEmail = (env: Env): string => (env.PERMANENT_HOST_EMAIL ?? "host@townhall-records.com").trim().toLowerCase();
 
+/** The longest text any field may hold when it is scanned (the minutes, 20,000 letters, are the longest); a request can carry 12 million, and nothing needs the scan to read that. */
+export const MAX_SCANNED_CHARS = 20_000;
 export function noContactDetails(text: string, what: string) {
+  if (text.length > MAX_SCANNED_CHARS) throw new HttpError(400, `Please keep ${what} under ${MAX_SCANNED_CHARS.toLocaleString("en-US")} letters.`, "bad_text");
   if (scanPublic(text).length) throw new HttpError(400, `Please do not write phone numbers or e-mail IDs in ${what}.`);
 }
 

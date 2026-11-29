@@ -3,12 +3,13 @@
 import { HttpError, rateLimit } from "./auth";
 import { looksPrivate, commit, guardChanged, guardMissing, pubUnit, staffActor } from "./audit";
 import { uid, type D1Stmt } from "./db";
-import { autoMarked, parseUpload } from "./importer";
+import { autoMarked, parseUpload, rightsCheck, RIGHT_FIELDS, type RightField } from "./importer";
+import { rightsRefusal } from "./error-messages";
 import { noContactDetails } from "./lists";
 import { chooseReason } from "./reasons";
 import { allowedCapacities, checkOwned, docView, mailNote, mutation, MUT, snapshot, type Patch } from "./records";
 import { need, onList, seesFull, viewVoter, type StaffCtx, type VoterRow } from "./store";
-import { cleanEmail, parseDate, parseWeight, squeeze, unitKey } from "./text";
+import { cleanEmail, parseDate, parseWeight, squeeze, stripPadding, unitKey } from "./text";
 import { fromB64url } from "./vendor/crypto";
 import { maskEmail, maskName } from "./vendor/masking";
 
@@ -251,29 +252,35 @@ export async function importRecords(ctx: StaffCtx, input: ImportInput) {
   if (!["csv", "xlsx", "paste"].includes(input.format)) throw new HttpError(400, "Choose a CSV file, an Excel file or paste the list.");
   await rateLimit(ctx.env, `import:${ctx.society.id}`, 20, 3_600_000, ctx.now);
   let parsed;
-  try { parsed = await parseUpload({ format: input.format, text: input.text, bytes: input.base64 ? fromB64url(input.base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")) : undefined }, { country: ctx.society.country, ruleCode: ctx.society.rule_code }); }
+  try { parsed = await parseUpload({ format: input.format, text: input.text, bytes: input.base64 ? fromB64url(stripPadding(input.base64.replace(/\+/g, "-").replace(/\//g, "_"))) : undefined }, { country: ctx.society.country, ruleCode: ctx.society.rule_code }); }
   catch (e) { throw new HttpError(400, (e as Error).message || "That file could not be read."); }
   const allowed = new Set<string>(allowedCapacities(ctx.society));
   const existing = new Set((await ctx.env.DB.prepare("SELECT unit_key || '|' || lower(email) AS k FROM voters WHERE society_id = ?").bind(ctx.society.id).all<{ k: string }>()).results.map((r) => r.k));
   const total = (await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM voters WHERE society_id = ? AND status <> 'removed'").bind(ctx.society.id).first<{ n: number }>())?.n ?? 0;
-  const add: Array<{ r: (typeof parsed.rows)[number]; email: string }> = []; const skipped = { duplicate: 0, noEmail: 0, noUnit: 0, notAllowed: 0, noName: 0, badUnit: 0 }; const seen = new Set<string>();
+  const add: Array<{ r: (typeof parsed.rows)[number]; email: string }> = []; const skipped = { duplicate: 0, noEmail: 0, noUnit: 0, notAllowed: 0, noName: 0, badUnit: 0 }; const seen = new Map<string, (typeof parsed.rows)[number]>();
+  // the columns that decide a person's rights, as far as this upload stores them (a Host's upload cannot mark authorization, so "Authorized to vote" is not read for a Host)
+  const rights = rightsCheck(parsed, RIGHT_FIELDS.filter((f: RightField) => f !== "voter" || ctx.role === "organizer"));
   for (const r of parsed.rows) {
     if (!r.unitKey) { skipped.noUnit++; continue; }
     if (looksPrivate(r.unit) || r.unit.length > 40 || !/^[A-Za-z0-9][A-Za-z0-9 \-\/.,#()]*$/.test(r.unit) || (r.unit.match(/[A-Za-z]{3,}/g) ?? []).length > 2) { skipped.badUnit++; continue; } // a phone number, e-mail ID or odd text in the Flat column (a shifted sheet): never brought in
     const em = cleanEmail(r.email); if (!em.ok) { skipped.noEmail++; continue; }
     if (!r.name.trim()) { skipped.noName++; continue; }
     if (r.capacity && !allowed.has(r.capacity)) { skipped.notAllowed++; continue; }
-    const k = r.unitKey + "|" + em.value; if (existing.has(k) || seen.has(k)) { skipped.duplicate++; continue; }
-    seen.add(k); add.push({ r, email: em.value });
+    const k = r.unitKey + "|" + em.value; if (existing.has(k)) { skipped.duplicate++; continue; }   // a person already on the list: this row is not used, so what it says changes nothing
+    const first = seen.get(k); if (first) { skipped.duplicate++; rights.see(r, first); continue; }   // the same person twice: if the rows disagree the upload is refused below (the first row used to win, so a No on the second row was lost)
+    seen.set(k, r); add.push({ r, email: em.value }); rights.see(r);
   }
+  const rightsFound = rights.result(); const wouldRefuse = rightsRefusal(rightsFound);
   if (total + add.length > 6000) throw new HttpError(400, "A list can hold up to 6000 records.");
   const full = seesFull(ctx);
   const report = { read: parsed.rowsRead, willAdd: add.length, skipped, mends: ctx.role === "organizer" ? parsed.mends : parsed.mends.filter((m) => m.kind !== "voter_single"), problems: parsed.problems.slice(0, 50), unknownColumns: parsed.unknownColumns, mapped: parsed.mapped,
+    rights: { wouldRefuse, ...rightsFound },
     sample: add.slice(0, 5).map(({ r, email }) => ({ unit: r.unit, name: full ? r.name : maskName(r.name), capacity: r.capacity, email: full ? email : maskEmail(email) })) };
   if (input.dryRun) {
     if (!full) await commit(ctx.env, ctx.society.id, [], "records.import_checked", await staffActor(ctx.env, ctx.email, ctx.role), { rows: parsed.rowsRead }, ctx.now); // a Host's check of a sheet is noted, counts only
     return { dryRun: true, ...report };
   }
+  if (wouldRefuse) throw new HttpError(400, wouldRefuse, "bad_rights");   // a right that was lost, unreadable or in conflict must not become a right: nothing is stored
   if (!add.length) throw new HttpError(409, "There is nothing new to bring in: every line is already on the list or could not be used.", "nothing_new");
   const flatsWithPeople = new Set((await ctx.env.DB.prepare("SELECT DISTINCT unit_key FROM voters WHERE society_id = ? AND status <> 'removed'").bind(ctx.society.id).all<{ unit_key: string }>()).results.map((r) => r.unit_key));
   const batch = uid("imp"); const stmts: D1Stmt[] = []; const reasonCounts: Record<string, number> = {};

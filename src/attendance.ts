@@ -1,15 +1,15 @@
 // Attendance Management (first chunk): a session for a list, one mark per voter per session, and a public count with no personal data.
 // The list is either a Voter List, or a list made from an uploaded Excel sheet (purpose 'attendance_upload'). Both are `societies` rows with `voters`,
 // so masking, roles and the signed audit trail are exactly those of the Voter List.
-import { ERR, badCountry, COUNTRY_TZ, MODE_WORDS, ROSTER_WHY, UPLOAD_ERRORS } from "./error-messages";
+import { ERR, badCountry, COUNTRY_TZ, MODE_WORDS, ROSTER_WHY, UPLOAD_ERRORS, rightsRefusal } from "./error-messages";
 import { HttpError, rateLimit, signupOpen, isListedOrganizer } from "./auth";
 import { commit, guardChanged, guardExists, guardMissing, looksPrivate, pseudonym, staffActor } from "./audit";
 import { uid, type D1Stmt, type Env } from "./db";
 import { localToMs, msToLocal, noContactDetails } from "./lists";
-import { parseUpload } from "./importer";
+import { parseUpload, rightsCheck } from "./importer";
 import { toCsv } from "./csv";
 import { need, seesFull, buildRoll, type SocietyRow, type StaffCtx } from "./store";
-import { cleanEmail, squeeze } from "./text";
+import { cleanEmail, squeeze, stripPadding } from "./text";
 import { fromB64url, randomHex } from "./vendor/crypto";
 import { maskEmail, maskName } from "./vendor/masking";
 
@@ -218,28 +218,32 @@ export async function uploadRoster(env: Env, now: number, email: string, input: 
   await rateLimit(env, `roster:${email}`, 20, 3_600_000, now);
   let parsed;
   try {
-    const b64 = typeof input.base64 === "string" ? input.base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") : "";
+    const b64 = typeof input.base64 === "string" ? stripPadding(input.base64.replace(/\+/g, "-").replace(/\//g, "_")) : "";
     parsed = await parseUpload({ format: format as "csv" | "xlsx" | "paste", text: typeof input.text === "string" ? input.text : undefined, bytes: b64 ? fromB64url(b64) : undefined }, { country, ruleCode: 1 });
   } catch (e) { // only the sheet reader's own messages (they have Hindi lines) reach the person; a fault inside the reader or the decoder is "That file could not be read."
     const m = String((e as Error)?.message ?? ""); throw new HttpError(400, UPLOAD_ERRORS.includes(m) ? m : ERR.badFile, "bad_file");
   }
-  const skipped = { noEmail: 0, noUnit: 0, badUnit: 0, noName: 0, duplicate: 0 }; const seen = new Set<string>();
-  const add: Array<{ unit: string; unitKey: string; name: string; mobile: string; email: string }> = [];
+  const skipped = { noEmail: 0, noUnit: 0, badUnit: 0, noName: 0, duplicate: 0 }; const seen = new Map<string, (typeof parsed.rows)[number]>();
+  const add: Array<{ unit: string; unitKey: string; name: string; mobile: string; email: string; canAttend: boolean }> = [];
+  // "Allowed to attend" is the one right an attendance list uses. A No is stored (it used to be read and then dropped, so a person marked No could attend); what cannot be read, or differs between two rows of one person, refuses the upload
+  const rights = rightsCheck(parsed, ["attend"]);
   for (const r of parsed.rows) {
     if (!r.unitKey) { skipped.noUnit++; continue; }
     if (looksPrivate(r.unit) || r.unit.length > 40 || !/^[A-Za-z0-9][A-Za-z0-9 \-\/.,#()]*$/.test(r.unit) || (r.unit.match(/[A-Za-z]{3,}/g) ?? []).length > 2) { skipped.badUnit++; continue; }
     const em = cleanEmail(r.email); if (!em.ok) { skipped.noEmail++; continue; }
     if (!r.name.trim() || r.name.length > 120) { skipped.noName++; continue; }
-    const k = r.unitKey + "|" + em.value; if (seen.has(k)) { skipped.duplicate++; continue; }
-    seen.add(k); add.push({ unit: r.unit, unitKey: r.unitKey, name: r.name, mobile: r.mobile, email: em.value });
+    const k = r.unitKey + "|" + em.value; const first = seen.get(k); if (first) { skipped.duplicate++; rights.see(r, first); continue; }
+    seen.set(k, r); rights.see(r); add.push({ unit: r.unit, unitKey: r.unitKey, name: r.name, mobile: r.mobile, email: em.value, canAttend: r.canAttend });
   }
+  const rightsFound = rights.result(); const wouldRefuse = rightsRefusal(rightsFound);
   const report = {
     read: parsed.rowsRead, willAdd: add.length, skipped,
     why: ROSTER_WHY,
-    problems: parsed.problems.slice(0, 50), unknownColumns: parsed.unknownColumns,
+    problems: parsed.problems.slice(0, 50), unknownColumns: parsed.unknownColumns, rights: { wouldRefuse, ...rightsFound },
     sample: add.slice(0, 5).map((a) => ({ unit: a.unit, name: maskName(a.name), email: maskEmail(a.email) })),
   };
   if (input.dryRun === true) return { dryRun: true, ...report };
+  if (wouldRefuse) throw new HttpError(400, wouldRefuse, "bad_rights");   // a right that was lost, unreadable or in conflict must not become a right: nothing is stored
   if (!add.length) throw new HttpError(409, ERR.nothingNew, "nothing_new");
   if (add.length > 6000) throw new HttpError(400, ERR.tooMany, "too_many");
   const own = await env.DB.prepare("SELECT COUNT(*) AS n FROM memberships WHERE email = ? AND status = 'active' AND role = 'organizer'").bind(email).first<{ n: number }>();
@@ -250,9 +254,9 @@ export async function uploadRoster(env: Env, now: number, email: string, input: 
     env.DB.prepare("INSERT INTO memberships (society_id, email, role, status, invited_by, created_at) VALUES (?, ?, 'organizer', 'active', ?, ?)").bind(id, email, email, now),
   ];
   for (let i = 0; i < add.length; i += 250) {
-    stmts.push(env.DB.prepare(`INSERT INTO voters (id, society_id, unit, unit_key, name, mobile, email, status, source, revision, created_at, updated_at)
-      SELECT json_extract(j.value,'$[0]'), ?, json_extract(j.value,'$[1]'), json_extract(j.value,'$[2]'), json_extract(j.value,'$[3]'), json_extract(j.value,'$[4]'), json_extract(j.value,'$[5]'), 'approved', 'upload', 1, ?, ? FROM json_each(?) j ORDER BY j.key`)
-      .bind(id, now, now, JSON.stringify(add.slice(i, i + 250).map((a) => [uid("vtr"), a.unit, a.unitKey, a.name, a.mobile, a.email]))));
+    stmts.push(env.DB.prepare(`INSERT INTO voters (id, society_id, unit, unit_key, name, mobile, email, can_attend, status, source, revision, created_at, updated_at)
+      SELECT json_extract(j.value,'$[0]'), ?, json_extract(j.value,'$[1]'), json_extract(j.value,'$[2]'), json_extract(j.value,'$[3]'), json_extract(j.value,'$[4]'), json_extract(j.value,'$[5]'), json_extract(j.value,'$[6]'), 'approved', 'upload', 1, ?, ? FROM json_each(?) j ORDER BY j.key`)
+      .bind(id, now, now, JSON.stringify(add.slice(i, i + 250).map((a) => [uid("vtr"), a.unit, a.unitKey, a.name, a.mobile, a.email, a.canAttend ? 1 : 0]))));
   }
   await commit(env, id, stmts, "attendance.roster_uploaded", await staffActor(env, email, "organizer"), { count: add.length, skipped: Object.values(skipped).reduce((a, b) => a + b, 0), format }, now);
   return { dryRun: false, list: { id, name: title, link: `/v/${slug}` }, added: add.length, ...report };

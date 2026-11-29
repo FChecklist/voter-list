@@ -45,6 +45,12 @@ export const COUNTRY_TZ: Record<string, number> = { India: 330, Bangladesh: 360,
 export const badCountry = (countries: string[]) => `Please choose a country from the list: ${countries.join(", ")}.`;
 
 /** The messages of the sheet reader (src/importer.ts, src/xlsx.ts, src/csv.ts) that reach the upload form. Any other fault while reading a sheet shows ERR.badFile instead. */
+/** The refusals of the work limits of one Excel file (src/xlsx.ts LIMITS). Added in 0.10.0; each has a Hindi line (a block of lines for a native reader is in public/assets/lang/hi.js). */
+export const LIMIT_ERRORS: readonly string[] = [
+  "This Excel file has more than 400,000 cells. Please split the list.", "This Excel file has more than 100,000 rows. Please split the list.", "This Excel file has more than 400,000 shared strings. Please split the list.",
+  "This Excel file has more than 65,000 cell styles. Please save it again without the extra formatting.", "This Excel file has more than 1,000 number formats. Please save it again without the extra formatting.",
+  "A row has more than 1,000 columns. Please remove the extra columns.",
+];
 export const UPLOAD_ERRORS: readonly string[] = [
   "We could not find the heading row. The first column should be called 'Flat / House / Member ID' (or 'ID'). Please use the template.",
   "The Excel file is empty.", "There is nothing to read. Please choose a file or paste the list.", "The heading row was found but there are no people below it.",
@@ -52,7 +58,23 @@ export const UPLOAD_ERRORS: readonly string[] = [
   "This does not look like an Excel (.xlsx) file.", "This Excel file has too many parts.", "The Excel file is damaged.", "This Excel file expands to an unreasonable size.",
   "This Excel file uses a compression this reader does not know.", "This Excel file is larger than 8 MB. Please split the list.", "The first sheet of the Excel file could not be found.",
   "This file is larger than 3 MB. Please split the list.", "A quotation mark was opened and never closed. Please check the file.",
+  ...LIMIT_ERRORS,
 ];
+const rowsText = (rows: number[]) => { const shown = rows.slice(0, 10).join(", "), more = rows.length - 10; return `${rows.length === 1 ? "Row" : "Rows"} ${shown}${more > 0 ? ` and ${more} more` : ""}`; };
+/** The plain words for the columns that decide a person's rights, as the sheet's headings say them. */
+export const RIGHT_WORDS: Record<string, string> = { voter: "Authorized to vote", weight: "Weight", attend: "Allowed to attend", vote: "Allowed to vote", dues: "Dues paid on", reason: "Reason (if not allowed to vote)" };
+/**
+ * Why a real upload is refused because a column that decides a person's rights was lost, unreadable or in conflict, or null. Rows and headings only: never a name or an address.
+ * The real upload does not go ahead (nothing is stored); the check (dry run) says the same under `wouldRefuse`. These sentences name rows, so they are shown in English whatever the page language.
+ */
+export const rightsRefusal = (c: { fields: string[]; headings: Array<{ field: string; names: string[]; pastLimit?: true }>; unreadable: Array<{ field: string; rows: number[] }>; contradictions: number[]; conflicts: number[]; conflictFields?: string[] }): string | null => {
+  const parts: string[] = [];
+  for (const h of c.headings) if (h.pastLimit) parts.push(`A column headed '${h.names[0]}' ('${RIGHT_WORDS[h.field]}') is past the 61st column, where nothing is read. Please move it nearer the left.`); else parts.push(`Two columns are headed like '${RIGHT_WORDS[h.field]}' (${h.names.map((n) => `'${n}'`).join(", ")}), and it is not clear which one counts. Please keep one of them.`);
+  if (c.conflicts.length) parts.push(`${rowsText(c.conflicts)} ${c.conflicts.length === 1 ? "is" : "are"} the same person with different answers in ${(c.conflictFields?.length ? c.conflictFields : c.fields).map((f) => `'${RIGHT_WORDS[f]}'`).join(", ")}. Please keep one row for each person, or make the rows agree.`);
+  for (const u of c.unreadable) parts.push(`The '${RIGHT_WORDS[u.field]}' column must hold a value that can be read. ${rowsText(u.rows)} ${u.rows.length === 1 ? "holds" : "hold"} something that cannot be used (a value that is not understood, an error, a formula with no saved result, or a value over 200 characters). Please correct ${u.rows.length === 1 ? "it" : "them"}.`);
+  if (c.contradictions.length) parts.push(`${rowsText(c.contradictions)} give${c.contradictions.length === 1 ? "s" : ""} a reason for not voting, but the sheet also says the person may vote. Please make the two agree.`);
+  return parts.length ? `${parts.join(" ")} Nothing was uploaded.` : null;
+};
 /** The message src/lists.ts builds when a title, a place or a list name holds a phone number or an e-mail ID (`noContactDetails`), for the three words the attendance code gives it. */
 export const NO_CONTACT: readonly string[] = ["the title", "the place", "the name"].map((what) => `Please do not write phone numbers or e-mail IDs in ${what}.`);
 

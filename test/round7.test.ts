@@ -87,11 +87,11 @@ describe("audit round 7 fixes", () => {
     for (const [path, email] of [["/api/auth/start", "organizer@sample.example"], ["/api/auth/start", "stranger@sample.example"], [`/api/v/${slug}/start`, "real@sample.example"], [`/api/v/${slug}/start`, "stranger@sample.example"]] as const) { const r = await h.call("POST", path, { email }); answers.push([r.status, r.json]); }
     expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
     // with a host that lets work finish after the answer, the answer does not wait for the mail
-    let slow = false; let pending: Promise<unknown> | null = null; const gate = new Promise<void>((ok) => setTimeout(ok, 120));
+    let slow = false; let pending: Promise<unknown> | null = null; const gate = new Promise<void>((ok) => setTimeout(ok, 800));
     globalThis.fetch = (async () => { await gate; slow = true; return new Response("{}", { status: 200 }); }) as unknown as typeof fetch;
     h.env.waitUntil = (p) => { pending = p; };
     const t0 = Date.now(); const r = await h.call("POST", `/api/v/${slug}/start`, { email: "real@sample.example", turnstileToken: "" });
-    expect(r.status).toBe(200); expect(slow).toBe(false); expect(Date.now() - t0).toBeLessThan(100);
+    expect(r.status).toBe(200); expect(slow).toBe(false); expect(Date.now() - t0).toBeLessThan(400); // the mail waits 800 ms; the answer takes a few ms here, so a slow runner does not fail this by chance
     await pending; expect(slow).toBe(true);
   });
 

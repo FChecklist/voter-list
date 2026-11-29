@@ -38,7 +38,33 @@ export interface ScanOptions {
 }
 export interface ScanFinding { kind: "email" | "phone" | "forbidden"; sample: string }
 
-const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
+/** LOCAL PATCH (voter-list 0.10.0): the original was `/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g`, which starts again at every character of a long run of such characters that has no "@" (or no domain after it) and
+ *  reads to the end of the run each time: time grew with the SQUARE of the run (80,000 characters took 3 seconds, 12 MB hours). `emailMatches` finds the same matches, in the same order, with the same text, by looking at each "@" once: the
+ *  run to its left (never back past the end of the last match) and the domain after it, tried once with a sticky pattern. test/redos-text.test.ts compares it with the original pattern on many random strings. */
+const isLabel = (c: number) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 45;
+/** The length of a domain starting at `i` (`[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+`, greedy, ending after the last complete ".label"), or 0 if there is none. Written out by hand: one sticky regular expression per "@" cost about 1 second for 3 million of them. */
+function domainLength(t: string, i: number): number {
+  const n = t.length; let p = i;
+  while (p < n && isLabel(t.charCodeAt(p))) p++;
+  if (p === i) return 0;
+  let end = 0;
+  while (p + 1 < n && t.charCodeAt(p) === 46 && isLabel(t.charCodeAt(p + 1))) { p++; while (p < n && isLabel(t.charCodeAt(p))) p++; end = p; }
+  return end ? end - i : 0;
+}
+const isLocal = (c: number) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 46 || c === 95 || c === 37 || c === 43 || c === 45;
+export function emailMatches(t: string): Array<{ index: number; text: string }> {
+  const out: Array<{ index: number; text: string }> = [];
+  let from = 0, at = t.indexOf("@");
+  while (at >= 0) {
+    let s = at; while (s > from && isLocal(t.charCodeAt(s - 1))) s--;
+    if (s < at) {
+      const len = domainLength(t, at + 1);
+      if (len) { const end = at + 1 + len; out.push({ index: s, text: t.slice(s, end) }); from = end; at = t.indexOf("@", end); continue; }
+    }
+    at = t.indexOf("@", at + 1);
+  }
+  return out;
+}
 const PHONE_SHAPES: RegExp[] = [
   /(?<![\w])\+?91[\s-]?\d{5}[\s-]?\d{5}(?![\w])/g, // +91 98765 43210
   /(?<![\w-])\d{5}[\s-]\d{5}(?![\w-])/g, // 98765 43210
@@ -56,7 +82,7 @@ export function scanPublic(text: string, opt: ScanOptions = {}): ScanFinding[] {
   const out: ScanFinding[] = [];
   let t = text;
   for (const a of opt.allow ?? []) if (a) t = t.split(a).join(" ");
-  for (const m of t.matchAll(EMAIL)) if (t[(m.index ?? 0) - 1] !== "*") out.push({ kind: "email", sample: m[0] }); // ********mple@example.com is the masked form
+  for (const m of emailMatches(t)) if (t[m.index - 1] !== "*") out.push({ kind: "email", sample: m.text }); // ********mple@example.com is the masked form
   // opaque tokens that contain a letter are ids/hashes; pure digit tokens (13-digit timestamps) are numbers, kept visible only if exactly 10 or 12 digits
   const stripped = t.replace(OPAQUE, (tok) => (/[A-Za-z]/.test(tok) || /^\d{13,}$/.test(tok) ? " " : tok));
   const strippedHex = stripped.replace(HEXID, " "); // short id fragments such as 1234567890ed (digits then hex letters) are ids, not phone numbers
