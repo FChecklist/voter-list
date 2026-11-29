@@ -1,0 +1,73 @@
+{
+  "trustedPublicKey": "3k2ZT819v6iTHJXhdIZdHmJ7uE7VR7RmrFkDfJ40URk",
+  "snapshot": {
+    "snapshotVersion": 1,
+    "asOf": "2026-12-15",
+    "listId": "soc_example0001",
+    "event": {
+      "name": "Annual general meeting 2026",
+      "type": "meeting"
+    },
+    "frozenList": {
+      "id": "pub_example0001",
+      "seq": 1,
+      "fingerprint": "0000000000000000000000000000000000000000000000000000000000000001",
+      "cutoffAt": 1796104800000,
+      "auditSeq": 42
+    },
+    "rules": {
+      "weightMode": "unequal",
+      "duesEnabled": true,
+      "duesCutoff": "2026-12-01",
+      "duesDatesKept": true
+    },
+    "issuedAt": 1797314400000,
+    "people": [
+      {
+        "emailId": "asha@sample.example",
+        "unit": "A-101",
+        "capacity": "Owner",
+        "canVote": true,
+        "canAttend": true,
+        "weightMilli": 1000,
+        "weightBasis": null,
+        "arrears": false,
+        "proxyFor": null
+      },
+      {
+        "emailId": "ravi@sample.example",
+        "unit": "A-102",
+        "capacity": "Owner",
+        "canVote": false,
+        "canAttend": true,
+        "weightMilli": 0,
+        "weightBasis": null,
+        "arrears": true,
+        "proxyFor": null
+      },
+      {
+        "emailId": "meera@sample.example",
+        "unit": "B-201",
+        "capacity": "Tenant",
+        "canVote": true,
+        "canAttend": true,
+        "weightMilli": 2500,
+        "weightBasis": null,
+        "arrears": false,
+        "proxyFor": null
+      }
+    ],
+    "counts": {
+      "people": 3,
+      "canVote": 2,
+      "canAttend": 3,
+      "inArrears": 1
+    },
+    "snapshotFingerprint": "ed199a6b5f48dc48c31b1009d758804618a08942b46b1e0b305b8db4c50ba995",
+    "signature": {
+      "algorithm": "Ed25519",
+      "publicKey": "3k2ZT819v6iTHJXhdIZdHmJ7uE7VR7RmrFkDfJ40URk",
+      "sig": "EnKcc2VKb9qfqrlFkNU2XmKvozqMv7aRqSjAfDxDGySBMFEv9LqgeQkPQv-FK_Fc3eanYDok-gjgGmRegr9lDw"
+    }
+  }
+}

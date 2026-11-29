@@ -50,3 +50,42 @@ export type RowField = (typeof rowFields)[number];
 
 /** The only fields a person can ask to have corrected through the verification link. */
 export const CLAIM_FIELDS = ["name", "mobile", "email", "capacity"] as const;
+
+// ------------------------------------------------------------------------------------------------------------------ eligibility snapshot contract v1
+// The frozen final list, read for one date by Attendance, Meetings and Elections. The shape is fixed in docs/snapshot-v1.json (a JSON Schema); changes are additive only.
+export const SNAPSHOT_VERSION = 1;
+/** head = one vote per person, unit = a flat or house counts as one share, share = a stated share value. No list stores a weight basis yet, so every snapshot says null; see docs/SNAPSHOT.md. */
+export type WeightBasis = "head" | "unit" | "share";
+export interface SnapshotPerson {
+  /** the person's e-mail ID, tidied (lower case) */
+  emailId: string;
+  /** the flat, house or member ID, as on the list; several people of one unit carry the same unit weight, so a consumer must count each unit's weight once */
+  unit: string;
+  capacity: string;
+  canVote: boolean;
+  canAttend: boolean;
+  /** the weight of the person's unit in thousandths (1000 = 1); 0 when the person is not authorized to vote */
+  weightMilli: number;
+  /** null: the list has no weight basis stored */
+  weightBasis: WeightBasis | null;
+  /** true / false at the asOf date; null when the list cannot say (the dues check is off, or the list was frozen before dues dates were kept) */
+  arrears: boolean | null;
+  /** null: no source yet (the proxy register is a later change); never guessed */
+  proxyFor: string | null;
+}
+export interface SnapshotBody {
+  snapshotVersion: 1;
+  asOf: string;
+  listId: string;
+  event: { name: string; type: "meeting" | "election" };
+  frozenList: { id: string; seq: number; fingerprint: string; cutoffAt: number; auditSeq: number };
+  rules: { weightMode: "equal" | "unequal"; duesEnabled: boolean; duesCutoff: string | null; duesDatesKept: boolean };
+  issuedAt: number;
+  people: SnapshotPerson[];
+  counts: { people: number; canVote: number; canAttend: number; inArrears: number };
+}
+export interface SignedSnapshot extends SnapshotBody {
+  /** sha256 of "voter-list/snapshot/v1\n" + canonical JSON of every other field (not this one and not the signature) */
+  snapshotFingerprint: string;
+  signature: { algorithm: "Ed25519"; publicKey: string; sig: string };
+}

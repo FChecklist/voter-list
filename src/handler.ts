@@ -99,6 +99,11 @@ route("GET", "/api/v/:slug", async (r) => json(await publish.publicInfo(r.env, a
 route("GET", "/api/v/:slug/list", async (r) => { const sp = r.url.searchParams; return json(await publish.publicList(r.env, await slugList(r), { offset: intq(sp.get("offset"), 0), limit: intq(sp.get("limit"), 50), unit: sp.get("unit") ?? "", pub: sp.get("pub") ?? undefined }), 200, PUBLIC_CACHE); });
 for (const fmt of ["pdf", "csv"] as const) route("GET", `/api/v/:slug/list.${fmt}`, async (r) => { const x = await publish.publicExport(r.env, await slugList(r), fmt, r.url.searchParams.get("pub") ?? undefined); return file(x.body, x.type, x.filename); });
 route("GET", "/api/v/:slug/proof", async (r) => json(await publish.publicProof(r.env, await slugList(r), r.url.searchParams.get("pub") ?? undefined), 200, PUBLIC_CACHE));
+// eligibility snapshot contract v1: the frozen final list for one date, signed. Personal data (e-mail IDs): only the Organizer of the list, signed in as staff (cookie vl); a voter's sign-in (vlm) never opens it
+route("GET", "/api/v/:slug/snapshot", async (r) => {
+  const society = await slugList(r); const s = await staffSession(r);
+  return json(await publish.eligibilitySnapshot(await staffCtx(r.env, r.now, s.email, society.id), r.url.searchParams.get("asOf")));
+});
 
 route("POST", "/api/v/:slug/start", async (r) => {
   const soc = await anySlug(r); const b = await r.body();
