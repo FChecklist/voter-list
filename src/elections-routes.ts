@@ -36,6 +36,8 @@ export function mountElections(M: Mount): void {
   route("POST", "/api/lists/:sid/elections/:eid/candidates/final", async (r) => json(await el.publishCandidates(await staff(r), eid(r), await r.body())));
   route("POST", "/api/lists/:sid/elections/:eid/open", async (r) => json(await el.openVoting(await staff(r), eid(r), await r.body())));
   route("POST", "/api/lists/:sid/elections/:eid/close", async (r) => json(await el.closeVoting(await staff(r), eid(r), await r.body())));
+  route("POST", "/api/lists/:sid/elections/:eid/postpone", async (r) => json(await el.postponeElection(await staff(r), eid(r), await r.body())));
+  route("POST", "/api/lists/:sid/elections/:eid/cancel", async (r) => json(await el.cancelElection(await staff(r), eid(r), await r.body())));
   route("POST", "/api/lists/:sid/elections/:eid/extend", async (r) => json(await el.extendVoting(await staff(r), eid(r), await r.body())));
 
   // ---------------------------------------------------------------------------------------------------------------- anyone with the common link (no personal data)

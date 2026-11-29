@@ -8,7 +8,7 @@ import { HttpError, rateLimit, sendMail } from "./auth";
 import { commit, guardChanged, guardExists, pseudonym, pubUnit } from "./audit";
 import type { D1Stmt, Env } from "./db";
 import { EL } from "./election-messages";
-import { gate, getElection, HOUR, nominationsOf, pickRow, postsOf, rollFor, rollRow, weightOf, type ActorRole, type ElectionRow, type MemberCtx } from "./elections";
+import { assertNotCancelled, gate, hiddenDraft, getElection, HOUR, nominationsOf, pickRow, postsOf, rollFor, rollRow, weightOf, type ActorRole, type ElectionRow, type MemberCtx } from "./elections";
 import { presentInSession } from "./elections-links";
 import { localToMs, msToLocal } from "./lists";
 import type { SocietyRow } from "./store";
@@ -49,6 +49,7 @@ function shuffle<T>(xs: T[]): T[] { const a = [...xs]; for (let i = a.length - 1
 
 /** Voting is open only while the election says so AND the clock is inside the voting time. */
 export function assertVotingOpen(e: Pick<ElectionRow, "status" | "voting_open_at" | "voting_close_at">, now: number): void {
+  assertNotCancelled(e);
   if (e.status === "closed" || e.status === "counted" || e.status === "declared") throw new HttpError(409, EL.tooLate, "too_late");
   if (e.status !== "voting") throw new HttpError(409, EL.votingNotOpen, "not_open");
   if (now < e.voting_open_at) throw new HttpError(409, EL.tooEarly, "too_early");
@@ -160,7 +161,7 @@ export async function castVote(m: MemberCtx, eid: string, input: { ticket?: unkn
   const day = dayOf(m.now, m.society.tz_offset_min), weight = weightOf(e, line), receipt = newReceipt(), pid = await pseudonym(m.env, m.email), db = m.env.DB;
   const sealed = await Promise.all(picks.map(async (x) => { const id = randomHex(16); return { id, post: x.post.id, sealed: await sealChoice(m.env, e, id, x.post.id, x.choice) }; }));
   const stmts: D1Stmt[] = [
-    guardExists(m.env, EL.tooLate, "SELECT 1 FROM el_elections WHERE id = ? AND status = 'voting' AND voting_open_at <= ? AND voting_close_at > ?", e.id, m.now, m.now),
+    guardExists(m.env, EL.tooLate, "SELECT 1 FROM el_elections WHERE id = ? AND status = 'voting' AND cancelled_at IS NULL AND voting_open_at <= ? AND voting_close_at > ?", e.id, m.now, m.now),
     db.prepare("DELETE FROM el_tickets WHERE id = ? AND expires_at > ?").bind(tid, m.now), guardChanged(m.env, EL.badTicket), // a used ticket is gone: no person, no time
     db.prepare("DELETE FROM el_codes WHERE election_id = ? AND roll_row_id = ?").bind(e.id, line.id),
     db.prepare("DELETE FROM rate_hits WHERE k IN (?, ?)").bind(`elcode:${e.id}:${line.id}`, `elopen:${e.id}:${line.id}`), // the exact times of this person's code requests
@@ -178,7 +179,8 @@ export async function castVote(m: MemberCtx, eid: string, input: { ticket?: unkn
 export async function checkReceipt(env: Env, now: number, society: SocietyRow, eid: string, rawCode: unknown, ip: string) {
   gate(env);
   const e = await getElection(env, society.id, eid, now);
-  if (e.status === "draft") throw new HttpError(404, EL.notFound, "not_found");
+  if (hiddenDraft(e)) throw new HttpError(404, EL.notFound, "not_found");
+  assertNotCancelled(e);
   await rateLimit(env, `elrcpt:${e.id}:${ip}`, 30, HOUR, now);
   const code = String(rawCode ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (!/^[A-HJ-NP-Z2-9]{12}$/.test(code)) throw new HttpError(400, EL.badReceipt, "bad_receipt");
@@ -190,7 +192,7 @@ export async function checkReceipt(env: Env, now: number, society: SocietyRow, e
 export async function myElection(m: MemberCtx, eid: string) {
   gate(m.env);
   const e = await getElection(m.env, m.society.id, eid, m.now);
-  if (e.status === "draft") { const own = await m.env.DB.prepare("SELECT 1 AS x FROM el_officials WHERE election_id = ? AND email = ?").bind(e.id, m.email).first(); if (!own) throw new HttpError(404, EL.notFound, "not_found"); }
+  if (hiddenDraft(e)) { const own = await m.env.DB.prepare("SELECT 1 AS x FROM el_officials WHERE election_id = ? AND email = ?").bind(e.id, m.email).first(); if (!own) throw new HttpError(404, EL.notFound, "not_found"); }
   const rows = await rollFor(m.env, e, m.email);
   const units = await Promise.all(rows.map(async (r) => { const v = await registered(m.env, e.id, r.id); return { rollId: r.id, unit: pubUnit(r.unit), voted: !!v, channel: v?.channel ?? null }; }));
   const roles = (await m.env.DB.prepare("SELECT role FROM el_officials WHERE election_id = ? AND email = ?").bind(e.id, m.email).all<{ role: string }>()).results.map((x) => x.role);
@@ -228,7 +230,7 @@ export async function issuePaper(env: Env, now: number, society: SocietyRow, act
   if (await registered(env, e.id, line.id)) throw new HttpError(409, EL.alreadyVoted, "already_voted");
   const pid = await pseudonym(env, actor.email), day = dayOf(now, society.tz_offset_min);
   const stmts: D1Stmt[] = [
-    guardExists(env, EL.tooLate, "SELECT 1 FROM el_elections WHERE id = ? AND status = 'voting' AND voting_open_at <= ? AND voting_close_at > ?", e.id, now, now),
+    guardExists(env, EL.tooLate, "SELECT 1 FROM el_elections WHERE id = ? AND status = 'voting' AND cancelled_at IS NULL AND voting_open_at <= ? AND voting_close_at > ?", e.id, now, now),
     env.DB.prepare("INSERT INTO el_voted (election_id, roll_row_id, channel, by_pid, voted_at) VALUES (?, ?, 'paper', ?, ?)").bind(e.id, line.id, pid, day),
   ];
   try { await commit(env, society.id, stmts, "election.paper_issued", { pid, role: actor.role }, { election: e.id }, now); }

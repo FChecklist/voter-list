@@ -9,7 +9,7 @@ const RO_ONLY: Row[] = [["POST", "/nominations/nom_x/decide"], ["POST", "/challe
 const TEAM: Row[] = [["GET", "/roll?find=a"], ["POST", "/paper/issue"], ["POST", "/count"]];
 const ALL_OFFICIALS: Row[] = [["GET", "/nominations"], ["GET", "/count"]];
 const SIGNED_IN: Row[] = [["GET", "/me"], ["GET", "/own-nominations"], ["POST", "/nominations"], ["POST", "/nominations/nom_x/withdraw"], ["POST", "/nominations/nom_x/appeal"], ["POST", "/ballot-code"], ["POST", "/ballot"], ["POST", "/vote"], ["POST", "/challenges"]];
-const STAFF_CHANGE: Row[] = [["POST", ""], ["PATCH", "/ELECTION"], ["POST", "/ELECTION/notice"], ["POST", "/ELECTION/candidates/final"], ["POST", "/ELECTION/open"], ["POST", "/ELECTION/close"], ["POST", "/ELECTION/extend"], ["POST", "/ELECTION/nominations/nom_x/appeal/decide"]];
+const STAFF_CHANGE: Row[] = [["POST", ""], ["PATCH", "/ELECTION"], ["POST", "/ELECTION/notice"], ["POST", "/ELECTION/candidates/final"], ["POST", "/ELECTION/open"], ["POST", "/ELECTION/close"], ["POST", "/ELECTION/extend"], ["POST", "/ELECTION/postpone"], ["POST", "/ELECTION/cancel"], ["POST", "/ELECTION/nominations/nom_x/appeal/decide"]];
 const STAFF_READ: Row[] = [["GET", ""], ["GET", "/ELECTION"], ["GET", "/ELECTION/nominations"]];
 
 async function world() { const w = await base({ voters: 8 }).then((b) => draft(b)); await toVoting(w); return w; }

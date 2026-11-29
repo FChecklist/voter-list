@@ -112,6 +112,16 @@ export const EL = {
   officerAppeal: "The returning officer cannot decide an appeal.",
   rate: "Too many tries. Please wait a little and try again.",
   badReceipt: "Please type the receipt code as it was shown.",
+  cancelled: "This election was cancelled. Nothing more can be done in it.",
+  confirmCancel: "Please type CANCEL to confirm. A cancelled election cannot be opened again, voted in or counted.",
+  cannotCancel: "An election can be cancelled only before its votes are counted, and only once.",
+  cannotPostpone: "This election cannot be postponed now. It can be postponed before voting opens, or while voting is on and its closing time has not come.",
+  postponeNeedsReason: "Please write the reason in 10 to 300 letters. Everyone can read it.",
+  postponeNothing: "Please give at least one date that is different from the one now set.",
+  postponePast: "A new date must be in the future.",
+  postponeHistory: "A date that has already passed cannot be changed.",
+  postponeVotingFixed: "Once voting has opened, only the closing time can move, and only later.",
+  postponeCandidatesFixed: "The final candidate list is published. Only the voting open and close times can move.",
 } as const;
 
 /** Plain-words rule names shown on the notice. */
