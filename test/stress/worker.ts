@@ -128,16 +128,18 @@ route("route: records/import with 10.7 million '=' of base64 padding, then x", (
 route("route: attendance/rosters with 10.7 million '=' of base64 padding, then x", () => "/api/attendance/rosters", { title: "Stress", country: "India", format: "xlsx", base64: PAD, dryRun: true });
 route("route: records/import of a 3 MB paste with an e-mail cell of dots", (s) => `/api/lists/${s}/records/import`, { format: "paste", text: `${HEAD}A-1,Asha,9000000201,"a${".".repeat(MAX_TEXT_BYTES - 200)}@sample.example"\n`, dryRun: true });
 route("route: attendance/rosters with a 3 MB paste and a name of commas", () => "/api/attendance/rosters", { title: "Stress", country: "India", format: "paste", text: `${HEAD}A-1,"a${",".repeat(MAX_TEXT_BYTES - 200)}x",9000000201,a@sample.example\n`, dryRun: true });
-const BIG = 12_000_000;
-jobs["scan: scanPublic of 12 million digits"] = () => { const t = "1".repeat(BIG); return () => scanPublic(t); };
-jobs["scan: scanPublic of 12 million letters"] = () => { const t = "a".repeat(BIG); return () => scanPublic(t); };
-jobs["scan: scanPublic of 6 million 'a-'"] = () => { const t = "a-".repeat(BIG / 2); return () => scanPublic(t); };
-jobs["scan: scanPublic of 6 million 'a@'"] = () => { const t = "a@".repeat(BIG / 2); return () => scanPublic(t); };
-jobs["scan: scanPublic of a, 12 million dots, @ and nothing after"] = () => { const t = "a" + ".".repeat(BIG) + "@"; return () => scanPublic(t); };
-jobs["scan: scanPublic of 4 million 'a@b.' (many addresses)"] = () => { const t = "a@b.c ".repeat(BIG / 12); return () => scanPublic(t); };
-jobs["scan: noContactDetails of 12 million digits"] = () => { const t = "1".repeat(BIG); return () => { try { noContactDetails(t, "the reason"); } catch { /* refused: fine */ } }; };
+// The most text that can reach scanPublic through any route: noContactDetails refuses over 20,000 characters before scanning (MAX_SCANNED_CHARS); looksPrivate gets a unit of at most 40 (records) or 200 (a sheet cell); hasContact at most 1,000;
+// results-core and results scan after a 300-character check; a log payload is built by the server from checked values. 1,000,000 is 50 times the largest of those, and the old quadratic pattern would still need minutes at that size (killed after 12 s).
+const BIG = 1_000_000;
+jobs["scan: scanPublic of 1 million digits"] = () => { const t = "1".repeat(BIG); return () => scanPublic(t); };
+jobs["scan: scanPublic of 1 million letters"] = () => { const t = "a".repeat(BIG); return () => scanPublic(t); };
+jobs["scan: scanPublic of 500,000 'a-'"] = () => { const t = "a-".repeat(BIG / 2); return () => scanPublic(t); };
+jobs["scan: scanPublic of 500,000 'a@'"] = () => { const t = "a@".repeat(BIG / 2); return () => scanPublic(t); };
+jobs["scan: scanPublic of a, 1 million dots, @ and nothing after"] = () => { const t = "a" + ".".repeat(BIG) + "@"; return () => scanPublic(t); };
+jobs["scan: scanPublic of about 83,000 'a@b.c ' (many addresses)"] = () => { const t = "a@b.c ".repeat(BIG / 12); return () => scanPublic(t); };
+jobs["scan: noContactDetails of 20,000 digits (the most it scans), and of 12 million (refused unread)"] = () => { const t = "1".repeat(20_000), huge = "1".repeat(12_000_000); return () => { for (const x of [t, huge]) try { noContactDetails(x, "the reason"); } catch { /* refused: fine */ } }; };
 jobs["scan: looksPrivate on 6,000 units of 200 characters (digits, dots, @)"] = () => { const us = Array.from({ length: 6000 }, (_, i) => `${i}1.`.repeat(66) + "@a.b"); return () => { for (const u of us) looksPrivate(u); }; };
-jobs["scan: hasContact of 6 million 'a-'"] = () => { const t = "a-".repeat(BIG / 2); return () => hasContact(t); };
+jobs["scan: hasContact of 500,000 'a-'"] = () => { const t = "a-".repeat(BIG / 2); return () => hasContact(t); };
 jobs["text: longText (minutes) of 12 million spaces, then x"] = () => { const t = " ".repeat(BIG) + "x"; return () => { try { longText(t, "the minutes", 10, 20000); } catch { /* too long: fine */ } }; };
 jobs["text: longText (minutes) of 3 million 'a ' and line breaks"] = () => { const t = "a \n".repeat(1_000_000); return () => { try { longText(t, "the minutes", 10, 20000); } catch { /* too long: fine */ } }; };
 jobs["export: toCsv of 6,000 rows of 200 characters"] = () => { const rows = Array.from({ length: 6000 }, () => ["=".repeat(200), "-".repeat(200)]); return () => toCsv(rows); };

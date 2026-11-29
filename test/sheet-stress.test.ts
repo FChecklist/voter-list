@@ -1,12 +1,17 @@
 // 0.10.0 (the ReDoS fix): the sheet reader, every cleaner and every scan that reads uploaded text must run in time proportional to the input, for ANY content, at the FULL allowed sizes
 // (an 8 MB zip that unpacks to 20 MB, a 3 MB CSV or paste, a 12 MB request). Each worst case runs in its own process (test/stress/worker.ts) with a kill timer, so the OLD quadratic code fails
-// this test (by being killed) instead of hanging the whole suite for hours. The cases run four at a time; the times are printed (run `bun test test/sheet-stress.test.ts` to see them) and are in the CHANGELOG.
+// this test (by being killed) instead of hanging the whole suite for hours. The cases run two at a time; the times are printed (run `bun test test/sheet-stress.test.ts` to see them) and are in the CHANGELOG.
 import { beforeAll, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
-const LIMIT_MS = 2000;     // about 2 seconds on the build machine; the real times are printed and are below it
-const LIMIT_WORST_MS = 3000;   // the one file that uses every limit at once (400,000 cells, 400,000 strings, 65,000 styles: about 2.0 s here with four cases running at the same time) gets a little more
-const KILL_MS = 12_000;    // the old code takes minutes to hours: killed here, and the test fails
+// Two limits, chosen so that every case ran in at most a third of its limit on the build machine (checked: see the CHANGELOG), because a CI runner has 2 slower cores and a timing test must not fail by chance.
+// The limits are NOT what proves linear time: the old code is quadratic and takes minutes to hours at these sizes, so it is killed at KILL_MS and fails either way. The limits only catch a reader that has become a few times slower.
+const LIMIT_MS = 2000;         // the scans, the exports and the single huge cell cases: 25 to 700 ms here, one case at a time
+const LIMIT_HEAVY_MS = 8000;   // a file of up to 20 MB unpacked, 400,000 cells, 6,000 full rows and so on: reading that much text takes 0.1 to 2.1 s here
+const KILL_MS = 30_000;
+const CONCURRENCY = 2;         // a GitHub runner has 2 cores; four processes at once made every case look twice as slow as it is
+const heavy = (name: string) => name.startsWith("xlsx:") || name.startsWith("worst accepted") || name.startsWith("route:") || name.includes("6,000 rows");
+const limitOf = (name: string) => heavy(name) ? LIMIT_HEAVY_MS : LIMIT_MS;
 const worker = fileURLToPath(new URL("./stress/worker.ts", import.meta.url));
 
 interface Res { ms: number; outcome: string; rssMB?: number }
@@ -25,7 +30,7 @@ const results = new Map<string, Res>();
 
 beforeAll(async () => {
   const queue = [...names];
-  await Promise.all(Array.from({ length: 4 }, async () => { for (let n = queue.shift(); n !== undefined; n = queue.shift()) results.set(n, await run(n)); }));
+  await Promise.all(Array.from({ length: CONCURRENCY }, async () => { for (let n = queue.shift(); n !== undefined; n = queue.shift()) results.set(n, await run(n)); }));
 }, KILL_MS * names.length);
 
 describe("worst-case input finishes in seconds, in time proportional to its size", () => {
@@ -39,11 +44,11 @@ describe("worst-case input finishes in seconds, in time proportional to its size
     expect(names.filter((n) => n.startsWith("text:") && !n.endsWith(")")).length).toBeGreaterThanOrEqual(2);
   });
   for (const name of names) {
-    test(`${name}: under ${(name.startsWith("worst accepted: ALL parts") ? LIMIT_WORST_MS : LIMIT_MS) / 1000} s`, () => {
+    test(`${name}: under ${limitOf(name) / 1000} s`, () => {
       const r = results.get(name)!;
       console.log(`  ${String(r.ms).padStart(6)} ms  ${String(r.rssMB ?? "?").padStart(4)} MB rss  ${name}  -> ${r.outcome}`);
       if (name.startsWith("worst accepted") || name.startsWith("scan:") || name.includes("(the normal case)")) expect(r.outcome, name).toBe("ok");   // these must be ACCEPTED or run to the end (a refusal would hide the cost)
-      expect(r.ms, `${name}: ${r.outcome}`).toBeLessThan(name.startsWith("worst accepted: ALL parts") ? LIMIT_WORST_MS : LIMIT_MS);
+      expect(r.ms, `${name}: ${r.outcome}`).toBeLessThan(limitOf(name));
     });
   }
   test("the slowest case, for the record", () => {

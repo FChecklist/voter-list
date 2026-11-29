@@ -131,14 +131,14 @@ export function parseWeight(s: unknown): number | null | undefined {
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const validDate = (y: number, m: number, d: number) => { const t = new Date(Date.UTC(y, m - 1, d)); return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d; };
 const iso = (y: number, m: number, d: number) => `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-/** ISO, dd/mm/yyyy (India reads day first), dd-mm-yy, '6 Nov 2026', or an Excel serial. null = blank, undefined = not understood. */
+/** ISO, dd/mm/yyyy (India reads day first), dd-mm-yy, '6 Nov 2026', '15 November 2026', '15-Nov-2026', '15 Nov 26', or an Excel serial. null = blank, undefined = not understood. */
 export function parseDate(s: unknown): string | null | undefined {
   const t = squeeze(undoSpreadsheetNumber(squeeze(s)));
   if (!t) return null;
   let m: RegExpExecArray | null;
   if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t))) return validDate(+m[1]!, +m[2]!, +m[3]!) ? iso(+m[1]!, +m[2]!, +m[3]!) : undefined;
   if ((m = /^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2}|\d{4})$/.exec(t))) { const y = m[3]!.length === 2 ? 2000 + +m[3]! : +m[3]!; return validDate(y, +m[2]!, +m[1]!) ? iso(y, +m[2]!, +m[1]!) : undefined; }
-  if ((m = /^(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})$/.exec(t))) { const mo = MONTHS.indexOf(m[2]!.slice(0, 3).toLowerCase()) + 1; return mo && validDate(+m[3]!, mo, +m[1]!) ? iso(+m[3]!, mo, +m[1]!) : undefined; }
+  if ((m = /^(\d{1,2})(?:\s+|\s*[-/.]\s*)([A-Za-z]{3,9})(?:\s+|\s*[-/.]\s*)(\d{2}|\d{4})$/.exec(t))) { const y = m[3]!.length === 2 ? 2000 + +m[3]! : +m[3]!; const mo = MONTHS.indexOf(m[2]!.slice(0, 3).toLowerCase()) + 1; return mo && validDate(y, mo, +m[1]!) ? iso(y, mo, +m[1]!) : undefined; }
   if (/^\d{5}$/.test(t)) { const n = +t; if (n >= 30000 && n <= 60000) { const dt = new Date(Date.UTC(1899, 11, 30) + n * 86400000); return iso(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate()); } }
   return undefined;
 }

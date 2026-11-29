@@ -119,6 +119,8 @@ export function toRawRows(table: string[][], hm: HeaderMap): RawRow[] {
 
 export interface NormalizeOptions { country: string; ruleCode: number }
 const MAX_UNIT = 40, MAX_NAME = 120;
+/** A dash, "NA" or "N/A" written in Dues paid on or Weight means "nothing here", as it always did (no dues date = not paid, no weight = 1). Words such as "Pending" or "Paid" are not this: they are refused, not guessed. Not used for the Yes / No columns (see parseYesNo). */
+const isNoValue = (v: string) => /^(-|na|n\/a)$/i.test(squeeze(v));
 
 export function normalizeRows(raw: RawRow[], hm: HeaderMap, opt: NormalizeOptions): { rows: NewRow[]; mends: Mend[]; problems: ImportProblem[] } {
   const counts: Record<string, number> = {}; const bump = (k: string) => { counts[k] = (counts[k] ?? 0) + 1; };
@@ -142,7 +144,7 @@ export function normalizeRows(raw: RawRow[], hm: HeaderMap, opt: NormalizeOption
     const em = cleanEmail(r.email); if (em.mended) bump("email_format");
     let isVoter: boolean | null = null; const v = parseYesNo(r.voter);
     if (lost("voter")) { /* unreadable: reported */ } else if (v === undefined) { rights.push({ field: "voter", why: "unreadable" }); prob(r.sourceRow, "voter", `Authorized to vote says "${squeeze(r.voter).slice(0, 20)}". Please write Yes or leave it blank.`); } else isVoter = v;
-    let weightMilli: number | null = null; const w = parseWeight(r.weight);
+    let weightMilli: number | null = null; const w = isNoValue(r.weight) ? null : parseWeight(r.weight);
     if (lost("weight")) { /* unreadable: reported */ } else if (w === undefined) { rights.push({ field: "weight", why: "unreadable" }); prob(r.sourceRow, "weight", `Weight "${squeeze(r.weight).slice(0, 20)}" is not a positive number such as 1 or 2.5.`); } else weightMilli = w;
     let canAttend = true, canVote = true; const a = parseYesNo(r.attend), c = parseYesNo(r.vote);
     if (lost("attend")) { /* unreadable: reported */ } else if (a === undefined) { rights.push({ field: "attend", why: "unreadable" }); prob(r.sourceRow, "attend", "Allowed to attend should be Yes or No."); } else if (a !== null) canAttend = a;
@@ -155,7 +157,7 @@ export function normalizeRows(raw: RawRow[], hm: HeaderMap, opt: NormalizeOption
       if (v === true || c === true) { rights.push({ field: "reason", why: "contradiction" }); prob(r.sourceRow, "reason", "A reason is given, but the sheet also says this person may vote. Please make the two agree."); }
       else { noVoteReason = rs.code; noVoteNote = rs.note || null; if (v !== false && c !== false) { isVoter = false; bump("reason_marks"); } }
     }
-    let duesPaidOn: string | null = null; const d = parseDate(r.dues);
+    let duesPaidOn: string | null = null; const d = isNoValue(r.dues) ? null : parseDate(r.dues);
     if (lost("dues")) { /* unreadable: reported */ } else if (d === undefined) { rights.push({ field: "dues", why: "unreadable" }); prob(r.sourceRow, "dues", `The date "${squeeze(r.dues).slice(0, 20)}" is not understood. Please write it as 15/11/2026.`); } else { duesPaidOn = d; if (d && squeeze(r.dues) !== d) bump("date_format"); }
     const out: NewRow = { rowNo: i + 1, unit, unitKey: unitKey(unit), name: nm.value, capacity: capacity ?? null, mobile: mob.value, email: em.value, isVoter, weightMilli, canAttend, canVote, duesPaidOn, noVoteReason, noVoteNote, sourceRow: r.sourceRow };
     if (rights.length) unreadableRights.set(out, rights);
@@ -221,6 +223,8 @@ export interface RightsCheck {
   contradictions: number[];
   /** Sheet rows of one person (same ID and e-mail ID) that give different answers. */
   conflicts: number[];
+  /** The right columns in which those rows differ (the other columns agree). */
+  conflictFields: RightField[];
 }
 /**
  * Collects, while a route walks the rows it would use, everything that would make the upload lose or invent a right: a value that cannot be read (it is NOT taken as blank, which would mean Yes), two rows of one person that disagree
@@ -229,7 +233,7 @@ export interface RightsCheck {
  */
 export function rightsCheck(head: Pick<HeaderMap, "claims" | "pastLimit">, fields: readonly RightField[]) {
   const claims = head.claims;
-  const unreadable = new Map<RightField, Set<number>>(); const contradictions = new Set<number>(); const conflicts = new Set<number>();
+  const unreadable = new Map<RightField, Set<number>>(); const contradictions = new Set<number>(); const conflicts = new Set<number>(); const conflictFields = new Set<RightField>();
   const rowOf = (r: NewRow) => r.sourceRow ?? r.rowNo;
   const keyOf = (r: NewRow) => JSON.stringify(fields.map((f) => RIGHT_VALUE[f](r)));
   return {
@@ -238,7 +242,7 @@ export function rightsCheck(head: Pick<HeaderMap, "claims" | "pastLimit">, field
         if (!fields.includes(x.field)) continue;
         if (x.why === "contradiction") contradictions.add(rowOf(r)); else { let s = unreadable.get(x.field); if (!s) unreadable.set(x.field, (s = new Set())); s.add(rowOf(r)); }
       }
-      if (first && keyOf(first) !== keyOf(r)) { conflicts.add(rowOf(first)); conflicts.add(rowOf(r)); }
+      if (first && keyOf(first) !== keyOf(r)) { conflicts.add(rowOf(first)); conflicts.add(rowOf(r)); for (const f of fields) if (JSON.stringify(RIGHT_VALUE[f](first)) !== JSON.stringify(RIGHT_VALUE[f](r))) conflictFields.add(f); }
     },
     result(): RightsCheck {
       const asc = (s: Set<number>) => [...s].sort((a, b) => a - b);
@@ -249,7 +253,7 @@ export function rightsCheck(head: Pick<HeaderMap, "claims" | "pastLimit">, field
           ...head.pastLimit.filter((p) => fields.includes(p.field)).map((p) => ({ field: p.field, names: [p.name], pastLimit: true as const })),
         ],
         unreadable: fields.filter((f) => unreadable.has(f)).map((f) => ({ field: f, rows: asc(unreadable.get(f)!) })),
-        contradictions: asc(contradictions), conflicts: asc(conflicts),
+        contradictions: asc(contradictions), conflicts: asc(conflicts), conflictFields: fields.filter((f) => conflictFields.has(f)),
       };
     },
   };
