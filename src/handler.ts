@@ -103,7 +103,7 @@ route("GET", "/api/v/:slug/proof", async (r) => json(await publish.publicProof(r
 // eligibility snapshot contract v1: the frozen final list for one date, signed. Personal data (e-mail IDs): only the Organizer of the list, signed in as staff (cookie vl); a voter's sign-in (vlm) never opens it
 route("GET", "/api/v/:slug/snapshot", async (r) => {
   const society = await slugList(r); const s = await staffSession(r);
-  return json(await publish.eligibilitySnapshot(await staffCtx(r.env, r.now, s.email, society.id), r.url.searchParams.get("asOf"), r.url.searchParams.get("proxyEvent")));
+  return json(await publish.eligibilitySnapshot(await staffCtx(r.env, r.now, s.email, society.id), r.url.searchParams.get("asOf"), r.url.searchParams.get("proxyEvent"), r.url.searchParams.get("snapshotVersion") === "3" ? 3 : 1)); // version 3 only when asked for in so many words; any other value is ignored, as an unknown query word always was
 });
 
 route("POST", "/api/v/:slug/start", async (r) => {

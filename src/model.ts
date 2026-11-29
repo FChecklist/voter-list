@@ -54,8 +54,8 @@ export const CLAIM_FIELDS = ["name", "mobile", "email", "capacity"] as const;
 // ------------------------------------------------------------------------------------------------------------------ eligibility snapshot contract v1
 // The frozen final list, read for one date by Attendance, Meetings and Elections. The shape is fixed in docs/snapshot-v1.json (a JSON Schema); changes are additive only.
 export const SNAPSHOT_VERSION = 1;
-/** The versions a consumer may meet. 1 is the plain snapshot (what every call without proxyEvent returns, unchanged). 2 is the snapshot that names a meeting or election with proxyEvent and carries the proxy data. */
-export const SNAPSHOT_VERSIONS = [1, 2] as const;
+/** The versions a consumer may meet. 1 is the plain snapshot (what every call without proxyEvent returns, unchanged). 2 is the snapshot that names a meeting or election with proxyEvent and carries the proxy data. 3 is asked for with snapshotVersion=3: it adds the person's name, issuedTo and the list's name, country and time zone (see docs/snapshot-v3.json). */
+export const SNAPSHOT_VERSIONS = [1, 2, 3] as const;
 export type SnapshotVersion = (typeof SNAPSHOT_VERSIONS)[number];
 /** head = one vote per person, unit = a flat or house counts as one share, share = a stated share value. No list stores a weight basis yet, so every snapshot says null; see docs/SNAPSHOT.md. */
 export type WeightBasis = "head" | "unit" | "share";
@@ -64,6 +64,8 @@ export interface SnapshotPerson {
   emailId: string;
   /** the flat, house or member ID, as on the list; several people of one unit carry the same unit weight, so a consumer must count each unit's weight once */
   unit: string;
+  /** version 3 only: the person's name as on the final list. Personal data. */
+  name?: string;
   capacity: string;
   canVote: boolean;
   canAttend: boolean;
@@ -80,8 +82,12 @@ export interface SnapshotPerson {
 }
 export interface SnapshotBody {
   snapshotVersion: SnapshotVersion;
-  /** version 2 only: the meeting or election (an id of this list) that the proxy data is for */
+  /** versions 2 and 3: the meeting or election (an id of this list) that the proxy data is for (version 3: only when the caller named one) */
   proxyEvent?: string;
+  /** version 3 only: the e-mail ID of the Organizer who asked for this file. Personal data. */
+  issuedTo?: string;
+  /** version 3 only: the list's own name, country and time zone (minutes east of UTC) */
+  list?: { name: string; country: string; tzOffsetMin: number };
   asOf: string;
   listId: string;
   event: { name: string; type: "meeting" | "election" };
