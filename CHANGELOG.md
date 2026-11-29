@@ -4,7 +4,7 @@ Newest first. Dates are in IST. Every deployed change gets a new version here, i
 
 ## 0.10.0 - not deployed yet (IST)
 
-The commit field names `d17cd9b`, the feature commit this release was built on (the parent of the bump commit; it was `e3c0def` before the fixes below, made after the audit and the first CI run). Release date: blank until it is deployed.
+The commit field names `e3c0def`, the parent of the commit that bumped the version. The fixes below, made after the first audit and CI run, came later (`d17cd9b`). Release date: blank until it is deployed.
 
 Safer uploads: the readers of uploaded and pasted lists run in time proportional to their size, the work of one upload is bounded, and a column that decides what a person may do is no longer lost. No migration; no snapshot format, schema or stored record changed. Fixes the three faults an audit of the attendance copy of this code found (slow readers, unbounded work, a restriction lost without a word); the attendance copy is not changed here.
 

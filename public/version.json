@@ -3,11 +3,11 @@
   "version": "0.10.0",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "d17cd9b",
+  "commit": "e3c0def",
   "changes": [
     {
       "version": "0.10.0",
-      "commit": "d17cd9b",
+      "commit": "e3c0def",
       "releasedAt": null,
       "notes": "Safer uploads. Reading an uploaded or pasted list now takes time in proportion to its size: a 1.6 KB Excel file with 20,000 unclosed row tags took 6.5 seconds to read, a pasted cell of 100,000 dots took 14.5 seconds, 100,000 \"=\" in the file field took 12.6 seconds, and larger ones took minutes to hours; the same inputs now take under half a second. Work per upload is bounded, each limit with a plain refusal (a cell keeps 200 characters, a CSV row 1,000 cells, an Excel file 20,000,000 characters unpacked, 400,000 cells, 100,000 row tags, 400,000 shared strings, 65,000 cell styles, 1,000 number formats). A column that decides what a person may do (Authorized to vote, Weight, Allowed to attend, Allowed to vote, Dues paid on, Reason) is no longer lost: two rows of one person that disagree, a value that cannot be read (also an Excel error cell, a formula with no saved result), a reason that contradicts a Yes, two columns for one right, or a heading for a right past the 61st column now refuse the real upload with nothing stored, and the check says why. An attendance list made from a sheet now stores Allowed to attend (it used to read it and drop it). No snapshot format, schema or stored record changed. After the audit: a text over 20,000 characters is refused before the privacy scan reads it; Dues paid on reads 15-Nov-2026, 15 November 2026 and 15 Nov 26, and a dash, NA or N/A in Dues paid on or Weight is blank as before; the refusal for rows that disagree names only the columns that differ; the attendance page turns the Make the list button off when the check says it would be refused. Not deployed yet. Hindi lines for the new limit messages were written without a native Hindi reader."
     },
