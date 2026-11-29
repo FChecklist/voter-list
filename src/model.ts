@@ -70,8 +70,10 @@ export interface SnapshotPerson {
   weightBasis: WeightBasis | null;
   /** true / false at the asOf date; null when the list cannot say (the dues check is off, or the list was frozen before dues dates were kept) */
   arrears: boolean | null;
-  /** null: no source yet (the proxy register is a later change); never guessed */
+  /** the e-mail ID of the person this one holds an approved, unrevoked, unexpired proxy for (the first, in e-mail order, when there are several); null when there is none. Never guessed. */
   proxyFor: string | null;
+  /** only present when the person holds proxies for two or more people: all of their e-mail IDs, sorted. A consumer that reads proxyFor alone sees the first one only. */
+  proxiesFor?: string[];
 }
 export interface SnapshotBody {
   snapshotVersion: 1;

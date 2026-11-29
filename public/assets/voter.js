@@ -46,7 +46,7 @@
     if (i.cutoffLocal) return el("p", { class: "note" }, "Enrolment and changes are open until ", el("b", {}, window.VL.localTime(i.cutoffLocal)), ".");
     return null;
   }
-  async function signOut() { try { await api("POST", A("/logout"), {}); } catch { /* already out */ } S.me = null; S.codeSent = false; S.open = null; draw(); }
+  async function signOut() { try { await api("POST", A("/logout"), {}); } catch { /* already out */ } if (window.VLP) window.VLP.reset(); S.me = null; S.codeSent = false; S.open = null; draw(); }
 
   // ------------------------------------------------------------------------------------------------ the seven steps
   function buildSteps() {
@@ -62,6 +62,7 @@
       mk("status", "Status", "Step 6. Where things stand", { state: !has ? "locked" : isSent || r.status === "sent_back" ? "now" : "todo", summary: has ? statusWord(r) : "", body: statusBody, lockedNote: "Opens after step 2" }),
       mk("list", "List", "Step 7. The public list", { state: "todo", summary: S.info.shown ? (S.info.shown.provisional ? "Provisional list published" : "Final list published") : "Not published yet", body: listBody }),
     ];
+    if (window.VLP) s.push(window.VLP.step({ has, open: S.open === "proxy", redraw: (k) => draw(k) })); // Step 8, in proxy-voter.js
     // only one "now": the first not-done among 1 to 3, else status
     let seen = false; for (const x of s) { if (x.state === "now") { if (seen) x.state = "todo"; seen = true; } }
     return s;

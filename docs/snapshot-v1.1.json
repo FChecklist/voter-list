@@ -1,0 +1,253 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://townhall-records.com/schemas/voter-list/snapshot-v1.1.json",
+  "title": "Voter List eligibility snapshot, version 1 (with proxiesFor)",
+  "description": "Same contract as snapshot-v1.json (snapshotVersion stays 1) plus one optional field on a person: proxiesFor, present only when the person holds proxies for two or more people. Signature and fingerprint rules are unchanged. See docs/SNAPSHOT.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "snapshotVersion",
+    "asOf",
+    "listId",
+    "event",
+    "frozenList",
+    "rules",
+    "issuedAt",
+    "people",
+    "counts",
+    "snapshotFingerprint",
+    "signature"
+  ],
+  "properties": {
+    "snapshotVersion": {
+      "const": 1
+    },
+    "asOf": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "The date the arrears flags are worked out for (YYYY-MM-DD)."
+    },
+    "listId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "type"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "meeting",
+            "election"
+          ]
+        }
+      }
+    },
+    "frozenList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "seq",
+        "fingerprint",
+        "cutoffAt",
+        "auditSeq"
+      ],
+      "description": "The final list this snapshot reads. fingerprint is the list fingerprint shown on the public proof page; auditSeq is the signed audit entry that recorded the freeze.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "cutoffAt": {
+          "type": "integer",
+          "description": "Milliseconds since 1970 (UTC)."
+        },
+        "auditSeq": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "weightMode",
+        "duesEnabled",
+        "duesCutoff",
+        "duesDatesKept"
+      ],
+      "properties": {
+        "weightMode": {
+          "enum": [
+            "equal",
+            "unequal"
+          ]
+        },
+        "duesEnabled": {
+          "type": "boolean"
+        },
+        "duesCutoff": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "duesDatesKept": {
+          "type": "boolean",
+          "description": "false for a list frozen before dues dates were kept with it: every arrears flag is then null."
+        }
+      }
+    },
+    "issuedAt": {
+      "type": "integer",
+      "description": "Milliseconds since 1970 (UTC) when this snapshot was made."
+    },
+    "people": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "emailId",
+          "unit",
+          "capacity",
+          "canVote",
+          "canAttend",
+          "weightMilli",
+          "weightBasis",
+          "arrears",
+          "proxyFor"
+        ],
+        "properties": {
+          "emailId": {
+            "type": "string",
+            "minLength": 3
+          },
+          "unit": {
+            "type": "string",
+            "description": "Flat, house or member ID. People of one unit carry the same weight: count a unit's weight once."
+          },
+          "capacity": {
+            "type": "string"
+          },
+          "canVote": {
+            "type": "boolean"
+          },
+          "canAttend": {
+            "type": "boolean"
+          },
+          "weightMilli": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Thousandths: 1000 is one vote. 0 when the person may not vote."
+          },
+          "weightBasis": {
+            "enum": [
+              "head",
+              "unit",
+              "share",
+              null
+            ],
+            "description": "null until a list stores a weight basis."
+          },
+          "arrears": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "In arrears on asOf. null: the list cannot say."
+          },
+          "proxyFor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "E-mail ID of the person this one holds an approved, unexpired, unrevoked proxy for at asOf (the first in e-mail order when there are several). null when there is none."
+          },
+          "proxiesFor": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 3
+            },
+            "description": "Present only when the person holds proxies for two or more people: all of their e-mail IDs, sorted. proxyFor is the first."
+          }
+        }
+      }
+    },
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "people",
+        "canVote",
+        "canAttend",
+        "inArrears"
+      ],
+      "properties": {
+        "people": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "canVote": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "canAttend": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "inArrears": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "snapshotFingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "sha256 of the text voter-list/snapshot/v1, a new line, then the canonical JSON (sorted keys, no spaces, integers only) of every field except snapshotFingerprint and signature."
+    },
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "algorithm",
+        "publicKey",
+        "sig"
+      ],
+      "properties": {
+        "algorithm": {
+          "const": "Ed25519"
+        },
+        "publicKey": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Raw public key, base64url. A consumer must compare it with the list's public key it already trusts (GET /api/public-key); it must never trust this field alone."
+        },
+        "sig": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Ed25519 signature, base64url, over the text voter-list/snapshot-sig/v1, a new line, the listId, a new line and the snapshotFingerprint."
+        }
+      }
+    }
+  }
+}

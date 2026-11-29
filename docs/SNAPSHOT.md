@@ -4,7 +4,7 @@ The frozen final voter list, read for one date, signed. Attendance, Meetings and
 
 ## The address
 
-`GET /api/v/<link>/snapshot?asOf=YYYY-MM-DD`
+`GET /api/v/<link>/snapshot?asOf=YYYY-MM-DD` (optional: `&proxyEvent=<meeting or election id>`)
 
 - **Who may call it:** only the **Organizer** of that list, signed in as staff (the `vl` cookie). A snapshot holds e-mail IDs, so it is personal data and is never public. A co-organizer ("Host") gets 403, a voter signed in on the common link gets 401, someone signed out gets 401, an Organizer of another list gets 404, and a link of an uploaded attendance list gets 404. This is the same rule as the full export of the list (`fullExport`, Organizer only). The answer is never cached.
 - **Refused until the list is frozen:** 409 `not_frozen` while the list is open (and again after it is reopened for a new round). 410 `erased` after erasure. 400 `as_of` for a missing or impossible date.
@@ -36,8 +36,21 @@ Each person: `emailId`, `unit`, `capacity`, `canVote`, `canAttend`, `weightMilli
 ## Fields with no source yet (null, never invented)
 
 - **`weightBasis`** (head, unit or share value): the list stores only equal or unequal weight per flat, not what the weight stands for. Always `null` for now. A later change reads the basis from the rule pack.
-- **`proxyFor`** (the e-mail ID of the person a proxy holder acts for): there is no proxy register yet (a later change). The list keeps a free-text name against a "Proxy" person; that is not an e-mail ID and is not copied here. Always `null` for now.
 - **`arrears`** is `null` when the dues check is off, and for every person of a list that was frozen before this version (dues dates were not kept with the final list then; `rules.duesDatesKept` is `false`). It is never guessed.
+
+## The proxy link (`proxyFor`)
+
+Filled from the proxy register (`docs/PROXIES.md`, migration 0020). `proxyFor` is the e-mail ID of the person this one holds a proxy for, on `asOf`. A proxy counts only when all of these hold on that date:
+
+- it was approved by the Organizer on or before `asOf`, and was not revoked on or before it;
+- `asOf` is between the date on the form and its last day (the date on the form plus the days the Organizer's rules give);
+- the holder is on this final list (the proxy shows on the holder's first line), and the person who appointed is on it and may vote.
+
+Otherwise it is `null`. The signature covers it like every other field. A list with no proxies, or whose Organizer never set proxy rules, gives `null` for everyone, exactly the file it gave before.
+
+- **Which meeting or election.** A proxy belongs to one meeting or election. Add `&proxyEvent=<id>` to name it. Without it, the one event that has proxies in force on that date is used; if there are two or more, the call is refused with 409 `proxy_event` (never a guess). An id that is not a meeting or election of the list is 400 `proxy_event`. The audit line carries the count and the event id, never an e-mail ID.
+- **A holder who holds more than one proxy** (the Organizer's cap allows it): `proxyFor` is the first of their principals in e-mail order, and the optional field `proxiesFor` lists all of them (sorted). `proxiesFor` is on a person's line only in that case. A consumer that reads `proxyFor` alone sees the first one only, so a consumer that must count them all reads `proxiesFor` when it is there.
+- The schema for a file that may carry `proxiesFor` is `docs/snapshot-v1.1.json` (the same contract, `snapshotVersion` still 1, one extra optional field). `docs/snapshot-v1.json` stays as it was: a file with no `proxiesFor` (every file until a holder holds two proxies) is valid under both. Verification (fingerprint and signature) does not depend on either schema file.
 
 ## The arrears flag
 
@@ -62,4 +75,4 @@ Additive only within version 1 (a new optional field means a new schema file wit
 
 ## Tests
 
-`test/snapshot.test.ts`: the schema and the signed example, tampering, the arrears date, the real route with the test database, and who may call it.
+`test/snapshot.test.ts`: the schema and the signed example, tampering, the arrears date, the real route with the test database, and who may call it. `test/proxies.test.ts`: `proxyFor` from the register, the two schema files, files issued before proxies existed.

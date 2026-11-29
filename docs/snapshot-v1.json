@@ -49,7 +49,7 @@
           "weightMilli": { "type": "integer", "minimum": 0, "description": "Thousandths: 1000 is one vote. 0 when the person may not vote." },
           "weightBasis": { "enum": ["head", "unit", "share", null], "description": "null until a list stores a weight basis." },
           "arrears": { "type": ["boolean", "null"], "description": "In arrears on asOf. null: the list cannot say." },
-          "proxyFor": { "type": ["string", "null"], "description": "E-mail ID of the person this one holds a proxy for. null until the proxy register exists." }
+          "proxyFor": { "type": ["string", "null"], "description": "E-mail ID of the person this one holds an approved, unexpired, unrevoked proxy for at asOf (the first in e-mail order when there are several). null when there is none." }
         }
       }
     },

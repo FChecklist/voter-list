@@ -28,6 +28,10 @@ export async function eraseList(ctx: StaffCtx, input: { confirm?: string }) {
   await commit(ctx.env, sid, [
     db.prepare("UPDATE societies SET erased_at = ?, phase = 'frozen' WHERE id = ? AND erased_at IS NULL").bind(ctx.now, sid), guardChanged(ctx.env, "This list was already erased."),
     db.prepare("DELETE FROM voter_docs WHERE society_id = ?").bind(sid),
+    // the proxy register (forms, history, then the proxies); its append-only triggers allow this only because erased_at is set above, in this same batch. The rules hold no personal data and stay.
+    db.prepare("DELETE FROM proxy_docs WHERE society_id = ?").bind(sid),
+    db.prepare("DELETE FROM proxy_events WHERE society_id = ?").bind(sid),
+    db.prepare("DELETE FROM proxies WHERE society_id = ?").bind(sid),
     db.prepare("UPDATE voter_events SET before_json = NULL, after_json = NULL, actor_email = '(erased)' WHERE society_id = ?").bind(sid),
     db.prepare("DELETE FROM mail_outbox WHERE to_addr IN (SELECT email FROM voters WHERE society_id = ?)").bind(sid), // notes mailed to voters carry their reason text
     // the Meetings tables, children first; their append-only triggers allow this only because erased_at is set above, in this same batch

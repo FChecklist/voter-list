@@ -8,6 +8,7 @@ import { arrearsAt, runChecks, shortFingerprint, signSnapshot, type CheckReport 
 import { uid, type D1Stmt, type Env } from "./db";
 import { ruleOf, RULES, SNAPSHOT_VERSION, type SignedSnapshot, type SnapshotPerson } from "./model";
 import { noContactDetails, msToLocal } from "./lists";
+import { inForce as proxiesInForce } from "./proxies";
 import { buildRoll, enrolOpen, need, seesFull, settingsOf, type RollLine, type SocietyRow, type StaffCtx } from "./store";
 import { fmtMilli } from "./checks";
 import { central } from "./orders";
@@ -286,7 +287,7 @@ const isDate = (s: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s); i
  * stranger and a signed-out visitor are refused), and it is refused until the list is frozen. Each issue is written to the signed audit trail (counts only, no names).
  * `asOf` is a date YYYY-MM-DD; the arrears flag of each person is worked out for that date from the dues dates kept with the final list.
  */
-export async function eligibilitySnapshot(ctx: StaffCtx, asOf: string | null): Promise<SignedSnapshot> {
+export async function eligibilitySnapshot(ctx: StaffCtx, asOf: string | null, proxyEvent: string | null = null): Promise<SignedSnapshot> {
   need(ctx, "snapshot");
   const { env, society } = ctx;
   if (society.erased_at) throw new HttpError(410, "This list's personal data has been erased.", "erased");
@@ -300,10 +301,19 @@ export async function eligibilitySnapshot(ctx: StaffCtx, asOf: string | null): P
   const unitDues = new Map<string, string>();
   for (const r of rows) if (r.dues_paid_on && (unitDues.get(r.unit_key) ?? "") < r.dues_paid_on) unitDues.set(r.unit_key, r.dues_paid_on);
   const rules = { duesEnabled: !!p.dues_enabled, duesCutoff: p.dues_enabled ? p.dues_cutoff : null };
-  const people: SnapshotPerson[] = rows.map((r) => ({
-    emailId: r.email, unit: r.unit, capacity: r.capacity, canVote: !!r.can_vote, canAttend: !!r.can_attend, weightMilli: r.weight_milli, weightBasis: null,
-    arrears: p.dues_recorded ? arrearsAt(r.dues_paid_on ?? unitDues.get(r.unit_key) ?? null, rules, asOf) : null, proxyFor: null,
-  }));
+  // proxies (VL-3): approved on or before asOf, not revoked by it, not run out. Only the people on this final list count: the holder must be on it (the proxy shows on the holder's first line),
+  // and the person who appointed must be on it and allowed to vote. An older list with no proxies, or a list with no proxy rules, simply has none: proxyFor stays null.
+  const px = await proxiesInForce(env, society, asOf, proxyEvent);
+  const votingEmails = new Set(rows.filter((r) => r.can_vote).map((r) => r.email.toLowerCase()));
+  const shownFor = new Set<string>();
+  const people: SnapshotPerson[] = rows.map((r) => {
+    const mine = shownFor.has(r.email.toLowerCase()) ? [] : (px.byHolder.get(r.email.toLowerCase()) ?? []).filter((e) => votingEmails.has(e));
+    if (mine.length) shownFor.add(r.email.toLowerCase());
+    return {
+      emailId: r.email, unit: r.unit, capacity: r.capacity, canVote: !!r.can_vote, canAttend: !!r.can_attend, weightMilli: r.weight_milli, weightBasis: null,
+      arrears: p.dues_recorded ? arrearsAt(r.dues_paid_on ?? unitDues.get(r.unit_key) ?? null, rules, asOf) : null, proxyFor: mine[0] ?? null, ...(mine.length > 1 ? { proxiesFor: mine } : {}),
+    };
+  });
   const body = {
     snapshotVersion: SNAPSHOT_VERSION, asOf, listId: society.id, event: { name: p.event_name, type: p.event_type as "meeting" | "election" },
     frozenList: { id: p.id, seq: p.seq, fingerprint: p.fingerprint, cutoffAt: p.cutoff_at, auditSeq: p.audit_seq },
@@ -312,6 +322,6 @@ export async function eligibilitySnapshot(ctx: StaffCtx, asOf: string | null): P
     counts: { people: people.length, canVote: people.filter((x) => x.canVote).length, canAttend: people.filter((x) => x.canAttend).length, inArrears: people.filter((x) => x.arrears === true).length },
   } as const;
   const signed = await signSnapshot(body as never, env.SIGNING_KEY, await publicKeyFromPrivate(env.SIGNING_KEY));
-  await commit(env, society.id, [], "snapshot.issued", await staffActor(env, ctx.email, ctx.role), { pub: p.id, asOf, snapshot: signed.snapshotFingerprint, people: people.length, inArrears: body.counts.inArrears }, ctx.now);
+  await commit(env, society.id, [], "snapshot.issued", await staffActor(env, ctx.email, ctx.role), { pub: p.id, asOf, snapshot: signed.snapshotFingerprint, people: people.length, inArrears: body.counts.inArrears, proxies: people.filter((x) => x.proxyFor !== null).length, ...(px.eventId ? { proxyEvent: px.eventId } : {}) }, ctx.now);
   return signed;
 }
