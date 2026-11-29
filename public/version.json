@@ -1,10 +1,16 @@
 {
   "product": "voter-list",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "1e8f825",
+  "commit": "2d9ee67",
   "changes": [
+    {
+      "version": "0.12.0",
+      "commit": "2d9ee67",
+      "releasedAt": null,
+      "notes": "Elections (still dark, not live): voting now closes by itself at the stated closing time. There is no scheduled job, so the first request that reads or acts on the election after that time closes it, in one guarded step so it happens once however many requests arrive together. The close is recorded at the stated closing time, with a line in the public election trail and a signed audit entry that say it closed by itself. The staff and public lists, the detail pages, the count, extending and closing early all agree. A forgotten manual CLOSE no longer matters and the count works without one; extending is impossible once the time has passed; closing early with a written reason stays as it was. If a person who runs the election has a nomination that still stands (the rule that also stops a manual close), the election is not closed by itself: no vote is accepted late, no count can start and no extension is possible until it is mended. The reminder e-mail before the close is not part of this change and is listed as an open item in docs/ELECTIONS.md. No migration, no new dependency. Not deployed yet."
+    },
     {
       "version": "0.11.0",
       "commit": "1e8f825",
