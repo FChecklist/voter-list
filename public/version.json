@@ -1,10 +1,16 @@
 {
   "product": "voter-list",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "0123e5e8",
+  "commit": "ad2d4e7",
   "changes": [
+    {
+      "version": "0.7.0",
+      "commit": "ad2d4e7",
+      "releasedAt": null,
+      "notes": "Eligibility snapshot contract v1 (new address, nothing existing changes): GET /api/v/<link>/snapshot?asOf=YYYY-MM-DD gives the frozen final list for one date, signed with the list's own key, so Attendance, Meetings and Elections can read the same roll. Each person has an e-mail ID, unit, capacity, canVote, canAttend, weight, an arrears flag at the date, and a proxy link; the list fingerprint, a snapshot fingerprint and the signature come with it. Refused until the list is frozen. It holds e-mail IDs, so only the Organizer of the list, signed in as staff, can ask; a co-organizer, a voter and a stranger are refused. The weight basis and the proxy link have no source yet and are null; the arrears flag is null when the dues check is off or the list was frozen before this version. New migration 0019 keeps the dues date with the final list (the list fingerprint is unchanged). Schema and a signed example in docs, plain guide in docs/SNAPSHOT.md. Not deployed yet."
+    },
     {
       "version": "0.6.0",
       "commit": "0123e5e8",
