@@ -2,6 +2,20 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.13.0 - not deployed yet (IST)
+
+The commit field names `4e88547`, the parent of the commit that bumped the version. Release date: blank until it is deployed.
+
+Elections (EL-2, still dark): postpone and cancel an election.
+
+- **Postpone** (`POST .../elections/:eid/postpone`): draft, notice, final candidate list, voting. A written reason (10 to 300 letters, public). Before voting opens the dates move with the same checks as when the election was made (order of dates), every new date must be in the future, nominations that have opened cannot be un-opened, and once the final candidate list is out only the voting times move. Each postponement is a new notice version (`noticeVersion`), a public append-only record of the old and new dates and the reason (`scheduleHistory`), a line in the election trail and a signed audit entry (`election.postponed`).
+- **After voting has opened** (stated in `docs/ELECTIONS.md` as "verify with a local lawyer"): ballots already cast stay sealed and valid, only the closing time moves, only later, by at most 48 hours (the extension rule unchanged), nobody can vote twice. An election past its closing time, or closed, counted or declared, cannot be postponed (it closes by itself).
+- **Cancel** (`POST .../elections/:eid/cancel`): draft, notice, final candidate list, voting, closed. A written reason and the typed word CANCEL. Final: no vote, ballot code, ticket, paper ballot, nomination, count, recount, challenge, declaration, results page, report or receipt check afterwards. Ballots are never tallied or shown and stay sealed. The public page says cancelled with the reason; no candidates, turnout or result. A cancelled draft stays hidden. A cancelled election in the voting stage does not close by itself. Lists, detail, voter page, proxy register and the staff "next" text all read it as `cancelled`.
+- One guarded batch each, Organizer of the same list only, page header as for the other changes; parallel requests give one result. **No e-mail is sent** (the notice is public on the common link, as before; the answer says `mailed: false`).
+- **Migration `0021_election_postpone_cancel.sql`** (apply before the code): the new columns, the schedule record and the locks in the database itself (dates move only with a new notice version and only in the allowed stages; the closing time never shortens once voting has opened; a cancelled election cannot change and takes no vote, ballot, receipt, count, challenge, code, ticket or nomination). The `status` CHECK is not changed (that needs a table rebuild): a cancelled election is stored with `cancelled_at` set and read as `cancelled` in one place; see `docs/ELECTIONS.md`.
+- Tests: `test/elections-postpone-cancel.test.ts` (22 cases: every stage allowed and refused, date rules, version and public record, ballots cast before a postponement counted once and no second vote, everything refused after a cancel, the database locks with a lock dropped to prove the test reaches it, and parallel postpone / cancel / vote / count races). All 22 fail against the 0.12.0 source; three planted breaks of the guards (vote guard removed, voting-date rule removed, cancel from counted allowed) each fail at least one. The lock list in `elections-audit-fixes.test.ts` and the address list in `elections-permissions.test.ts` have the new names.
+- **Not built (open items in `docs/ELECTIONS.md`):** per-country rules (minimum notice days, carry-over of votes or candidates, re-running a cancelled election, who must be told and how), e-mail of the notice, a real `cancelled` value in the status column. No new dependency.
+
 ## 0.12.0 - not deployed yet (IST)
 
 The commit field names `2d9ee67`, the parent of the commit that bumped the version. Release date: blank until it is deployed.

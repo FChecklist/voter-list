@@ -1,10 +1,16 @@
 {
   "product": "voter-list",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "2d9ee67",
+  "commit": "4e88547",
   "changes": [
+    {
+      "version": "0.13.0",
+      "commit": "4e88547",
+      "releasedAt": null,
+      "notes": "Elections (still dark, not live): an election can be postponed and cancelled. Postpone (draft, notice, final candidate list published, voting) needs a written reason that everyone can read; before voting opens the dates move with the same checks as when the election was made (order of dates, each new date in the future, nominations that have opened cannot be un-opened); each postponement is a new notice version with a public record of the old and new dates and the reason, a line in the election trail and a signed audit entry. After voting has opened (to be verified with a local lawyer) only the closing time can move, only later and by at most 48 hours; ballots already cast stay sealed and valid, nobody can vote twice, and an election past its closing time, closed, counted or declared cannot be postponed. Cancel (draft, notice, final candidate list, voting, closed) needs a written reason and the typed word CANCEL and is final: no vote, ballot code, paper ballot, count, challenge, declaration, result, report or receipt check afterwards, the ballots stay sealed and are never tallied or shown, the public page says cancelled with the reason and the lists, the voter page, the proxy register and the staff text all agree. Both are one guarded step with a signed entry, safe when several requests arrive together, Organizer of the same list only, with the page header as for every other change. The database holds the same rules (migration 0021). No e-mail is sent: the notice is public on the common link, as before. Rules that differ per country (minimum notice, carry-over of votes, re-running a cancelled election, who must be told) are not built and are listed as open items in docs/ELECTIONS.md. Needs migration 0021 applied before the code. No new dependency. Not deployed yet."
+    },
     {
       "version": "0.12.0",
       "commit": "2d9ee67",
