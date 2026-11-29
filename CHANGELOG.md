@@ -2,6 +2,20 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.8.0 - not deployed yet (IST)
+
+The commit field names `9ed3c5d`, the feature commit this release was built on (the parent of the bump commit). Release date: blank until it is deployed.
+
+Proxy register. New addresses and one new table set; every existing address, the final list's fingerprint and every signed snapshot issued before work as before.
+
+- New: a person on the approved list can appoint one holder to act for them at one meeting or election (voter page, Step 8, "Appoint a proxy"), with the signed form (PDF, JPG or PNG, 400 KB at most). The Organizer checks it under More, Proxies: Approve, or Not approved with a reason the person can read, the same two answers as for records. Taking a proxy back (by the person, or by the Organizer with a reason) is a new row; nothing is edited, and a revoked proxy never comes back. To appoint again, lodge a new one.
+- No limit is built in. The Organizer types (or a rule pack's `proxy_*` values pass in, with their source and confidence): the most people one holder may act for, the days after the date on the form until a proxy runs out, the hours before the meeting or voting by which it must be lodged, the roles that may not act as a proxy, whether the form is needed, and the two flags carried for Meetings and Elections (counts towards the quorum, votes kept apart). A missing value is named and refused; until the rules are set nothing can be lodged.
+- Refused with a plain message: no rules yet, a date that has not come or has run out, a lodging after the deadline, a barred role, a missing form, a holder who is the same person, a holder who is full, a second live proxy for the same person. The database keeps the cap and the one-live-proxy rule itself, and a decision only after the state before it.
+- The form is personal data: the same limits and share of the list's document space as other documents, erased with the list. Only the Organizer and the person who appointed can open it; the holder sees that they hold a proxy (the other person's e-mail ID masked) but never the form; a co-organizer, another voter, a signed-out visitor and an Organizer of another list get nothing. Each opening by the Organizer is one signed audit line with ids only. No e-mail is sent.
+- The eligibility snapshot's `proxyFor` is filled from proxies approved on or before the date asked for, not revoked by it and not run out (the last day counts), when the holder and the person who appointed are on the final list and the latter may vote. `&proxyEvent=<id>` names the meeting or election; without it the one event with proxies in force is used, and two or more is refused (409), never guessed. A holder with several proxies also carries the optional `proxiesFor` (the second schema file `docs/snapshot-v1.1.json`; `docs/snapshot-v1.json` is unchanged in shape). A list with no proxies gives the same file as before.
+- New migration `0020_proxies.sql` (rules, proxies, history, forms, one view; the first three are append-only). Plain guide: `docs/PROXIES.md`. Tests: `test/proxies.test.ts`.
+- Not done: Hindi lines for the new voter-page text, e-mails about a proxy, re-reading a deadline when a meeting is moved, proxy ballots and the quorum count themselves (Meetings and Elections read the flags and the snapshot).
+
 ## 0.7.0 - not deployed yet (IST)
 
 The commit field names `ad2d4e7`, the feature commit this release was built on (the parent of the bump commit). Release date: blank until it is deployed.
