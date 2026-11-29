@@ -4,7 +4,7 @@
 // The election READS the final (frozen) voter list of the same list (a row of `publications` with its `publication_rows`); it never changes it.
 // Everything that changes is written in one batch with its signed audit entry and one line of the public election trail (el_events).
 import { HttpError, rateLimit } from "./auth";
-import { commit, guardChanged, guardExists, pseudonym, pubUnit, staffActor } from "./audit";
+import { commit, guardChanged, guardExists, guardMissing, pseudonym, pubUnit, staffActor } from "./audit";
 import { uid, type D1Stmt, type Env } from "./db";
 import { EL, MODE_WORDS } from "./election-messages";
 import { attendanceSessionExists } from "./elections-links";
@@ -50,10 +50,38 @@ export const clean = (v: unknown, max: number): string => squeeze(noControls(v))
 const tzLabel = (min: number) => `UTC${min < 0 ? "-" : "+"}${String(Math.floor(Math.abs(min) / 60)).padStart(2, "0")}:${String(Math.abs(min) % 60).padStart(2, "0")}`;
 export const confirmIs = (v: unknown, word: string) => String(v ?? "").trim().toUpperCase() === word;
 
-export async function getElection(env: Env, societyId: string, eid: string): Promise<ElectionRow> {
-  const e = await env.DB.prepare("SELECT * FROM el_elections WHERE society_id = ? AND id = ?").bind(societyId, String(eid).slice(0, 60)).first<ElectionRow>();
+/** Reads one election. Voting that has reached its stated closing time is closed here, by itself, before the row is returned (EL-5): see `settleClosing`. */
+export async function getElection(env: Env, societyId: string, eid: string, now: number): Promise<ElectionRow> {
+  const read = () => env.DB.prepare("SELECT * FROM el_elections WHERE society_id = ? AND id = ?").bind(societyId, String(eid).slice(0, 60)).first<ElectionRow>();
+  let e = await read();
   if (!e) throw new HttpError(404, EL.notFound, "not_found");
+  if (e.status === "voting" && now >= e.voting_close_at) { await settleClosing(env, societyId, e, now); e = (await read()) ?? e; }
   return e;
+}
+
+/** The list screens: any election of the list that is past its closing time is closed first, so a list never shows 'voting' for a closed election. */
+async function settleAll(env: Env, societyId: string, rs: ElectionRow[], now: number): Promise<ElectionRow[]> {
+  const out: ElectionRow[] = [];
+  for (const e of rs) out.push(e.status === "voting" && now >= e.voting_close_at ? await getElection(env, societyId, e.id, now) : e);
+  return out;
+}
+
+/** There is no scheduled job, so the first request that reads or acts on an election after its closing time closes it, in ONE guarded batch
+ *  (`UPDATE ... WHERE status = 'voting' AND voting_close_at <= now`), so it happens once however many requests arrive together.
+ *  The close is recorded at the stated closing time (`closed_at = voting_close_at`), with a trail line and a signed audit entry that say it closed by itself.
+ *  Fail closed: the rule that stops a manual CLOSE (nobody who can run the election may stand) is checked inside the same batch. If it is broken the election is NOT closed:
+ *  it stays 'voting', but no vote is accepted (the clock checks and the ballot guards refuse it) and no count can start (a count needs 'closed') until the rule is mended; the next request then closes it. */
+async function settleClosing(env: Env, societyId: string, e: ElectionRow, now: number): Promise<void> {
+  const closeAt = e.voting_close_at;
+  try {
+    await commit(env, societyId, [
+      guardMissing(env, EL.staffStands, "SELECT 1 FROM el_nominations n WHERE n.election_id = ? AND n.status IN ('submitted','accepted') AND lower(n.email) IN (SELECT lower(email) FROM memberships WHERE society_id = ? AND status = 'active')", e.id, societyId),
+      env.DB.prepare("UPDATE el_elections SET status = 'closed', closed_at = voting_close_at WHERE id = ? AND status = 'voting' AND voting_close_at <= ?").bind(e.id, now), guardChanged(env, EL.notStatus),
+      eventStmt(env, societyId, e.id, closeAt, "election.voting_closed", "system", "Voting closed by itself at the stated closing time."),
+    ], "election.voting_closed_auto", { system: true }, { election: e.id, closedAt: closeAt, auto: 1 }, now);
+  } catch (err) {
+    if (!(err instanceof HttpError) || err.status !== 409) throw err; // closed by another request at the same moment, or the staff rule is broken: read again and go on
+  }
 }
 export const postsOf = async (env: Env, eid: string): Promise<PostRow[]> => (await env.DB.prepare("SELECT * FROM el_posts WHERE election_id = ? ORDER BY n").bind(eid).all<PostRow>()).results;
 export const officialsOf = async (env: Env, eid: string): Promise<OfficialRow[]> => (await env.DB.prepare("SELECT email, role, name FROM el_officials WHERE election_id = ? ORDER BY CASE role WHEN 'returning_officer' THEN 0 WHEN 'counting_agent' THEN 1 ELSE 2 END, name").bind(eid).all<OfficialRow>()).results;
@@ -138,7 +166,7 @@ const NEXT: Record<ElStatus, string> = {
   draft: "Name the returning officer, check the rules, then issue the notice.",
   notice: "Voters send nominations. The returning officer accepts or rejects each one with a reason. Then publish the final candidate list.",
   candidates_final: "Open voting when ready. Voters can vote only between the voting open and close times.",
-  voting: "Voting is on. After the closing time, close voting.",
+  voting: "Voting is on. It closes by itself at the stated closing time.",
   closed: "Count the votes.",
   counted: "Wait for the challenge time to end and answer every challenge. Then declare the result.",
   declared: "The result is declared. The report can be read by anyone.",
@@ -237,7 +265,7 @@ export async function createElection(ctx: StaffCtx, input: ElectionInput) {
 
 export async function updateElection(ctx: StaffCtx, eid: string, input: ElectionInput) {
   gate(ctx.env); need(ctx, "elections");
-  const e = await getElection(ctx.env, ctx.society.id, eid);
+  const e = await getElection(ctx.env, ctx.society.id, eid, ctx.now);
   if (e.status !== "draft") throw new HttpError(409, EL.notDraft, "frozen");
   const p = await parseDraft(ctx, input, e);
   const stmts: D1Stmt[] = [guardExists(ctx.env, EL.notDraft, "SELECT 1 FROM el_elections WHERE id = ? AND status = 'draft'", e.id)];
@@ -252,7 +280,7 @@ export async function updateElection(ctx: StaffCtx, eid: string, input: Election
 // ------------------------------------------------------------------------------------------------------------------ views
 export async function listElections(ctx: StaffCtx) {
   gate(ctx.env); need(ctx, "electView");
-  const rs = (await ctx.env.DB.prepare("SELECT * FROM el_elections WHERE society_id = ? ORDER BY created_at DESC, id LIMIT 100").bind(ctx.society.id).all<ElectionRow>()).results;
+  const rs = await settleAll(ctx.env, ctx.society.id, (await ctx.env.DB.prepare("SELECT * FROM el_elections WHERE society_id = ? ORDER BY created_at DESC, id LIMIT 100").bind(ctx.society.id).all<ElectionRow>()).results, ctx.now);
   return { elections: rs.map((e) => ({ id: e.id, title: e.title, term: e.term, status: e.status, mode: e.mode, votingOpens: msToLocal(e.voting_open_at, ctx.society.tz_offset_min), votingCloses: msToLocal(e.voting_close_at, ctx.society.tz_offset_min) })) };
 }
 
@@ -269,7 +297,7 @@ async function counts(env: Env, e: ElectionRow) {
 /** The whole election for the Organizer and co-organizers. A co-organizer sees the officials' e-mail IDs masked. */
 export async function staffView(ctx: StaffCtx, eid: string) {
   gate(ctx.env); need(ctx, "electView");
-  const e = await getElection(ctx.env, ctx.society.id, eid);
+  const e = await getElection(ctx.env, ctx.society.id, eid, ctx.now);
   const [posts, officials, noms] = await Promise.all([postsOf(ctx.env, e.id), officialsOf(ctx.env, e.id), nominationsOf(ctx.env, e.id)]);
   return {
     ...baseView(e, posts, ctx.society), next: NEXT[e.status],
@@ -293,14 +321,14 @@ function baseView(e: ElectionRow, posts: PostRow[], society: Pick<SocietyRow, "t
 }
 
 /** What anyone with the common link may read: the rules, the dates, the final candidates (after they are published), the turnout as a number, and the result once declared. */
-export async function publicElections(env: Env, society: SocietyRow) {
+export async function publicElections(env: Env, now: number, society: SocietyRow) {
   gate(env);
-  const rs = (await env.DB.prepare("SELECT * FROM el_elections WHERE society_id = ? AND status <> 'draft' ORDER BY created_at DESC, id LIMIT 50").bind(society.id).all<ElectionRow>()).results;
+  const rs = await settleAll(env, society.id, (await env.DB.prepare("SELECT * FROM el_elections WHERE society_id = ? AND status <> 'draft' ORDER BY created_at DESC, id LIMIT 50").bind(society.id).all<ElectionRow>()).results, now);
   return { list: society.name, elections: rs.map((e) => ({ id: e.id, title: e.title, term: e.term, status: e.status, modeText: MODE_WORDS[e.mode], votingOpens: msToLocal(e.voting_open_at, society.tz_offset_min), votingCloses: msToLocal(e.voting_close_at, society.tz_offset_min), timeZone: tzLabel(society.tz_offset_min) })) };
 }
-export async function publicElection(env: Env, society: SocietyRow, eid: string) {
+export async function publicElection(env: Env, now: number, society: SocietyRow, eid: string) {
   gate(env);
-  const e = await getElection(env, society.id, eid);
+  const e = await getElection(env, society.id, eid, now);
   if (e.status === "draft") throw new HttpError(404, EL.notFound, "not_found"); // a draft is not public
   const [posts, officials, noms] = await Promise.all([postsOf(env, e.id), officialsOf(env, e.id), nominationsOf(env, e.id)]);
   const final = ["candidates_final", "voting", "closed", "counted", "declared"].includes(e.status);
@@ -314,9 +342,9 @@ export async function publicElection(env: Env, society: SocietyRow, eid: string)
     signoff: e.signoff_json ? JSON.parse(e.signoff_json) : null,
   };
 }
-export async function publicTrail(env: Env, society: SocietyRow, eid: string) {
+export async function publicTrail(env: Env, now: number, society: SocietyRow, eid: string) {
   gate(env);
-  const e = await getElection(env, society.id, eid);
+  const e = await getElection(env, society.id, eid, now);
   if (e.status === "draft") throw new HttpError(404, EL.notFound, "not_found");
   const rs = (await env.DB.prepare("SELECT n, ts, type, role, summary, audit_seq FROM el_events WHERE election_id = ? ORDER BY n").bind(e.id).all<{ n: number; ts: number; type: string; role: string; summary: string; audit_seq: number }>()).results;
   return { election: e.id, events: rs.map((x) => ({ n: x.n, at: msToLocal(x.ts, society.tz_offset_min), type: x.type, by: x.role, summary: x.summary, auditSeq: x.audit_seq })) };
@@ -325,7 +353,7 @@ export async function publicTrail(env: Env, society: SocietyRow, eid: string) {
 // ------------------------------------------------------------------------------------------------------------------ the notice: the rules are fixed and the final voter list is linked
 export async function issueNotice(ctx: StaffCtx, eid: string, input: { confirm?: unknown; rollPublicationId?: unknown }) {
   gate(ctx.env); need(ctx, "elections");
-  const e = await getElection(ctx.env, ctx.society.id, eid);
+  const e = await getElection(ctx.env, ctx.society.id, eid, ctx.now);
   if (e.status !== "draft") throw new HttpError(409, EL.notDraft, "frozen");
   if (!confirmIs(input.confirm, "NOTICE")) throw new HttpError(400, EL.confirmNotice, "confirm");
   const [posts, officials] = await Promise.all([postsOf(ctx.env, e.id), officialsOf(ctx.env, e.id)]);
@@ -367,7 +395,7 @@ export async function pickRow(env: Env, e: ElectionRow, email: string, rollId: u
 export async function submitNomination(m: MemberCtx, eid: string, input: NominationInput) {
   gate(m.env);
   if (m.society.erased_at) throw new HttpError(410, EL.erased, "erased");
-  const e = await getElection(m.env, m.society.id, eid);
+  const e = await getElection(m.env, m.society.id, eid, m.now);
   if (e.status !== "notice" || m.now < e.nominations_open_at || m.now >= e.nominations_close_at) throw new HttpError(409, EL.notNominationTime, "not_nomination_time");
   const post = (await postsOf(m.env, e.id)).find((p) => p.id === String(input.postId ?? ""));
   if (!post) throw new HttpError(404, EL.badPost2, "bad_post");
@@ -397,7 +425,7 @@ export async function submitNomination(m: MemberCtx, eid: string, input: Nominat
 
 export async function myNominations(m: MemberCtx, eid: string) {
   gate(m.env);
-  const e = await getElection(m.env, m.society.id, eid);
+  const e = await getElection(m.env, m.society.id, eid, m.now);
   const rs = (await m.env.DB.prepare("SELECT * FROM el_nominations WHERE election_id = ? AND email = ? ORDER BY submitted_at").bind(e.id, m.email.toLowerCase()).all<NomRow>()).results;
   return { nominations: rs.map((n) => ({ ...nomView(n, true), appealUntil: n.status === "rejected" && n.decided_at ? n.decided_at + e.appeal_hours * HOUR : null })) };
 }
@@ -405,7 +433,7 @@ export async function myNominations(m: MemberCtx, eid: string) {
 /** The returning officer accepts or rejects a nomination. A rejection needs a written reason that the candidate can read. */
 export async function decideNomination(env: Env, now: number, society: SocietyRow, actor: { role: ActorRole; email: string }, eid: string, nid: string, input: { decision?: unknown; reason?: unknown }) {
   gate(env);
-  const e = await getElection(env, society.id, eid);
+  const e = await getElection(env, society.id, eid, now);
   if (actor.role !== "returning_officer") throw new HttpError(403, EL.forbidden, "forbidden");
   if (e.status !== "notice") throw new HttpError(409, EL.notStatus, "bad_status");
   const n = await env.DB.prepare("SELECT * FROM el_nominations WHERE election_id = ? AND id = ?").bind(e.id, String(nid).slice(0, 60)).first<NomRow>();
@@ -426,7 +454,7 @@ export async function decideNomination(env: Env, now: number, society: SocietyRo
 
 export async function withdrawNomination(m: MemberCtx, eid: string, nid: string) {
   gate(m.env);
-  const e = await getElection(m.env, m.society.id, eid);
+  const e = await getElection(m.env, m.society.id, eid, m.now);
   if (e.status !== "notice" || m.now >= e.withdrawal_close_at) throw new HttpError(409, EL.withdrawn, "withdrawal_closed");
   const n = await m.env.DB.prepare("SELECT * FROM el_nominations WHERE election_id = ? AND id = ? AND email = ?").bind(e.id, String(nid).slice(0, 60), m.email.toLowerCase()).first<NomRow>();
   if (!n) throw new HttpError(404, EL.badNomination, "not_found");
@@ -442,7 +470,7 @@ export async function withdrawNomination(m: MemberCtx, eid: string, nid: string)
 
 export async function appealNomination(m: MemberCtx, eid: string, nid: string, input: { text?: unknown }) {
   gate(m.env);
-  const e = await getElection(m.env, m.society.id, eid);
+  const e = await getElection(m.env, m.society.id, eid, m.now);
   if (e.status !== "notice") throw new HttpError(409, EL.notStatus, "bad_status");
   const n = await m.env.DB.prepare("SELECT * FROM el_nominations WHERE election_id = ? AND id = ? AND email = ?").bind(e.id, String(nid).slice(0, 60), m.email.toLowerCase()).first<NomRow>();
   if (!n) throw new HttpError(404, EL.badNomination, "not_found");
@@ -462,7 +490,7 @@ export async function appealNomination(m: MemberCtx, eid: string, nid: string, i
 /** The Organizer decides an appeal (the returning officer made the first decision, so a different person decides the second). */
 export async function decideAppeal(ctx: StaffCtx, eid: string, nid: string, input: { decision?: unknown; reason?: unknown }) {
   gate(ctx.env); need(ctx, "elections");
-  const e = await getElection(ctx.env, ctx.society.id, eid);
+  const e = await getElection(ctx.env, ctx.society.id, eid, ctx.now);
   if (e.status !== "notice") throw new HttpError(409, EL.notStatus, "bad_status");
   const n = await ctx.env.DB.prepare("SELECT * FROM el_nominations WHERE election_id = ? AND id = ?").bind(e.id, String(nid).slice(0, 60)).first<NomRow>();
   if (!n) throw new HttpError(404, EL.badNomination, "not_found");
@@ -484,15 +512,15 @@ export async function decideAppeal(ctx: StaffCtx, eid: string, nid: string, inpu
 /** The Organizer's and co-organizers' view of every nomination, with the reasons. A co-organizer sees e-mail IDs masked. */
 export async function nominationsForTeam(ctx: StaffCtx, eid: string) {
   gate(ctx.env); need(ctx, "electView");
-  const e = await getElection(ctx.env, ctx.society.id, eid);
+  const e = await getElection(ctx.env, ctx.society.id, eid, ctx.now);
   return { nominations: (await nominationsOf(ctx.env, e.id)).map((n) => ({ ...nomView(n, true), ...(ctx.role === "organizer" ? {} : { email: maskEmail(n.email) }) })) };
 }
 
 /** The people named for the election see every nomination. Only the returning officer sees the e-mail IDs in full. */
-export async function nominationsForOfficial(env: Env, society: SocietyRow, actor: { role: ActorRole; email: string }, eid: string) {
+export async function nominationsForOfficial(env: Env, now: number, society: SocietyRow, actor: { role: ActorRole; email: string }, eid: string) {
   gate(env);
   if (actor.role !== "returning_officer" && actor.role !== "counting_agent" && actor.role !== "observer") throw new HttpError(403, EL.notOfficial, "forbidden");
-  const e = await getElection(env, society.id, eid);
+  const e = await getElection(env, society.id, eid, now);
   return { nominations: (await nominationsOf(env, e.id)).map((n) => ({ ...nomView(n, true), ...(actor.role === "returning_officer" ? {} : { email: maskEmail(n.email) }) })) };
 }
 
@@ -502,7 +530,7 @@ const candidateFingerprint = async (e: ElectionRow, posts: Array<PostRow & { can
 
 export async function publishCandidates(ctx: StaffCtx, eid: string, input: { confirm?: unknown }) {
   gate(ctx.env); need(ctx, "elections");
-  const e = await getElection(ctx.env, ctx.society.id, eid);
+  const e = await getElection(ctx.env, ctx.society.id, eid, ctx.now);
   if (e.status !== "notice") throw new HttpError(409, EL.notStatus, "bad_status");
   if (!confirmIs(input.confirm, "FINAL")) throw new HttpError(400, EL.confirmFinal, "confirm");
   if (ctx.now < e.withdrawal_close_at) throw new HttpError(409, EL.tooEarlyFinal, "too_early");
@@ -535,7 +563,7 @@ async function assertNoStaffStands(env: Env, societyId: string, eid: string): Pr
 
 export async function openVoting(ctx: StaffCtx, eid: string, input: { confirm?: unknown }) {
   gate(ctx.env); need(ctx, "elections");
-  const e = await getElection(ctx.env, ctx.society.id, eid);
+  const e = await getElection(ctx.env, ctx.society.id, eid, ctx.now);
   if (e.status !== "candidates_final") throw new HttpError(409, EL.notStatus, "bad_status");
   if (!confirmIs(input.confirm, "OPEN")) throw new HttpError(400, EL.confirmOpen, "confirm");
   if (ctx.now >= e.voting_close_at) throw new HttpError(409, EL.tooLate, "too_late");
@@ -555,7 +583,7 @@ export async function openVoting(ctx: StaffCtx, eid: string, input: { confirm?: 
 
 export async function closeVoting(ctx: StaffCtx, eid: string, input: { confirm?: unknown; reason?: unknown }) {
   gate(ctx.env); need(ctx, "elections");
-  const e = await getElection(ctx.env, ctx.society.id, eid);
+  const e = await getElection(ctx.env, ctx.society.id, eid, ctx.now);
   if (e.status !== "voting") throw new HttpError(409, EL.notStatus, "bad_status");
   if (!confirmIs(input.confirm, "CLOSE")) throw new HttpError(400, EL.confirmClose, "confirm");
   await assertNoStaffStands(ctx.env, ctx.society.id, e.id);
@@ -573,7 +601,7 @@ export async function closeVoting(ctx: StaffCtx, eid: string, input: { confirm?:
 /** A longer voting time needs a written reason that everyone can read. The time can only move later, by at most 48 hours each time. */
 export async function extendVoting(ctx: StaffCtx, eid: string, input: { until?: unknown; reason?: unknown }) {
   gate(ctx.env); need(ctx, "elections");
-  const e = await getElection(ctx.env, ctx.society.id, eid);
+  const e = await getElection(ctx.env, ctx.society.id, eid, ctx.now);
   if (e.status !== "voting" || ctx.now >= e.voting_close_at) throw new HttpError(409, EL.notStatus, "bad_status");
   await assertNoStaffStands(ctx.env, ctx.society.id, e.id);
   const until = localToMs(String(input.until ?? ""), ctx.society.tz_offset_min);

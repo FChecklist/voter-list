@@ -78,7 +78,7 @@ export async function ballotFor(env: Env, e: ElectionRow) {
 export async function sendBallotCode(m: MemberCtx, eid: string, input: { rollId?: unknown }) {
   gate(m.env);
   if (m.society.erased_at) throw new HttpError(410, EL.erased, "erased");
-  const e = await getElection(m.env, m.society.id, eid);
+  const e = await getElection(m.env, m.society.id, eid, m.now);
   assertVotingOpen(e, m.now); onlineOnly(e);
   const line = await pickRow(m.env, e, m.email, input.rollId);
   if (await registered(m.env, e.id, line.id)) throw new HttpError(409, EL.alreadyVoted, "already_voted");
@@ -94,7 +94,7 @@ export async function sendBallotCode(m: MemberCtx, eid: string, input: { rollId?
 export async function openBallot(m: MemberCtx, eid: string, input: { code?: unknown; rollId?: unknown }) {
   gate(m.env);
   if (m.society.erased_at) throw new HttpError(410, EL.erased, "erased");
-  const e = await getElection(m.env, m.society.id, eid);
+  const e = await getElection(m.env, m.society.id, eid, m.now);
   assertVotingOpen(e, m.now); onlineOnly(e);
   const line = await pickRow(m.env, e, m.email, input.rollId);
   if (await registered(m.env, e.id, line.id)) throw new HttpError(409, EL.alreadyVoted, "already_voted");
@@ -122,7 +122,7 @@ export async function openBallot(m: MemberCtx, eid: string, input: { code?: unkn
 export async function castVote(m: MemberCtx, eid: string, input: { ticket?: unknown; choices?: unknown }) {
   gate(m.env);
   if (m.society.erased_at) throw new HttpError(410, EL.erased, "erased");
-  const e = await getElection(m.env, m.society.id, eid);
+  const e = await getElection(m.env, m.society.id, eid, m.now);
   assertVotingOpen(e, m.now); onlineOnly(e);
   const ticket = String(input.ticket ?? "");
   if (!/^[0-9a-f]{32}$/.test(ticket)) throw new HttpError(401, EL.badTicket, "bad_ticket");
@@ -177,7 +177,7 @@ export async function castVote(m: MemberCtx, eid: string, input: { ticket?: unkn
 /** Anyone with a receipt code can check that a ballot with that receipt is in the box. The answer shows nothing about the choice or the voter. */
 export async function checkReceipt(env: Env, now: number, society: SocietyRow, eid: string, rawCode: unknown, ip: string) {
   gate(env);
-  const e = await getElection(env, society.id, eid);
+  const e = await getElection(env, society.id, eid, now);
   if (e.status === "draft") throw new HttpError(404, EL.notFound, "not_found");
   await rateLimit(env, `elrcpt:${e.id}:${ip}`, 30, HOUR, now);
   const code = String(rawCode ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -189,7 +189,7 @@ export async function checkReceipt(env: Env, now: number, society: SocietyRow, e
 // ------------------------------------------------------------------------------------------------------------------ what a signed-in person sees about one election
 export async function myElection(m: MemberCtx, eid: string) {
   gate(m.env);
-  const e = await getElection(m.env, m.society.id, eid);
+  const e = await getElection(m.env, m.society.id, eid, m.now);
   if (e.status === "draft") { const own = await m.env.DB.prepare("SELECT 1 AS x FROM el_officials WHERE election_id = ? AND email = ?").bind(e.id, m.email).first(); if (!own) throw new HttpError(404, EL.notFound, "not_found"); }
   const rows = await rollFor(m.env, e, m.email);
   const units = await Promise.all(rows.map(async (r) => { const v = await registered(m.env, e.id, r.id); return { rollId: r.id, unit: pubUnit(r.unit), voted: !!v, channel: v?.channel ?? null }; }));
@@ -204,9 +204,9 @@ type Actor = { role: ActorRole; email: string };
 const team = (a: Actor) => { if (a.role !== "returning_officer" && a.role !== "counting_agent") throw new HttpError(403, EL.notTeam, "forbidden"); };
 
 /** The returning officer or a counting agent finds a person on the final voter list at the desk. Shows who has already voted (not what). */
-export async function findOnRoll(env: Env, society: SocietyRow, actor: Actor, eid: string, find: string) {
+export async function findOnRoll(env: Env, now: number, society: SocietyRow, actor: Actor, eid: string, find: string) {
   gate(env); team(actor);
-  const e = await getElection(env, society.id, eid);
+  const e = await getElection(env, society.id, eid, now);
   const q = find.trim().toLowerCase().slice(0, 60);
   if (!q || !e.roll_pub_id) return { people: [] };
   const rs = (await env.DB.prepare("SELECT id, unit, name FROM publication_rows WHERE publication_id = ? AND is_voter = 1 AND can_vote = 1 AND (instr(lower(unit), ?) > 0 OR instr(lower(name), ?) > 0) ORDER BY seq LIMIT 20").bind(e.roll_pub_id, q, q).all<{ id: number; unit: string; name: string }>()).results;
@@ -216,7 +216,7 @@ export async function findOnRoll(env: Env, society: SocietyRow, actor: Actor, ei
 /** A paper ballot is given to a person on the list who has not voted. It enters the register at once, so the same person cannot also vote online. */
 export async function issuePaper(env: Env, now: number, society: SocietyRow, actor: Actor, eid: string, input: { rollId?: unknown }) {
   gate(env); team(actor);
-  const e = await getElection(env, society.id, eid);
+  const e = await getElection(env, society.id, eid, now);
   if (e.mode === "online") throw new HttpError(409, EL.paperNone, "no_paper");
   if (e.weighting === "by_list") throw new HttpError(409, EL.paperWeighted, "no_paper");
   assertVotingOpen(e, now);

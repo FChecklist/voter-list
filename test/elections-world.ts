@@ -129,7 +129,8 @@ export async function standardVotes(w: World) {
 
 export async function closeAndCount(w: World, paper?: unknown) {
   w.h.clock.now = at("2026-11-20T18:05");
-  const c = await w.h.call("POST", staffUrl(w, "/close"), { confirm: "CLOSE" }, w.jar); if (c.status !== 200) throw new Error("close failed " + c.text);
+  // EL-5: voting closes by itself at the stated time, so a manual CLOSE after that time is no longer needed (it now answers "bad_status"); the staff view makes the clock-driven close happen
+  const c = await w.h.call("GET", staffUrl(w), undefined, w.jar); if (c.status !== 200 || c.json.status !== "closed") throw new Error("close failed " + c.text);
   const ro = await asMember(w, RO);
   const r = await w.h.call("POST", voterUrl(w, "/count"), paper === undefined ? {} : { paper }, ro);
   return { ro, count: r };
