@@ -309,7 +309,7 @@ describe("MT-8 follow-up: the signer page", () => {
   });
 
   /** A very small page: enough of the browser for ui.js, steps.js and sign.js to run, so the page is really drawn and really answers (its calls go to the real handler). */
-  async function run(search: string, pathname: string, reply: (url: string, body: any) => Promise<{ status: number; json: any }>) {
+  async function run(search: string, pathname: string, reply: (url: string, body: any) => Promise<{ status: number; json: any }>, extra: Record<string, any> = {}) {
     class N { parent: any = null; }
     class T extends N { constructor(public data: string) { super(); } get textContent() { return this.data; } }
     class E extends N {
@@ -331,7 +331,7 @@ describe("MT-8 follow-up: the signer page", () => {
     let pending = 0;
     const fetchStub = async (url: string, init: any) => { const b = init?.body ? JSON.parse(init.body) : undefined; calls.push({ url, body: b, headers: init?.headers }); pending++; const r = await reply(url, b).finally(() => pending--); return { ok: r.status < 400, status: r.status, text: async () => JSON.stringify(r.json) }; };
     const win: any = {};
-    const g: any = { window: win, document: doc, Element: E, Node: N, location: { pathname, search, hostname: "x" }, fetch: fetchStub, setTimeout: () => 0, matchMedia: () => ({ matches: false }), console };
+    const g: any = { window: win, document: doc, Element: E, Node: N, location: { pathname, search, hostname: "x" }, fetch: fetchStub, setTimeout: () => 0, matchMedia: () => ({ matches: false }), console, ...extra };
     Object.assign(win, g);
     for (const src of [ui, steps, js]) new Function(...Object.keys(g), src)(...Object.values(g));
     const settle = async () => { await new Promise((r) => setTimeout(r, 25)); while (pending > 0) await new Promise((r) => setTimeout(r, 10)); await new Promise((r) => setTimeout(r, 25)); };
@@ -385,5 +385,20 @@ describe("MT-8 follow-up: the signer page", () => {
     const bad = await run("?t=nonsense", path, bridge(w)); expect(bad.app.textContent).toContain(MSG.signInvalidLink);
     const down = await run("?t=x", path, async () => ({ status: 500, json: { error: "Something went wrong on our side.", code: "internal" } }));
     expect(down.app.textContent).toContain("This page could not be opened just now."); expect(down.all().some((e) => e.tagName === "button" && e.textContent === "Try again")).toBe(true);
+  });
+
+  test("the token is taken out of the address once read, a reload in the same tab still works, and if storage fails the address is left as it is", async () => {
+    const w = await world(); const m = await decidedMeeting(w); ok(await ask(w, m.mid), 201);
+    const ann = links(w)["ann@sample.example"]!; const path = new URL(ann.link).pathname;
+    const store = new Map<string, string>(); const seen: string[] = [];
+    const ok1 = { sessionStorage: { setItem: (k: string, v: string) => void store.set(k, v), getItem: (k: string) => store.get(k) ?? null }, history: { replaceState: (_s: any, _t: string, u: string) => void seen.push(u) } };
+    const first = await run("?t=" + ann.token, path, bridge(w), ok1);
+    expect(first.app.textContent).toContain(MSG.signViewOpen); expect(seen).toEqual([path]);
+    const reload = await run("", path, bridge(w), ok1); // the same tab, the address now has no token
+    expect(reload.calls[0]!.body.token).toBe(ann.token); expect(reload.app.textContent).toContain(MSG.signViewOpen);
+    const seen2: string[] = [];
+    const broken = { sessionStorage: { setItem: () => { throw new Error("blocked"); }, getItem: () => { throw new Error("blocked"); } }, history: { replaceState: (_s: any, _t: string, u: string) => void seen2.push(u) } };
+    const third = await run("?t=" + ann.token, path, bridge(w), broken);
+    expect(third.app.textContent).toContain(MSG.signViewOpen); expect(seen2).toEqual([]);
   });
 });

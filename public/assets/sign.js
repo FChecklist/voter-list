@@ -5,7 +5,14 @@
   const { el, api } = window.VL;
   const parts = location.pathname.split("/").filter(Boolean); // ["sign", slug, meetingId]
   const slug = parts[1] || "", mid = parts[2] || "";
-  const token = new URLSearchParams(location.search).get("t") || "";
+  // The token is taken out of the address bar once read; a reload in the same tab still works because it is kept in this tab's sessionStorage. If storage fails, the address is left as it is.
+  const tokenKey = "vl-sign-token:" + location.pathname;
+  let token = new URLSearchParams(location.search).get("t") || "";
+  if (token) {
+    try { sessionStorage.setItem(tokenKey, token); history.replaceState(null, "", location.pathname); } catch (e) { /* storage or history not available: leave the address as it is */ }
+  } else {
+    try { token = sessionStorage.getItem(tokenKey) || ""; } catch (e) { token = ""; }
+  }
   const url = (p) => `/api/v/${encodeURIComponent(slug)}/meetings/${encodeURIComponent(mid)}/signing${p}`;
   const root = document.getElementById("app");
   const WORDS = { simple: "an ordinary majority", two_thirds: "two thirds", three_quarters: "three quarters" };
