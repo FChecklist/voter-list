@@ -341,6 +341,8 @@ export async function staffView(ctx: StaffCtx, eid: string) {
     nominations: noms.map((n) => nomView(n, true)),
     turnout: e.status === "draft" || e.status === "notice" || e.status === "candidates_final" || e.status === "cancelled" ? null : await counts(ctx.env, e),
     scheduleHistory: await scheduleHistory(ctx.env, e.id, ctx.society.tz_offset_min),
+    // EL-7: present only when a signing rule or request exists, so every older election keeps exactly the shape it had (the module is loaded only then)
+    ...((await (await import("./election-signing-store")).elSignTablesExist(ctx.env)) ? await (await import("./election-signing")).signingPart(ctx.env, e, ctx.society.tz_offset_min, ctx.now) : {}),
   };
 }
 

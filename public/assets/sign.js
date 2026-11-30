@@ -1,10 +1,11 @@
-// The signer's page: /sign/<list link>/<meeting>?t=<token>. The mailed link opens this page; it shows the result to be confirmed, and takes the e-mail ID, the 6-digit code and the choice.
+// The signer's page: /sign/<list link>/<meeting>?t=<token> for a meeting, /sign/<list link>/election/<election>?t=<token> for an election. The mailed link opens this page; it shows the result to be confirmed, and takes the e-mail ID, the 6-digit code and the choice.
 // Plain page, no framework. Every value goes in as text (no innerHTML). The server decides everything; this page only shows its answer.
 // The link token is read from the address and sent only to this site's own API (in the body, never in an address of the API); no resource of another site is loaded.
 (function () {
   const { el, api } = window.VL;
-  const parts = location.pathname.split("/").filter(Boolean); // ["sign", slug, meetingId]
-  const slug = parts[1] || "", mid = parts[2] || "";
+  const parts = location.pathname.split("/").filter(Boolean); // ["sign", slug, meetingId] or ["sign", slug, "election", electionId]
+  const isEl = parts[2] === "election";
+  const slug = parts[1] || "", mid = (isEl ? parts[3] : parts[2]) || "";
   // The token is taken out of the address bar once read; a reload in the same tab still works because it is kept in this tab's sessionStorage. If storage fails, the address is left as it is.
   const tokenKey = "vl-sign-token:" + location.pathname;
   let token = new URLSearchParams(location.search).get("t") || "";
@@ -13,13 +14,13 @@
   } else {
     try { token = sessionStorage.getItem(tokenKey) || ""; } catch (e) { token = ""; }
   }
-  const url = (p) => `/api/v/${encodeURIComponent(slug)}/meetings/${encodeURIComponent(mid)}/signing${p}`;
+  const url = (p) => `/api/v/${encodeURIComponent(slug)}/${isEl ? "elections" : "meetings"}/${encodeURIComponent(mid)}/signing${p}`;
   const root = document.getElementById("app");
   const WORDS = { simple: "an ordinary majority", two_thirds: "two thirds", three_quarters: "three quarters" };
   const KINDS = { annual: "Annual meeting", special: "Special meeting", committee: "Committee meeting", emergency: "Emergency meeting" };
   const OUTCOME = { passed: "Passed", not_passed: "Not passed" };
   const STATUS = { moved: "Waiting for a result", withdrawn: "Withdrawn", decided: "Decided" };
-  const shell = (...kids) => root.replaceChildren(el("div", { class: "page signpage" }, el("div", { class: "hero" }, el("h1", {}, "Confirm the result of a meeting")), ...kids));
+  const shell = (...kids) => root.replaceChildren(el("div", { class: "page signpage" }, el("div", { class: "hero" }, el("h1", {}, isEl ? "Confirm the result of an election" : "Confirm the result of a meeting")), ...kids));
   const wordsLine = (w) => (w ? el("p", { class: "note warn", id: "confirm-words" }, w) : null);
   const place = (s) => { // "2026-12-05T18:00" is already in the list's own time: show it as written
     const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d:\d\d)$/.exec(s || ""); return m ? `${m[3]}-${m[2]}-${m[1]} ${m[4]}` : "";
@@ -44,8 +45,29 @@
       ...bits);
   }
 
+  const POST_KIND = { contested: "Contested", unopposed: "Unopposed: elected without a vote", vacant: "Vacant: no candidate" };
+  // the declared totals only: what the public result page shows (no ballot, no voter, no time)
+  function postCard(t) {
+    const cands = (t.candidates || []).map((c) => el("li", {}, `${c.name}${c.unit ? " (" + c.unit + ")" : ""}: ${c.votes} ${c.votes === 1 ? "vote" : "votes"}${c.elected ? ", elected" : ""}${c.tied ? ", tied (decided by a draw)" : ""}`));
+    return el("li", { class: "card" },
+      el("h3", {}, `Post ${t.n}: ${t.title}`),
+      el("p", { class: "small muted" }, `${t.seats} ${t.seats === 1 ? "seat" : "seats"}. ${POST_KIND[t.kind] || t.kind}.`),
+      cands.length ? el("ul", {}, cands) : el("p", { class: "small" }, "No candidate."),
+      t.kind === "contested" ? el("p", { class: "small muted" }, `Ballots ${t.ballots}, blank ${t.blank}, not valid ${t.invalid}, none of the above ${t.noneOfTheAbove}.`) : null,
+      t.draw ? el("p", { class: "small muted" }, `A draw decided ${t.draw.places} ${t.draw.places === 1 ? "place" : "places"} among ${t.draw.tied.length} tied candidates.`) : null);
+  }
+  function electionBlock(r) {
+    const e = r.election, tn = r.turnout || {};
+    return [
+      el("section", { class: "card" }, el("h2", {}, e.title), el("p", {}, `${e.term || ""}`.trim() || null),
+        el("p", { class: "small muted" }, `Count number ${r.count.no} (${r.count.kind === "recount" ? "a recount" : "the first count"}).`),
+        el("p", { class: "small" }, `Voted online ${tn.online ?? 0}, on paper ${tn.paper ?? 0}${tn.proxy !== undefined ? ", by proxy " + tn.proxy : ""}, of ${tn.eligible ?? 0} on the final voter list.`)),
+      el("h2", {}, "The declared totals"), el("ol", { style: "list-style:none;padding:0" }, r.totals.map(postCard)),
+    ];
+  }
+
   function drawOpen(v) {
-    const m = v.result.meeting;
+    const m = isEl ? null : v.result.meeting;
     const email = el("input", { id: "em", type: "email", autocomplete: "email", inputmode: "email", autocapitalize: "off", spellcheck: "false", required: true, maxlength: "254", placeholder: "name@example.com" });
     const code = el("input", { id: "cd", class: "codebox", type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "6", pattern: "[0-9]{6}", required: true, placeholder: "000000" });
     const reason = el("textarea", { id: "rs", maxlength: "300", rows: "4", placeholder: "Why is it declined? (3 to 300 letters)" });
@@ -79,10 +101,11 @@
       reasonBox, err, el("div", { class: "row" }, signBtn, declineBtn));
     shell(
       el("p", { class: "muted" }, v.text),
+      ...(isEl ? [el("p", { class: "small muted" }, `Answer before ${place(v.deadline)}.`), ...electionBlock(v.result)] : [
       el("section", { class: "card" },
         el("h2", {}, m.title), el("p", {}, `Meeting number ${m.number}. ${KINDS[m.type] || m.type}. Starts ${place(m.startsAtLocal)}.`),
         el("p", { class: "small muted" }, `Answer before ${place(v.deadline)}.`)),
-      el("h2", {}, "The result"), el("ol", { style: "list-style:none;padding:0" }, v.result.decisions.map(decisionCard)),
+      el("h2", {}, "The result"), el("ol", { style: "list-style:none;padding:0" }, v.result.decisions.map(decisionCard))]),
       el("section", { class: "card" }, el("h3", {}, "What is confirmed"),
         el("p", { class: "small" }, "The confirmation is on exactly this result, shown by this code. If the result changes, an earlier confirmation no longer counts."),
         el("p", { class: "mono tiny", id: "fingerprint", style: "word-break:break-all" }, v.fingerprint)),

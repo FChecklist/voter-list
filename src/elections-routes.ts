@@ -5,6 +5,7 @@
 import type { Env } from "./db";
 import * as el from "./elections";
 import * as cnt from "./elections-count";
+import * as esign from "./election-signing";
 import * as vote from "./elections-vote";
 import type { SocietyRow, StaffCtx } from "./store";
 
@@ -38,6 +39,9 @@ export function mountElections(M: Mount): void {
   route("POST", "/api/lists/:sid/elections/:eid/close", async (r) => json(await el.closeVoting(await staff(r), eid(r), await r.body())));
   route("POST", "/api/lists/:sid/elections/:eid/postpone", async (r) => json(await el.postponeElection(await staff(r), eid(r), await r.body())));
   route("POST", "/api/lists/:sid/elections/:eid/cancel", async (r) => json(await el.cancelElection(await staff(r), eid(r), await r.body())));
+  // signing of the declared result (EL-7): the Organizer sets the rule, the team reads the state; DECLARE (below) asks the signers; each signer answers with their own link, code and e-mail ID (no sign-in)
+  route("PUT", "/api/lists/:sid/elections/:eid/signing-rule", async (r) => json(await esign.setSigningRule(await staff(r), eid(r), await r.body())));
+  route("GET", "/api/lists/:sid/elections/:eid/signing", async (r) => json(await esign.showSigning(await staff(r), eid(r))));
   route("POST", "/api/lists/:sid/elections/:eid/extend", async (r) => json(await el.extendVoting(await staff(r), eid(r), await r.body())));
 
   // ---------------------------------------------------------------------------------------------------------------- anyone with the common link (no personal data)
@@ -68,5 +72,8 @@ export function mountElections(M: Mount): void {
   route("POST", "/api/v/:slug/elections/:eid/count", async (r) => { const m = await voter(r); return json(await cnt.runCount(m.env, m.now, m.society, await official(m, eid(r), TEAM), eid(r), await r.body()), 201); });
   route("GET", "/api/v/:slug/elections/:eid/count", async (r) => { const m = await voter(r); return json(await cnt.countView(m.env, m.now, m.society, await official(m, eid(r), ALL), eid(r))); });
   route("POST", "/api/v/:slug/elections/:eid/challenges/:n/answer", async (r) => { const m = await voter(r); return json(await cnt.answerChallenge(m.env, m.now, m.society, await official(m, eid(r), RO), eid(r), Number(r.params.n), await r.body())); });
-  route("POST", "/api/v/:slug/elections/:eid/declare", async (r) => { const m = await voter(r); return json(await cnt.declare(m.env, m.now, m.society, await official(m, eid(r), RO), eid(r), await r.body())); });
+  route("POST", "/api/v/:slug/elections/:eid/declare", async (r) => { const m = await voter(r); return json(await cnt.declare(m.env, m.now, m.society, await official(m, eid(r), RO), eid(r), await r.body(), r.url.origin)); });
+  // the signers of the declared result (EL-7): no sign-in, a small body limit, the same allowances as the signers of meetings
+  route("POST", "/api/v/:slug/elections/:eid/signing/view", async (r) => { const s = await slug(r); const x = await esign.showToSigner(r.env, s, eid(r), await r.body(esign.SIGN_BODY_MAX), r.ip, r.now); return json(x.body, x.status, x.headers); });
+  for (const action of ["sign", "decline"] as const) route("POST", `/api/v/:slug/elections/:eid/signing/${action}`, async (r) => { const s = await slug(r); const x = await esign.answer(r.env, s, eid(r), action, await r.body(esign.SIGN_BODY_MAX), r.ip, r.now); return json(x.body, x.status, x.headers); });
 }

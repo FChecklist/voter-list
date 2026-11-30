@@ -135,6 +135,21 @@ export const EL = {
   postponeHistory: "A date that has already passed cannot be changed.",
   postponeVotingFixed: "Once voting has opened, only the closing time can move, and only later.",
   postponeCandidatesFixed: "The final candidate list is published. Only the voting open and close times can move.",
+  // EL-7: signing of the declared result (an e-mail code confirmation, not a certified electronic signature; verify with a local lawyer)
+  signNotReady: "Signing of election results is not ready yet. Please try again after the update is applied.",
+  signRuleBad: "Please list one to ten people to sign, each with a proper e-mail ID, and no one twice.",
+  signRuleThreshold: "Please say how many signatures are needed: a whole number from 1 up to the number of people listed.",
+  signRuleHours: "Please say how many hours the signers have: a whole number from 1 to 720.",
+  signRuleDone: "The rule was saved. When the returning officer types DECLARE, these people are asked to confirm the result, and it is declared only when enough of them have.",
+  signRuleLocked: "The signing rule cannot be changed now: the result is declared, the election was cancelled, or signers have already answered and the request is still open.",
+  signAlreadyAsked: "The signers were asked for this result already and some have answered. It can be asked again after the result changes, after the deadline, or when the number needed can no longer be reached.",
+  signStale: "The result changed after this request was made, so nothing is signed. The returning officer must type DECLARE again.",
+  signNotCounted: "Counting is not finished or not agreed (a challenge is open, a newer count exists, or the count did not match the box), so nothing is signed.",
+  signViewNotCounted: "Counting is not finished or not agreed, so nothing can be signed here. Please ask the returning officer.",
+  signMailTrouble: "The request was made, but some e-mails could not be sent now. The returning officer can type DECLARE again once the e-mail allowance is available, which sends fresh links.",
+  signAsked: "The signers were asked. The result is declared only when enough of them confirm it.",
+  signWaiting: "The result is waiting for signatures. It is not declared yet.",
+  signRuleSet: "The Organizer set a signing rule: the result is declared only after enough named people confirm it.",
 } as const;
 
 /** Plain-words rule names shown on the notice. */

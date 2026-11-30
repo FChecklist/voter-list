@@ -2,6 +2,22 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.21.0 - not deployed yet (IST)
+
+The commit field names `3a98479`, the parent of the commit that bumped the version. Release date: blank until it is deployed.
+
+Elections (EL-7, first slice, still dark): signing of the declared result. Migration `0029_election_signing.sql`, additive (six new tables and triggers; apply it before the code; `0027` and `0028` are not edited). Until it is applied the signing addresses answer `not_ready`, DECLARE declares as before, the staff view and the report keep their old shape, and a list can still be erased. **This is an e-mail code confirmation, not a certified electronic signature. Verify with a local lawyer whether it counts as a legal signature where you are.**
+
+- **The rule** (`PUT /api/lists/:sid/elections/:eid/signing-rule`, Organizer only): one to ten signers, `threshold` (n of m) and `windowHours`. Optional: with no rule, **DECLARE behaves exactly as today**. It can be replaced, not yet removed.
+- **DECLARE with a rule** asks the signers (after every existing check) and answers `declared: false`. Each signer has a personal link (`/sign/<list link>/election/<election>?t=<token>`) and a 6-digit code. The election is declared **final only when the threshold is reached**, in the same batch as the last signature (declared time, `signoff`, public trail line and one signed-log entry). With a rule, the database refuses `declared` any other way.
+- **What is signed:** a fingerprint of everything declared (totals per post, ties and draws, candidates, turnout, the count, the lists it stands on), worked out again at every answer.
+- **A changed result is never signed or made final:** `el_sign_versions` is bumped by 21 triggers on every input (election fields, counts, posts, nominations, challenges, and the box after the close); the signature row and the FINAL mark are refused if it moved, and the same is checked in the batch that writes them. A change that is changed back still counts. Signing is also refused (code and database) unless the election is counted, the count of the request is still the latest and reconciled, no challenge is open and the election is not cancelled. After FINAL the database freezes every input, the request, its rows and the rule.
+- **Ballot secrecy:** no ballot, register or receipt column was added; the signed document and the page are built from the stored count and the candidates (what the public result page shows); a test scans the source and the signer's answer for anything from the box. Signers see only the declared totals.
+- **The signer's page** (`public/sign/index.html`, `public/assets/sign.js`) now also serves election links (the address decides): same token handling, same policy, no tick box, same 4 KB body limit, same allowances (5 tries a link, 30 an hour an address). No e-mail ID, link or code is in any status, report, trail or signed log; the rule's e-mail IDs are erased with the list.
+- **Shared with meetings** (behaviour unchanged): the vendored library, the Collector, the stale-result error, the row mappers, the refusal words. The files `src/meeting-signing*.ts` only gained `export` keywords.
+- Tests: `test/election-signing.test.ts`, `test/election-signing-db.test.ts` (the rule and DECLARE, FINAL and the declaration, every counter trigger proven and falsified, each database refusal and the freeze shown by dropping its trigger, a recount or a change at the same moment as a signature, secrecy, another list, limits, erase with and without 0029, the page run in a small fake browser, the words, the pins of 0027 and 0029).
+- **Not built (open items, `docs/ELECTIONS.md`):** removing a rule, a fresh link for one signer, the code over a second channel, reminders, a public status line, signers chosen from the officials, an outside copy of the chain head, Hindi lines, screens for the Organizer and the returning officer.
+
 ## 0.20.0 - not deployed yet (IST)
 
 The commit field names `7cdbe9c`, the parent of the commit that bumped the version. Release date: blank until it is deployed.

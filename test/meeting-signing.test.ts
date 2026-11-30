@@ -564,14 +564,14 @@ describe("MT-8: no wording of the vendored library reaches a person", () => {
     expect(Object.keys(SIGNOFF_PINS).sort()).toEqual(readdirSync("src/vendor/signoff").filter((f) => f.endsWith(".ts")).map((f) => "src/vendor/signoff/" + f).sort()); // every .ts file of the folder is pinned, nothing else is exempt
   });
   test("the service uses only structure from the library (reason, attempts left, address, link, code), never its message, subject, body, report text or problem text", () => {
-    for (const f of ["src/meeting-signing.ts", "src/meeting-signing-store.ts"]) {
+    for (const f of ["src/meeting-signing.ts", "src/meeting-signing-store.ts", "src/election-signing.ts", "src/election-signing-store.ts"]) { // the election signing (EL-7) is held to the same rule
       const code = stringLiterals(readFileSync(f, "utf8")).length >= 0 ? readFileSync(f, "utf8").replace(/\/\/.*$/gm, "") : "";
       expect(code, f).not.toMatch(/\bout\.message\b|\.message\b.*Outcome|msg\.(body|subject)|\.report\(|report\(|text:\s*out\b/);
     }
-    expect(readFileSync("src/meeting-signing.ts", "utf8")).toMatch(/refuse\(out\.reason/); // the refusal words are the service's own (REFUSAL), chosen by the reason
+    expect(readFileSync("src/meeting-signing.ts", "utf8")).toMatch(/refuse\(out\.reason/); expect(readFileSync("src/election-signing.ts", "utf8")).toMatch(/refuse\(out\.reason/); // the refusal words are the service's own (REFUSAL), chosen by the reason
     // no other source imports the library, so nothing else can pass its text on
     const users = filesUnder("src", /\.ts$/).filter((f) => !f.replace(/\\/g, "/").startsWith("src/vendor/") && /vendor\/signoff/.test(readFileSync(f, "utf8"))).map((f) => f.replace(/\\/g, "/")).sort();
-    expect(users).toEqual(["src/meeting-signing-store.ts", "src/meeting-signing.ts"]);
+    expect(users).toEqual(["src/election-signing-store.ts", "src/election-signing.ts", "src/meeting-signing-store.ts", "src/meeting-signing.ts"]);
   });
   test("a whole signing, with every kind of refusal, shows no word of the library in any answer, page, report, mail, log entry or status", async () => {
     const w = await world(); const m = await decidedMeeting(w); ok(await ask(w, m.mid, { threshold: 2 }), 201);

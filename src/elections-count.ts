@@ -8,6 +8,7 @@ import { auditHead, commit, guardChanged, guardExists, pseudonym, pubUnit } from
 import type { D1Stmt, Env } from "./db";
 import { EL } from "./election-messages";
 import { assertNotCancelled, clean, confirmIs, eventStmt, gate, getElection, HOUR, nominationsOf, officialsOf, postsOf, publicElection, publicTrail, rollFor, type ActorRole, type ElectionRow, type MemberCtx, type NomRow, type PostRow } from "./elections";
+import { elSignTablesExist } from "./election-signing-store";
 import { openChoiceWith, sealKey } from "./elections-vote";
 import { msToLocal, noContactDetails } from "./lists";
 import type { SocietyRow } from "./store";
@@ -157,6 +158,8 @@ async function computeResult(env: Env, e: ElectionRow, posts: PostRow[], accepte
   return { core, box, results, fingerprint: await sha256Hex("election-count/v1\n" + canonical(core as never)) };
 }
 
+/** A signing rule is set for this election (EL-7, migration 0029). Before the migration is applied the tables are not there and the answer is no, so DECLARE is as it was. */
+const signingRuleExists = async (env: Env, eid: string): Promise<boolean> => (await elSignTablesExist(env)) && !!(await env.DB.prepare("SELECT 1 AS x FROM el_sign_rules WHERE election_id = ?").bind(eid).first());
 const acceptedMap = (noms: NomRow[]) => { const m = new Map<string, NomRow[]>(); for (const n of noms) if (n.status === "accepted") { const l = m.get(n.post_id) ?? []; l.push(n); m.set(n.post_id, l); } return m; };
 interface CountRow { count_no: number; kind: "first" | "recount"; reason: string; paper_json: string; result_json: string; fingerprint: string; reconciled: number; counted_at: number }
 const latestCount = (env: Env, eid: string) => env.DB.prepare("SELECT count_no, kind, reason, paper_json, result_json, fingerprint, reconciled, counted_at FROM el_counts WHERE election_id = ? ORDER BY count_no DESC LIMIT 1").bind(eid).first<CountRow>();
@@ -193,7 +196,7 @@ export async function runCount(env: Env, now: number, society: SocietyRow, actor
   return { count: no, kind: recount ? "recount" : "first", fingerprint, reconciled: rec.ok, problems: rec.problems, result: viewResults(results) };
 }
 
-const viewResults = (results: PostResult[]) => results.map((r) => ({
+export const viewResults = (results: PostResult[]) => results.map((r) => ({
   post: r.post, n: r.n, title: r.title, seats: r.seats, kind: r.kind, ballots: r.ballots, blank: r.blank, invalid: r.invalid, noneOfTheAbove: r.notaMilli / 1000,
   candidates: r.candidates.map((c) => ({ id: c.id, name: c.name, unit: c.unit, votes: c.votesMilli / 1000, elected: c.elected, tied: c.tied, rank: c.rank })),
   elected: r.elected, draw: r.draw,
@@ -273,7 +276,7 @@ export async function answerChallenge(env: Env, now: number, society: SocietyRow
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the declaration
-export async function declare(env: Env, now: number, society: SocietyRow, actor: Actor, eid: string, input: { confirm?: unknown }) {
+export async function declare(env: Env, now: number, society: SocietyRow, actor: Actor, eid: string, input: { confirm?: unknown }, origin = "") {
   gate(env);
   if (actor.role !== "returning_officer") throw new HttpError(403, EL.notReturningOfficer, "forbidden");
   const e = await getElection(env, society.id, eid, now);
@@ -291,6 +294,8 @@ export async function declare(env: Env, now: number, society: SocietyRow, actor:
   const live = await computeResult(env, e, posts, acceptedMap(noms), paper);
   const rec = await reconcile(env, e, posts, paper);
   if (!last.reconciled || !rec.ok || live.fingerprint !== last.fingerprint) throw new HttpError(409, EL.mismatch, "mismatch");
+  // EL-7: when the Organizer has set a signing rule, DECLARE (after every check above) asks the signers instead; the election is declared only when enough of them confirm it. No rule, or migration 0029 not applied: exactly as before.
+  if (await signingRuleExists(env, e.id)) return (await import("./election-signing")).askForDeclaration(env, now, society, actor, e, origin);
   const by = await pseudonym(env, actor.email);
   const signoff = JSON.stringify({ by: "returning officer", count: last.count_no, fingerprint: last.fingerprint, at: now });
   await commit(env, society.id, [
@@ -327,6 +332,7 @@ export async function report(env: Env, now: number, society: SocietyRow, eid: st
     election: pub, trail: trail.events, challenges: chal.challenges, result: results,
     counts: counts.map((x) => ({ count: x.count_no, kind: x.kind, reason: x.reason, fingerprint: x.fingerprint, reconciled: !!x.reconciled, at: msToLocal(x.counted_at, society.tz_offset_min) })),
     officials: officials.map((o) => ({ role: o.role, name: o.name })),
+    ...((await elSignTablesExist(env)) ? await (await import("./election-signing")).signingPart(env, e, society.tz_offset_min, now) : {}),
     signedTrail: { head, note: "The signed trail of this list is at the audit address; its public key is at /api/public-key." },
     secrecy: "Who voted is in the register. What was chosen is in sealed ballots that carry no name, no time and no number. The two cannot be joined. A receipt shows that a ballot is in the box and nothing else.",
   };
