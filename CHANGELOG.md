@@ -2,6 +2,21 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.17.0 - not deployed yet (IST)
+
+The commit field names `1d53e0d`, the parent of the commit that bumped the version. Release date: blank until it is deployed.
+
+Meetings (MT-5, still dark): postpone, adjourn, cancel and resume with a new date. Migration `0025_meeting_adjourn_days.sql`, additive; apply it before the code. Until it is applied the older way stands (resume now asks for a reason), the new rule days and a new date answer "not ready", and erasing a list still works.
+
+- **Rule days typed by the Organizer** (optional): `renoticeDays` (least notice of a new date after an adjournment) and `reconveneDays` (least days between the adjournment and the next sitting). Counted with the same calendar or clear day logic as the notice window; a date that is too early is refused and the earliest allowed date is named. Left out, nothing is checked, as before. No law number is in the code.
+- **Adjourn with a new date, resume with a reason.** Adjourning always needed a reason and may now carry `startsAt`; resuming needs a written reason. A meeting adjourned to a date cannot resume before it.
+- **Public change log** (old date, new date, reason, time) for postponing, cancelling, adjourning and resuming, on the meeting, the public page and the report. No name or e-mail ID. Older meetings show their postponements and cancellations (read from the notices).
+- **Sitting counter**: 1, then up by one at each resume; on the meeting, the list, the public page and the report.
+- **Attendance of an earlier sitting no longer counts.** The quorum reads the counts of the linked attendance session, which do not know about sittings, so the earlier marks would have counted. At resume the link is set aside (kept in `mtg_sittings`); the next sitting needs a new session, and the earlier one cannot be linked again (code and database trigger).
+- **An open vote when the meeting is adjourned** is ended with no count, said plainly in the answer, the signed log and the change log; the motion is withdrawn and is moved again at the next sitting; the choices stay sealed. The database refuses a meeting that stops being open or changes its date while a vote is open (trigger), and the same batch ends the vote first.
+- **Not built (open item, verify with a local lawyer):** carrying a vote or a proxy given before the meeting over to an adjourned sitting.
+- Tests: `test/meeting-adjourn.test.ts` (31 tests, including falsifiability checks); two older tests changed because resume now needs a reason and an open vote no longer survives an adjournment.
+
 ## 0.16.0 - not deployed yet (IST)
 
 The commit field names `821daf9`, the parent of the commit that bumped the version. Release date: blank until it is deployed.
