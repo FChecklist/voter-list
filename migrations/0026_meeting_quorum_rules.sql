@@ -4,6 +4,7 @@
 -- What the database keeps itself, whatever the code does:
 --   * the values are in range (the CHECKs below)
 --   * a result may say "taken without quorum" only when the Organizer's rule for that kind of meeting says expressly that business may go on without a quorum
+--     or when the vote of that motion already carries the mark (earned while the rule said so): a rule edited since cannot take the mark off the result
 ALTER TABLE mtg_rules ADD COLUMN quorum_basis TEXT CHECK (quorum_basis IS NULL OR quorum_basis IN ('head','weight'));          -- NULL = head count (as before)
 ALTER TABLE mtg_rules ADD COLUMN repeat_quorum_percent INTEGER CHECK (repeat_quorum_percent IS NULL OR repeat_quorum_percent BETWEEN 0 AND 100); -- for a sitting after the first; NULL = the usual percent
 ALTER TABLE mtg_rules ADD COLUMN fallback_min_persons INTEGER CHECK (fallback_min_persons IS NULL OR fallback_min_persons BETWEEN 1 AND 100000); -- for a sitting after the first: this many people present meet the quorum
@@ -20,7 +21,7 @@ ALTER TABLE mtg_votes   ADD COLUMN without_quorum INTEGER NOT NULL DEFAULT 0 CHE
 ALTER TABLE mtg_votes   ADD COLUMN quorum_basis TEXT CHECK (quorum_basis IS NULL OR quorum_basis IN ('head','weight'));
 
 CREATE TRIGGER trg_mtg_results_without_quorum BEFORE INSERT ON mtg_results
-WHEN NEW.without_quorum = 1 AND NOT EXISTS (SELECT 1 FROM mtg_meetings m JOIN mtg_rules r ON r.society_id = m.society_id AND r.meeting_type = m.meeting_type WHERE m.id = NEW.meeting_id AND r.proceed_without_quorum = 1)
+WHEN NEW.without_quorum = 1 AND NOT EXISTS (SELECT 1 FROM mtg_votes v WHERE v.motion_id = NEW.motion_id AND v.without_quorum = 1) AND NOT EXISTS (SELECT 1 FROM mtg_meetings m JOIN mtg_rules r ON r.society_id = m.society_id AND r.meeting_type = m.meeting_type WHERE m.id = NEW.meeting_id AND r.proceed_without_quorum = 1)
 BEGIN SELECT RAISE(ABORT, 'guard_failed:The rules for this kind of meeting do not say that business may go on without a quorum.::end'); END;
 CREATE TRIGGER trg_mtg_votes_without_quorum BEFORE INSERT ON mtg_votes
 WHEN NEW.without_quorum = 1 AND NOT EXISTS (SELECT 1 FROM mtg_meetings m JOIN mtg_rules r ON r.society_id = m.society_id AND r.meeting_type = m.meeting_type WHERE m.id = NEW.meeting_id AND r.proceed_without_quorum = 1)

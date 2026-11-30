@@ -14,7 +14,8 @@ Meetings (MT-3, still dark): weighted quorum, a repeat quorum and a fallback min
 - **As of now, in whole numbers.** The quorum is worked out again before each vote opens, when it closes and before a typed result; the needed number is the percent rounded up in integers, so the boundary is exact. A refusal shows the Organizer's failure action and "Verify with a local lawyer."
 - **Business without a quorum** only when the Organizer wrote it expressly (and a next step with it); the database refuses the mark otherwise. The motion, the report, the public page, the vote, the answer and the signed log all say it was taken without a quorum.
 - **Not built (open item):** proxy in the quorum and in meeting votes. Attendance data cannot carry it safely yet (no link from a proxy to a voter or list line; the separate service has counts only; a vote is one row per list line); written in `docs/MEETINGS.md`. Verify with a local lawyer.
-- Tests: `test/meeting-quorum.test.ts` (25 tests, with falsifiability checks); a new public Attendance function `presentPeople` gives Meetings the unit key and e-mail ID of the people marked present.
+- **Audit fix (second):** a vote opened without a quorum keeps its mark when the rule is saved plain (all five settings cleared) before the close: the result, the signed `vote.closed` entry, the decisions, the report and the public page all carry it, and the vote can still be closed. What is marked now depends on what happened, not on the rule at the time of the close. `0026` (not yet applied anywhere) lets a result carry the mark when its vote does. A rule change while a vote is open is deliberately not blocked.
+- Tests: `test/meeting-quorum.test.ts` (30 tests, with falsifiability checks); a new public Attendance function `presentPeople` gives Meetings the unit key and e-mail ID of the people marked present.
 
 ## 0.17.0 - not deployed yet (IST)
 

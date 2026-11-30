@@ -291,6 +291,47 @@ describe("business without a quorum, only when the Organizer wrote it expressly"
     expect(need(await w.h.call("GET", url(w, `/motions/${x}/vote`), undefined, w.jar), 200).vote.withoutQuorum).toBe(true);
     expect((await decisions(w))[0].result.withoutQuorum).toBe(true); expect(audits(w.h, "vote.closed").at(-1).withoutQuorum).toBe(true);
   });
+  test("AUDIT PROBE: a vote opened without a quorum keeps its mark on the result, the signed entry, the decisions, the report and the public page when the rule is saved plain before the close", async () => {
+    const w = await world({ present: ["asha", "bharat"], rule: RULE, visibility: "all" });
+    const x = await motionId(w); const o = await openV(w, x); expect(o.json.withoutQuorum).toBe(true);
+    need(await cast(w, x, "asha", "for"), 201); need(await cast(w, x, "bharat", "for"), 201);
+    need(await putRule(w, {}), 200); // all five quorum settings cleared: a plain 50 percent (2 of 4 is met)
+    const c = await closeV(w, x); expect(c.status).toBe(200); expect(c.json.withoutQuorum).toBe(true);
+    expect(count(w.h, "SELECT COUNT(*) AS n FROM mtg_votes WHERE without_quorum = 1")).toBe(1);
+    expect(count(w.h, "SELECT COUNT(*) AS n FROM mtg_results WHERE without_quorum = 1 AND quorum_basis = 'head'")).toBe(1);
+    expect(audits(w.h, "vote.closed").at(-1)).toMatchObject({ withoutQuorum: true, quorumBasis: "head" });
+    expect((await decisions(w))[0].result.withoutQuorum).toBe(true);
+    expect(need(await w.h.call("GET", url(w, "/report.json"), undefined, w.jar), 200).report.withoutQuorum.motions).toEqual([1]);
+    need(await w.h.call("POST", url(w, "/close"), {}, w.jar), 200);
+    const pub = need(await w.h.call("GET", `/api/v/${w.slug}/meetings/${w.mid}`), 200);
+    expect(pub.decisions[0].result.withoutQuorum).toBe(true); expect(pub.withoutQuorum.motions).toEqual([1]);
+    need(await putRule(w, { quorumPercent: 10 }), 200); // a rule edited after the close cannot take the mark off
+    expect((await decisions(w))[0].result.withoutQuorum).toBe(true);
+    expect(need(await w.h.call("GET", `/api/v/${w.slug}/meetings/${w.mid}`), 200).decisions[0].result.withoutQuorum).toBe(true);
+    expect(need(await w.h.call("GET", url(w, `/motions/${x}/vote`), undefined, w.jar), 200).vote.withoutQuorum).toBe(true);
+    expect(() => w.h.raw.query("UPDATE mtg_results SET without_quorum = 0").run()).toThrow();
+  });
+  test("a vote opened without a quorum can still be closed, and is marked, when the rule is plain and stricter by then", async () => {
+    const w = await world({ present: ["asha", "bharat"], rule: { ...RULE, quorumBasis: "head" }, visibility: "all" });
+    const x = await motionId(w); expect((await openV(w, x)).json.withoutQuorum).toBe(true);
+    need(await cast(w, x, "asha", "for"), 201);
+    need(await putRule(w, { quorumPercent: 100 }), 200); // plain 100 percent: 2 of 4 is not a quorum and the rule no longer allows going on
+    const c = await closeV(w, x); expect(c.status).toBe(200); expect(c.json.withoutQuorum).toBe(true);
+    expect(count(w.h, "SELECT COUNT(*) AS n FROM mtg_results WHERE without_quorum = 1")).toBe(1);
+    expect(audits(w.h, "vote.closed").at(-1).withoutQuorum).toBe(true);
+    expect((await decisions(w))[0].result.withoutQuorum).toBe(true);
+    // a vote that was never marked is still refused when the quorum is missing and the rule does not allow going on
+    const y = await motionId(w, 2); expect((await openV(w, y)).status).toBe(409);
+  });
+  test("a vote opened WITH a quorum and plain rule is never marked (the fix marks only what happened)", async () => {
+    const w = await world({ present: ["asha", "bharat"], rule: { ...RULE, quorumPercent: 50 }, visibility: "all" });
+    const x = await motionId(w); expect((await openV(w, x)).json.withoutQuorum).toBeUndefined();
+    need(await cast(w, x, "asha", "for"), 201);
+    need(await putRule(w, {}), 200);
+    expect((await closeV(w, x)).json.withoutQuorum).toBeUndefined();
+    expect(count(w.h, "SELECT COUNT(*) AS n FROM mtg_results WHERE without_quorum = 1")).toBe(0);
+    expect(count(w.h, "SELECT COUNT(*) AS n FROM mtg_results WHERE quorum_basis IS NOT NULL")).toBe(0);
+  });
   test("a decision taken WITH a quorum in the same meeting is not marked", async () => {
     const w = await world({ present: ["asha"], rule: RULE });
     const x1 = await motionId(w); need(await result(w, x1), 201);
