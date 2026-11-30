@@ -2,6 +2,20 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.16.0 - not deployed yet (IST)
+
+The commit field names `821daf9`, the parent of the commit that bumped the version. Release date: blank until it is deployed.
+
+Meetings (MT-2, first slice, still dark): open (named, not secret) electronic votes inside a meeting. Migration `0024_meeting_votes.sql`, additive; apply it before the code. Until it is applied the new addresses answer "not ready" and erasing a list still works.
+
+- **The Organizer opens and closes** the vote of one motion (`POST .../motions/:xid/vote/open` and `/vote/close`). One motion open at a time in a meeting (the database says so too). Only while the meeting is open, and only when the existing quorum check says the quorum is met; if the quorum cannot be worked out, it is refused. Closing needs the quorum again.
+- **Members vote** (`GET` and `POST /api/v/:slug/meetings/:mid/motions/:xid/vote`): signed in on the list link and entitled on the newest final voter list. For, against or abstain; one vote for each person and motion, final, also when sent many times at once; counted by the weight the final list gives to the home (one whole vote when the list gives equal weight). The screen and API say plainly, before the vote, that **this vote is not secret**, and the vote is taken only with `understandsNotSecret: true`.
+- **Counting by the server.** Nothing is added up while the vote is open. On closing, the weights are added up and the existing majority rule decides; the result is marked **counted from votes**. Typed counts (a show of hands) stay and are marked **typed**; a motion with a vote refuses typed counts and a motion with typed counts cannot be voted.
+- **A motion the bye-laws mark as a secret ballot** (`secretBallot: true` when it is moved) is refused an open vote; every amendment of it carries the same flag (code and database). No amendment can be moved while the vote of the motion is open, and closing a vote refuses while an amendment is pending (code, guarded batch, database), as the typed path does.
+- **Who sees what.** While the vote is open nobody can read a choice or weight: the signed `vote.cast` entry holds only a commitment (hash with a random nonce), the team sees only how many (and who) have voted, and the voter sees their own vote. The closing entry then carries every vote with its nonce, so the count can be verified from the trail. The Organizer sees who voted which way once the vote closes; a co-organizer sees names masked; the public page shows totals only, and only after the vote closes. Every step is a signed entry; withdrawing a motion ends its open vote.
+- Tests: `test/meeting-votes.test.ts` (43 cases: once only incl. parallel, weighted tally against an independent oracle, quorum refusal, secret refused, typed and counted not mixed, closed vote, roles and CSRF, erase, and the weight multiply and the once-only guard were each broken on purpose to see the tests fail; the eight added after the audit fail on the earlier code).
+- **Open items, written in `docs/MEETINGS.md`:** secret ballots, proxy votes, offline sealed ballots, recorded vote on request, a rule that marks a whole kind of meeting as secret, a weighted quorum, a screen for members. No new dependency.
+
 ## 0.15.0 - not deployed yet (IST)
 
 The commit field names `f290815`, the parent of the commit that bumped the version. Release date: blank until it is deployed.

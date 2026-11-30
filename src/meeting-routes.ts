@@ -4,11 +4,13 @@
 //   Organizer and co-organizers:  /api/lists/:sid/meetings...   (staff sign-in, a Voter List only, like Results and Elections)
 //   Anyone with the list's link:  /api/v/:slug/meetings...      (only what the Organizer chose to show; nothing personal; kept out of search engines)
 import type { Env } from "./db";
+import type { MemberCtx } from "./elections";
 import { gate, notErased } from "./meeting-core";
 import * as minutes from "./meeting-minutes";
 import * as motions from "./meeting-motions";
 import * as report from "./meeting-report";
 import * as meetings from "./meetings";
+import * as votes from "./meeting-votes";
 import type { SocietyRow, StaffCtx } from "./store";
 
 export interface RouteReq { req: Request; env: Env; now: number; url: URL; params: Record<string, string>; ip: string; body: () => Promise<Record<string, unknown>> }
@@ -18,6 +20,8 @@ export interface Mount {
   file(body: Uint8Array | string, type: string, filename: string, inline?: boolean): Response;
   /** Staff sign-in for a Voter List. */
   staff(r: RouteReq): Promise<StaffCtx>;
+  /** A member signed in on the list's common link. */
+  voter(r: RouteReq): Promise<MemberCtx>;
   /** The list behind a public link, for a Voter List only. */
   slug(r: RouteReq): Promise<SocietyRow>;
   publicCache: Record<string, string>;
@@ -27,6 +31,7 @@ export function mountMeetings(M: Mount): void {
   const { route, json, file } = M;
   const staff = async (r: RouteReq): Promise<StaffCtx> => { gate(r.env); return M.staff(r); };
   const slug = async (r: RouteReq): Promise<SocietyRow> => { gate(r.env); const s = await M.slug(r); notErased(s); return s; };
+  const member = async (r: RouteReq): Promise<MemberCtx> => { gate(r.env); return M.voter(r); };
   const mid = (r: RouteReq) => r.params.mid!;
   const PUBLIC = { ...M.publicCache, "x-robots-tag": "noindex" };
 
@@ -65,6 +70,13 @@ export function mountMeetings(M: Mount): void {
   route("POST", "/api/lists/:sid/meetings/:mid/motions/:xid/withdraw", async (r) => { const c = await staff(r); return json(await motions.withdrawMotion(c, mid(r), r.params.xid!, await r.body())); });
   route("POST", "/api/lists/:sid/meetings/:mid/motions/:xid/interests", async (r) => { const c = await staff(r); return json(await motions.declareInterest(c, mid(r), r.params.xid!, await r.body()), 201); });
   route("POST", "/api/lists/:sid/meetings/:mid/motions/:xid/result", async (r) => { const c = await staff(r); return json(await motions.recordResult(c, mid(r), r.params.xid!, await r.body()), 201); });
+
+  // open (named, not secret) electronic votes: the Organizer opens and closes, signed-in members vote
+  route("POST", "/api/lists/:sid/meetings/:mid/motions/:xid/vote/open", async (r) => { const c = await staff(r); await r.body(); return json(await votes.openVote(c, mid(r), r.params.xid!), 201); });
+  route("POST", "/api/lists/:sid/meetings/:mid/motions/:xid/vote/close", async (r) => { const c = await staff(r); await r.body(); return json(await votes.closeVote(c, mid(r), r.params.xid!)); });
+  route("GET", "/api/lists/:sid/meetings/:mid/motions/:xid/vote", async (r) => json(await votes.showVote(await staff(r), mid(r), r.params.xid!)));
+  route("GET", "/api/v/:slug/meetings/:mid/motions/:xid/vote", async (r) => json(await votes.memberVoteView(await member(r), mid(r), r.params.xid!), 200, { "cache-control": "no-store", "x-robots-tag": "noindex" }));
+  route("POST", "/api/v/:slug/meetings/:mid/motions/:xid/vote", async (r) => { const m = await member(r); return json(await votes.castVote(m, mid(r), r.params.xid!, await r.body()), 201, { "cache-control": "no-store" }); });
 
   // the minutes and the follow-up actions
   route("GET", "/api/lists/:sid/meetings/:mid/minutes", async (r) => json(await minutes.listMinutes(await staff(r), mid(r))));
