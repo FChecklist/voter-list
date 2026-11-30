@@ -1,6 +1,7 @@
 // Shared set-up for the Elections tests: a list with enrolled voters and a frozen voter list, then an election taken step by step to the state a test needs.
 import { expect } from "bun:test";
 import { localToMs } from "../src/lists";
+import { sha256Hex } from "../src/vendor/crypto";
 import { enrolVoter, makeHarness, newList, waiting, type Harness, type Jar } from "./harness";
 
 export const TZ = 330; // India: the harness list's own time zone
@@ -63,11 +64,18 @@ export async function nominate(w: World, who: number, postIdx: number, extra: Re
 }
 
 // A sign-in is reused for a few simulated hours, as a real person's session would be (the code limit is 4 an hour).
+// The cache is per harness (two worlds can share one), so a hit is used only if the session still exists and has not expired in the database as well as on the
+// simulated clock: sign-in sometimes (1 in 20, at random) purges sessions that expired over a day ago, and another world's clock may have run that far ahead.
 const sessions = new WeakMap<Harness, Map<string, { jar: Jar; at: number }>>();
+async function alive(w: World, jar: Jar): Promise<boolean> {
+  if (!jar.vlm) return false;
+  const row = w.h.raw.query("SELECT expires_at FROM sessions WHERE id = ?").get(await sha256Hex(w.h.env.PEPPER + "|" + jar.vlm)) as { expires_at: number } | null;
+  return !!row && row.expires_at > w.h.clock.now;
+}
 export async function asMember(w: World, email: string): Promise<Jar> {
   const m = sessions.get(w.h) ?? new Map<string, { jar: Jar; at: number }>(); sessions.set(w.h, m);
   const hit = m.get(email);
-  if (hit && w.h.clock.now - hit.at >= 0 && w.h.clock.now - hit.at < 6 * 3_600_000) return hit.jar;
+  if (hit && w.h.clock.now - hit.at >= 0 && w.h.clock.now - hit.at < 6 * 3_600_000 && await alive(w, hit.jar)) return hit.jar;
   const jar = await w.h.member(w.slug, email); m.set(email, { jar, at: w.h.clock.now }); return jar;
 }
 
