@@ -1,10 +1,16 @@
 {
   "product": "voter-list",
-  "version": "0.18.0",
+  "version": "0.18.1",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "93a33be",
+  "commit": "1a020a9",
   "changes": [
+    {
+      "version": "0.18.1",
+      "commit": "1a020a9",
+      "releasedAt": null,
+      "notes": "Meetings (still dark, not live): a fix. A rule that counts the quorum by weight with a quorum of 0 percent (or a repeat quorum of 0 percent) refused every typed result as \"more votes than people\". The typed count is now held to the people actually present in that sitting's attendance, with no quorum required, and no weight figure is made up. Nothing changes for any other rule."
+    },
     {
       "version": "0.18.0",
       "commit": "93a33be",

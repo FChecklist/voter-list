@@ -2,6 +2,12 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.18.1 - not deployed yet (IST)
+
+The commit field names `1a020a9`, the parent of the commit that bumped the version. Release date: blank until it is deployed.
+
+Meetings (MT-3, still dark): fix. With the quorum counted by weight and a quorum of 0 percent (or a repeat quorum of 0 percent on a later sitting), every typed result was refused with `too_many_votes`, because the people present were counted as 0. They are now counted from this sitting's attendance, so the typed count is held to the people present and no more; no quorum is required, and the weight figures stay 0 (no weight is read or made up). If the attendance cannot be read the answer is still "no figure, no quorum". Vote open and close, the report and the public page read the same figures as before. `smoke:pareto` now checks this case instead of skipping it; its 1,000,000 are generated cases (about 0.7 million distinct inputs). No migration, no new dependency.
+
 ## 0.18.0 - not deployed yet (IST)
 
 The commit field names `93a33be`, the parent of the commit that bumped the version. Release date: blank until it is deployed.
