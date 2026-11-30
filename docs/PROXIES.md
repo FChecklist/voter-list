@@ -50,6 +50,10 @@ States shown: **sent** (waiting), **approved**, **sent back**, **revoked**, and 
 
 Only a snapshot request that names the meeting or election (`proxyEvent=<id>`) carries proxy data, and that file is `snapshotVersion` 2: `proxyFor` (the first) and `proxiesFor` (all) are filled from approved, unexpired, unrevoked proxies, read as of the date asked for. A request without `proxyEvent` is the plain version 1 snapshot, unchanged, with no proxy data. See `docs/SNAPSHOT.md` ("The proxy link") for the exact conditions. Files made before this change are unchanged and still verify.
 
+## Using a proxy in an election (EL-3)
+
+An approved proxy of an election can be used to vote online for the person who appointed it, when the rules say `separateBallots` is yes (otherwise the election does not take proxy votes). The register decides at the moment of the vote: still approved, not revoked, not run out, within the cap and not a barred role. A proxy is used once; if the person voted first it cannot be used, and if the holder voted first the person is told they were represented (the ballot is secret and cannot be taken back; verify with a local lawyer what that means for the election). See `docs/ELECTIONS.md`, "Proxy ballots (EL-3)". The register itself is unchanged.
+
 ## Tests
 
 `test/proxies.test.ts`: the rules, the cap per holder (code and database), a proxy that has run out or would run out before the event, a late lodging, the barred-role answer and the Organizer's answer (code and database), revoke then appoint again, who can see what, the plain and the version 2 snapshot, lists and files that existed before, the older features before migration 0020, the attempt limits, and the migration on a database that already holds a frozen list.

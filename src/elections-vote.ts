@@ -8,10 +8,14 @@ import { HttpError, rateLimit, sendMail } from "./auth";
 import { commit, guardChanged, guardExists, pseudonym, pubUnit } from "./audit";
 import type { D1Stmt, Env } from "./db";
 import { EL } from "./election-messages";
-import { assertNotCancelled, gate, hiddenDraft, getElection, HOUR, nominationsOf, pickRow, postsOf, rollFor, rollRow, weightOf, type ActorRole, type ElectionRow, type MemberCtx } from "./elections";
+import { assertNotCancelled, gate, hiddenDraft, getElection, HOUR, nominationsOf, pickRow, postsOf, rollFor, rollRow, weightOf, type ActorRole, type ElectionRow, type MemberCtx, type RollLine } from "./elections";
 import { presentInSession } from "./elections-links";
 import { localToMs, msToLocal } from "./lists";
+import { getRules } from "./proxies";
+import { isBannedRole, type ProxyRules } from "./proxies-core";
+import { proxyTablesExist } from "./proxy-tables";
 import type { SocietyRow } from "./store";
+import { maskEmail } from "./vendor/masking";
 import { aesDecrypt, aesEncrypt, deriveKey32, hmacHex, randomHex, randomInt, sha256Hex, timingSafeEqual, type Bytes } from "./vendor/crypto";
 
 const CODE_TTL = 10 * 60_000, TICKET_TTL = 15 * 60_000, MAX_CODE_TRIES = 10, PAD = 512;
@@ -38,7 +42,7 @@ export async function openChoiceWith(key: Bytes, eid: string, ballotId: string, 
 export const dayOf = (now: number, tz: number): string => msToLocal(now, tz).slice(0, 10);
 const dayStartMs = (day: string, tz: number): number => localToMs(`${day}T00:00`, tz)!;
 
-const codeHash = (env: Env, eid: string, rollId: number, code: string) => hmacHex(env.PEPPER, `elcode|${eid}|${rollId}|${code}`);
+const codeHash = (env: Env, eid: string, rollId: number, code: string, proxyId: string | null = null) => hmacHex(env.PEPPER, proxyId ? `elpcode|${eid}|${rollId}|${proxyId}|${code}` : `elcode|${eid}|${rollId}|${code}`);
 const ticketId = (eid: string, ticket: string) => sha256Hex(`elticket|${eid}|${ticket}`);
 export const receiptHash = (eid: string, code: string) => sha256Hex(`elreceipt|${eid}|${code.replace(/[^A-Z0-9]/g, "")}`);
 function newReceipt(): string {
@@ -55,7 +59,11 @@ export function assertVotingOpen(e: Pick<ElectionRow, "status" | "voting_open_at
   if (now < e.voting_open_at) throw new HttpError(409, EL.tooEarly, "too_early");
   if (now >= e.voting_close_at) throw new HttpError(409, EL.tooLate, "too_late");
 }
-const registered = (env: Env, eid: string, rollId: number) => env.DB.prepare("SELECT channel FROM el_voted WHERE election_id = ? AND roll_row_id = ?").bind(eid, rollId).first<{ channel: "online" | "paper" }>();
+const registered = async (env: Env, eid: string, rollId: number): Promise<{ channel: "online" | "paper" | "proxy" } | null> =>
+  (await env.DB.prepare("SELECT channel FROM el_voted WHERE election_id = ? AND roll_row_id = ?").bind(eid, rollId).first<{ channel: "online" | "paper" }>())
+  ?? ((await env.DB.prepare("SELECT 1 AS x FROM el_proxy_voted WHERE election_id = ? AND roll_row_id = ?").bind(eid, rollId).first()) ? { channel: "proxy" as const } : null);
+/** A person who already voted, or whom the proxy holder already voted for, cannot vote: the second case says so in its own words. */
+const alreadyIn = (v: { channel: string }): HttpError => (v.channel === "proxy" ? new HttpError(409, EL.represented, "represented") : new HttpError(409, EL.alreadyVoted, "already_voted"));
 const onlineOnly = (e: Pick<ElectionRow, "mode">) => { if (e.mode === "in_person" || e.mode === "offline") throw new HttpError(409, EL.notOnline, "not_online"); };
 const uniqueIn = (err: unknown, table: string) => new RegExp(`UNIQUE constraint failed: ${table}`, "i").test(String((err as Error)?.message ?? err));
 
@@ -75,36 +83,87 @@ export async function ballotFor(env: Env, e: ElectionRow) {
   };
 }
 
+// ------------------------------------------------------------------------------------------------------------------ proxy ballots (EL-3)
+// A holder of an approved, unexpired, unrevoked proxy of the register votes once for each person they act for. Everything is judged at the moment of voting, from the register's own rules.
+// The register side records only that the person was represented (el_proxy_voted); the ballots, the box and the receipts are the same as for any vote: nothing in them says "proxy".
+interface HeldProxy { id: string; principal_email: string; principal_unit: string; holder_email: string; holder_role: string; role_answer: string; expires_on: string; state: string; society_id: string }
+const wantProxy = (v: unknown): string | null => (v === undefined || v === null || v === "" ? null : String(v).slice(0, 80));
+const proxyErr = (status: number, message: string, code: string) => new HttpError(status, message, code);
+/** The in-force test and the cap, in SQL, so the same words are asked again inside the guarded batch of the vote (a revocation or another use that lands first refuses it). */
+const PROXY_LIVE_SQL = `SELECT 1 FROM proxy_now n WHERE n.id = ? AND n.society_id = ? AND n.scope_kind = 'election' AND n.scope_id = ? AND lower(n.holder_email) = ? AND n.state = 'approved' AND n.expires_on >= ?
+  AND (SELECT COUNT(*) FROM proxy_now x WHERE x.society_id = n.society_id AND x.scope_kind = 'election' AND x.scope_id = n.scope_id AND x.holder_email = n.holder_email AND x.state = 'approved' AND x.expires_on >= ? AND x.id <> n.id
+       AND (SELECT MIN(a.id) FROM proxy_events a WHERE a.proxy_id = x.id AND a.kind = 'approved') < (SELECT MIN(a.id) FROM proxy_events a WHERE a.proxy_id = n.id AND a.kind = 'approved')) < ?`;
+/** Proxy ballots exist only when the Organizer has set the register's rules AND answered that proxy votes are kept on separate ballots. Otherwise the election behaves as it did before. */
+export async function proxyRulesFor(env: Env, societyId: string): Promise<ProxyRules | null> {
+  if (!(await proxyTablesExist(env))) return null;
+  const r = await getRules(env, societyId);
+  return r && r.separateBallots ? r : null;
+}
+const holderProxies = async (env: Env, e: ElectionRow, email: string) => (await env.DB.prepare(
+  "SELECT n.id, n.society_id, n.principal_email, n.principal_unit, n.holder_email, n.holder_role, n.role_answer, n.expires_on, n.state FROM proxy_now n WHERE n.society_id = ? AND n.scope_kind = 'election' AND n.scope_id = ? AND lower(n.holder_email) = ? ORDER BY n.lodged_at, n.id")
+  .bind(e.society_id, e.id, email.trim().toLowerCase()).all<HeldProxy>()).results;
+/** Why a proxy cannot be used right now (null if it can), read from the register and the election as they are at this moment. */
+async function proxyProblem(env: Env, e: ElectionRow, society: SocietyRow, rules: ProxyRules, p: HeldProxy, now: number): Promise<{ error: HttpError; line: RollLine | null } | null> {
+  const today = dayOf(now, society.tz_offset_min);
+  const no = (status: number, message: string, code: string, line: RollLine | null = null) => ({ error: proxyErr(status, message, code), line });
+  if (p.state === "revoked") return no(409, EL.proxyRevoked, "proxy_revoked");
+  if (p.state !== "approved") return no(409, EL.proxyNotApproved, "proxy_not_approved");
+  if (p.expires_on < today) return no(409, EL.proxyExpired, "proxy_expired");
+  const line = (await rollFor(env, e, p.principal_email)).find((r) => r.unit === p.principal_unit) ?? null;
+  if (!line) return no(409, EL.proxyNotOnRoll, "proxy_not_on_roll");
+  if (await env.DB.prepare("SELECT 1 AS x FROM el_proxy_voted WHERE election_id = ? AND (proxy_id = ? OR roll_row_id = ?)").bind(e.id, p.id, line.id).first()) return no(409, EL.proxyUsed, "proxy_used", line);
+  if (await env.DB.prepare("SELECT 1 AS x FROM el_voted WHERE election_id = ? AND roll_row_id = ?").bind(e.id, line.id).first()) return no(409, EL.proxyPrincipalVoted, "principal_voted", line);
+  if (!(await env.DB.prepare(PROXY_LIVE_SQL).bind(p.id, e.society_id, e.id, p.holder_email.toLowerCase(), today, today, rules.maxPerHolder).first())) return no(409, EL.proxyOverCap, "proxy_over_cap", line);
+  // the barred roles as they are now: the free words, and a proxy lodged when no role was barred has no answer about the holder's role
+  if (isBannedRole(p.holder_role, rules.bannedRoles) || (rules.bannedRoles.length > 0 && p.role_answer !== "none")) return no(409, EL.proxyBannedRole, "banned_role", line);
+  return null;
+}
+/** The one proxy a request names, checked for use now. Online only; the holder signs in as themselves. */
+async function usableProxy(m: MemberCtx, e: ElectionRow, proxyId: string): Promise<{ p: HeldProxy; line: RollLine; rules: ProxyRules }> {
+  const rules = await proxyRulesFor(m.env, m.society.id);
+  if (!rules) throw proxyErr(409, EL.proxyOff, "proxy_off");
+  const p = (await holderProxies(m.env, e, m.email)).find((x) => x.id === proxyId);
+  if (!p) throw proxyErr(404, EL.proxyNotFound, "proxy_not_found");
+  const bad = await proxyProblem(m.env, e, m.society, rules, p, m.now);
+  if (bad) throw bad.error;
+  const line = (await rollFor(m.env, e, p.principal_email)).find((r) => r.unit === p.principal_unit)!;
+  return { p, line, rules };
+}
+
 // ------------------------------------------------------------------------------------------------------------------ step 1: a second code, just before the ballot
-export async function sendBallotCode(m: MemberCtx, eid: string, input: { rollId?: unknown }) {
+export async function sendBallotCode(m: MemberCtx, eid: string, input: { rollId?: unknown; proxyId?: unknown }) {
   gate(m.env);
   if (m.society.erased_at) throw new HttpError(410, EL.erased, "erased");
   const e = await getElection(m.env, m.society.id, eid, m.now);
   assertVotingOpen(e, m.now); onlineOnly(e);
-  const line = await pickRow(m.env, e, m.email, input.rollId);
-  if (await registered(m.env, e.id, line.id)) throw new HttpError(409, EL.alreadyVoted, "already_voted");
-  await rateLimit(m.env, `elcode:${e.id}:${line.id}`, 3, HOUR, m.now, EL.tooManyCodes);
+  const px = wantProxy(input.proxyId);
+  const held = px ? await usableProxy(m, e, px) : null; // a proxy code is for the holder's e-mail ID and for that one proxy: the same flat's own code is a different thing
+  const line = held ? held.line : await pickRow(m.env, e, m.email, input.rollId);
+  const was = await registered(m.env, e.id, line.id); if (was) throw alreadyIn(was);
+  await rateLimit(m.env, held ? `elpcode:${e.id}:${held.p.id}` : `elcode:${e.id}:${line.id}`, 3, HOUR, m.now, EL.tooManyCodes);
   const code = String(randomInt(1_000_000)).padStart(6, "0");
-  await m.env.DB.prepare("INSERT INTO el_codes (election_id, roll_row_id, code_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)").bind(e.id, line.id, await codeHash(m.env, e.id, line.id, code), m.now, m.now + CODE_TTL).run();
+  await m.env.DB.prepare("INSERT INTO el_codes (election_id, roll_row_id, code_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)").bind(e.id, line.id, await codeHash(m.env, e.id, line.id, code, held?.p.id ?? null), m.now, m.now + CODE_TTL).run();
   await sendMail(m.env, m.email, `Voting code for ${e.title}: ${code}`,
     `The six-digit voting code for ${e.title}, ${m.society.name}, is ${code}.\n\nIt works for 10 minutes and only once. If you did not ask for it, you can ignore this message; nothing happens until the code is used.\n\nTownhall Records`, "otp-vote", m.now);
   return { sent: true, minutes: CODE_TTL / 60_000 };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ step 2: the code opens the ballot and gives a one-time ticket
-export async function openBallot(m: MemberCtx, eid: string, input: { code?: unknown; rollId?: unknown }) {
+export async function openBallot(m: MemberCtx, eid: string, input: { code?: unknown; rollId?: unknown; proxyId?: unknown }) {
   gate(m.env);
   if (m.society.erased_at) throw new HttpError(410, EL.erased, "erased");
   const e = await getElection(m.env, m.society.id, eid, m.now);
   assertVotingOpen(e, m.now); onlineOnly(e);
-  const line = await pickRow(m.env, e, m.email, input.rollId);
-  if (await registered(m.env, e.id, line.id)) throw new HttpError(409, EL.alreadyVoted, "already_voted");
-  await rateLimit(m.env, `elopen:${e.id}:${line.id}`, 12, HOUR, m.now, EL.tooManyCodes);
+  const px = wantProxy(input.proxyId);
+  const held = px ? await usableProxy(m, e, px) : null;
+  const line = held ? held.line : await pickRow(m.env, e, m.email, input.rollId);
+  const was = await registered(m.env, e.id, line.id); if (was) throw alreadyIn(was);
+  await rateLimit(m.env, held ? `elpopen:${e.id}:${held.p.id}` : `elopen:${e.id}:${line.id}`, 12, HOUR, m.now, EL.tooManyCodes);
   const code = String(input.code ?? "").replace(/\s/g, "");
   const live = (await m.env.DB.prepare("SELECT id, code_hash, attempts FROM el_codes WHERE election_id = ? AND roll_row_id = ? AND expires_at > ? ORDER BY id DESC LIMIT 3").bind(e.id, line.id, m.now).all<{ id: number; code_hash: string; attempts: number }>()).results.filter((r) => r.attempts < MAX_CODE_TRIES);
   const bad = new HttpError(401, EL.badCode, "bad_code");
   if (!live.length) throw bad;
-  const ch = await codeHash(m.env, e.id, line.id, code);
+  const ch = await codeHash(m.env, e.id, line.id, code, held?.p.id ?? null);
   const hit = /^\d{6}$/.test(code) ? live.find((r) => timingSafeEqual(r.code_hash, ch)) : undefined;
   if (!hit) { await m.env.DB.batch(live.map((r) => m.env.DB.prepare("UPDATE el_codes SET attempts = attempts + 1 WHERE id = ?").bind(r.id))); throw bad; }
   // a used code is not kept at all (no person, no time): this one and any other code asked for by the same person are deleted, and the ticket is made, in one step
@@ -112,7 +171,7 @@ export async function openBallot(m: MemberCtx, eid: string, input: { code?: unkn
   try {
     await m.env.DB.batch([
       m.env.DB.prepare("DELETE FROM el_codes WHERE id = ?").bind(hit.id), guardChanged(m.env, EL.badCode), // one code, one ballot
-      m.env.DB.prepare("DELETE FROM el_codes WHERE election_id = ? AND roll_row_id = ?").bind(e.id, line.id),
+      ...(held ? [] : [m.env.DB.prepare("DELETE FROM el_codes WHERE election_id = ? AND roll_row_id = ?").bind(e.id, line.id)]), // a proxy code leaves the flat's own codes alone
       m.env.DB.prepare("INSERT INTO el_tickets (id, election_id, roll_row_id, expires_at) VALUES (?, ?, ?, ?)").bind(await ticketId(e.id, ticket), e.id, line.id, m.now + TICKET_TTL),
     ]);
   } catch (err) { if (/guard_failed/.test(String((err as Error)?.message ?? err))) throw bad; throw err; }
@@ -120,7 +179,7 @@ export async function openBallot(m: MemberCtx, eid: string, input: { code?: unkn
 }
 
 // ------------------------------------------------------------------------------------------------------------------ step 3: the vote
-export async function castVote(m: MemberCtx, eid: string, input: { ticket?: unknown; choices?: unknown }) {
+export async function castVote(m: MemberCtx, eid: string, input: { ticket?: unknown; choices?: unknown; proxyId?: unknown }) {
   gate(m.env);
   if (m.society.erased_at) throw new HttpError(410, EL.erased, "erased");
   const e = await getElection(m.env, m.society.id, eid, m.now);
@@ -130,9 +189,12 @@ export async function castVote(m: MemberCtx, eid: string, input: { ticket?: unkn
   const tid = await ticketId(e.id, ticket);
   const t = await m.env.DB.prepare("SELECT roll_row_id, expires_at FROM el_tickets WHERE id = ? AND election_id = ?").bind(tid, e.id).first<{ roll_row_id: number; expires_at: number }>();
   if (!t || t.expires_at <= m.now) throw new HttpError(401, EL.badTicket, "bad_ticket");
-  const line = await rollRow(m.env, e, t.roll_row_id);
-  if (!line || line.email.trim().toLowerCase() !== m.email.trim().toLowerCase()) throw new HttpError(403, EL.notOnRoll, "not_on_roll");
-  if (await registered(m.env, e.id, line.id)) throw new HttpError(409, EL.alreadyVoted, "already_voted");
+  const px = wantProxy(input.proxyId);
+  const held = px ? await usableProxy(m, e, px) : null;
+  const line = held ? held.line : await rollRow(m.env, e, t.roll_row_id);
+  if (held && t.roll_row_id !== line!.id) throw new HttpError(401, EL.badTicket, "bad_ticket"); // the ticket was made for another flat, or for a vote without this proxy
+  if (!line || (!held && line.email.trim().toLowerCase() !== m.email.trim().toLowerCase())) throw new HttpError(403, EL.notOnRoll, "not_on_roll");
+  const was = await registered(m.env, e.id, line.id); if (was) throw alreadyIn(was);
 
   const posts = (await postsOf(m.env, e.id)).filter((p) => p.kind === "contested");
   if (!posts.length) throw new HttpError(409, EL.noPostsToVote, "nothing_to_vote");
@@ -158,20 +220,29 @@ export async function castVote(m: MemberCtx, eid: string, input: { ticket?: unkn
     return { post: p, choice: { s: [...ids].sort(), n: 0 } as Choice };
   });
 
-  const day = dayOf(m.now, m.society.tz_offset_min), weight = weightOf(e, line), receipt = newReceipt(), pid = await pseudonym(m.env, m.email), db = m.env.DB;
+  const day = dayOf(m.now, m.society.tz_offset_min), weight = weightOf(e, line!), receipt = newReceipt(), pid = await pseudonym(m.env, m.email), db = m.env.DB;
   const sealed = await Promise.all(picks.map(async (x) => { const id = randomHex(16); return { id, post: x.post.id, sealed: await sealChoice(m.env, e, id, x.post.id, x.choice) }; }));
   const stmts: D1Stmt[] = [
     guardExists(m.env, EL.tooLate, "SELECT 1 FROM el_elections WHERE id = ? AND status = 'voting' AND cancelled_at IS NULL AND voting_open_at <= ? AND voting_close_at > ?", e.id, m.now, m.now),
     db.prepare("DELETE FROM el_tickets WHERE id = ? AND expires_at > ?").bind(tid, m.now), guardChanged(m.env, EL.badTicket), // a used ticket is gone: no person, no time
-    db.prepare("DELETE FROM el_codes WHERE election_id = ? AND roll_row_id = ?").bind(e.id, line.id),
-    db.prepare("DELETE FROM rate_hits WHERE k IN (?, ?)").bind(`elcode:${e.id}:${line.id}`, `elopen:${e.id}:${line.id}`), // the exact times of this person's code requests
-    db.prepare("INSERT INTO el_voted (election_id, roll_row_id, channel, by_pid, voted_at) VALUES (?, ?, 'online', ?, ?)").bind(e.id, line.id, pid, day),
+    ...(held ? [
+      guardExists(m.env, EL.proxyRevoked, PROXY_LIVE_SQL, held.p.id, e.society_id, e.id, m.email.trim().toLowerCase(), day, day, held.rules.maxPerHolder), // revoked, run out or over the cap a moment ago: refused here too
+      db.prepare("DELETE FROM rate_hits WHERE k IN (?, ?)").bind(`elpcode:${e.id}:${held.p.id}`, `elpopen:${e.id}:${held.p.id}`),
+      db.prepare("INSERT INTO el_proxy_voted (election_id, roll_row_id, proxy_id, by_pid, voted_at) VALUES (?, ?, ?, ?, ?)").bind(e.id, line.id, held.p.id, pid, day),
+    ] : [
+      db.prepare("DELETE FROM el_codes WHERE election_id = ? AND roll_row_id = ?").bind(e.id, line.id),
+      db.prepare("DELETE FROM rate_hits WHERE k IN (?, ?)").bind(`elcode:${e.id}:${line.id}`, `elopen:${e.id}:${line.id}`), // the exact times of this person's code requests
+      db.prepare("INSERT INTO el_voted (election_id, roll_row_id, channel, by_pid, voted_at) VALUES (?, ?, 'online', ?, ?)").bind(e.id, line.id, pid, day),
+    ]),
     ...sealed.map((b) => db.prepare("INSERT INTO el_ballots (id, election_id, post_id, weight_milli, sealed) VALUES (?, ?, ?, ?, ?)").bind(b.id, e.id, b.post, weight, b.sealed)),
     db.prepare("INSERT INTO el_receipts (election_id, receipt_hash) VALUES (?, ?)").bind(e.id, await receiptHash(e.id, receipt)),
   ];
   // the signed entry carries the date (its time is the start of that day), never the hour or the minute
-  try { await commit(m.env, m.society.id, stmts, "election.vote_cast", { pid, role: "voter" }, { election: e.id, channel: "online", date: day }, dayStartMs(day, m.society.tz_offset_min)); }
-  catch (err) { if (uniqueIn(err, "el_voted")) throw new HttpError(409, EL.alreadyVoted, "already_voted"); throw err; }
+  // a proxy vote's entry is the same as an online vote's: same type, same fields, and the pseudonym is that of the person represented (as if they had voted themselves),
+  // so an exported trail cannot count proxy votes, nor see that one holder voted several times. Only the register side (el_proxy_voted) keeps the holder.
+  const trailPid = held ? await pseudonym(m.env, held.p.principal_email) : pid;
+  try { await commit(m.env, m.society.id, stmts, "election.vote_cast", { pid: trailPid, role: "voter" }, { election: e.id, channel: "online", date: day }, dayStartMs(day, m.society.tz_offset_min)); }
+  catch (err) { if (uniqueIn(err, "el_voted")) throw new HttpError(409, EL.alreadyVoted, "already_voted"); if (uniqueIn(err, "el_proxy_voted")) throw new HttpError(409, EL.proxyUsed, "proxy_used"); throw err; }
   return { voted: true, receipt, note: "The vote was put in the box. Keep this receipt to check later that it is there. The receipt does not show what was chosen." };
 }
 
@@ -194,11 +265,24 @@ export async function myElection(m: MemberCtx, eid: string) {
   const e = await getElection(m.env, m.society.id, eid, m.now);
   if (hiddenDraft(e)) { const own = await m.env.DB.prepare("SELECT 1 AS x FROM el_officials WHERE election_id = ? AND email = ?").bind(e.id, m.email).first(); if (!own) throw new HttpError(404, EL.notFound, "not_found"); }
   const rows = await rollFor(m.env, e, m.email);
-  const units = await Promise.all(rows.map(async (r) => { const v = await registered(m.env, e.id, r.id); return { rollId: r.id, unit: pubUnit(r.unit), voted: !!v, channel: v?.channel ?? null }; }));
+  const units = await Promise.all(rows.map(async (r) => { const v = await registered(m.env, e.id, r.id); return { rollId: r.id, unit: pubUnit(r.unit), voted: !!v, channel: v?.channel ?? null, ...(v?.channel === "proxy" ? { represented: true, note: EL.represented } : {}) }; }));
   const roles = (await m.env.DB.prepare("SELECT role FROM el_officials WHERE election_id = ? AND email = ?").bind(e.id, m.email).all<{ role: string }>()).results.map((x) => x.role);
   let canVoteNow = e.status === "voting" && m.now >= e.voting_open_at && m.now < e.voting_close_at;
   if (e.mode === "in_person" || e.mode === "offline") canVoteNow = false;
-  return { election: { id: e.id, title: e.title, status: e.status, mode: e.mode }, onList: rows.length > 0, units, roles, canVoteNow };
+  return { election: { id: e.id, title: e.title, status: e.status, mode: e.mode }, onList: rows.length > 0, units, roles, canVoteNow, ...(await proxiesView(m, e)) };
+}
+
+/** What a holder sees: each proxy held for this election, whether it can be used now and, if not, why in plain words. Nothing here is shown to anyone but the holder. */
+async function proxiesView(m: MemberCtx, e: ElectionRow) {
+  const rules = await proxyRulesFor(m.env, m.society.id);
+  if (!rules) return { proxyVoting: false, proxies: [] as unknown[] };
+  const open = e.status === "voting" && m.now >= e.voting_open_at && m.now < e.voting_close_at && e.mode !== "in_person" && e.mode !== "offline";
+  const mine = (await holderProxies(m.env, e, m.email)).filter((p) => p.state === "approved");
+  const proxies = await Promise.all(mine.map(async (p) => {
+    const bad = open || e.status === "voting" ? await proxyProblem(m.env, e, m.society, rules, p, m.now) : null;
+    return { proxyId: p.id, principalUnit: pubUnit(p.principal_unit), principalEmail: maskEmail(p.principal_email), usable: open && !bad, ...(bad ? { code: bad.error.code, reason: bad.error.message } : {}) };
+  }));
+  return { proxyVoting: true, proxies };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ paper ballots (in person)
@@ -227,7 +311,7 @@ export async function issuePaper(env: Env, now: number, society: SocietyRow, act
   const line = await rollRow(env, e, id);
   if (!line) throw new HttpError(404, EL.noPerson, "not_found");
   if (e.attendance_session_id && !(await presentInSession(env, society.id, e.attendance_session_id, line.unit_key, line.email, line.unit))) throw new HttpError(409, EL.notPresent, "not_present");
-  if (await registered(env, e.id, line.id)) throw new HttpError(409, EL.alreadyVoted, "already_voted");
+  const was = await registered(env, e.id, line.id); if (was) throw alreadyIn(was);
   const pid = await pseudonym(env, actor.email), day = dayOf(now, society.tz_offset_min);
   const stmts: D1Stmt[] = [
     guardExists(env, EL.tooLate, "SELECT 1 FROM el_elections WHERE id = ? AND status = 'voting' AND cancelled_at IS NULL AND voting_open_at <= ? AND voting_close_at > ?", e.id, now, now),

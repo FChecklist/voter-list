@@ -2,6 +2,20 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.14.0 - not deployed yet (IST)
+
+The commit field names `72f51a5`, the parent of the commit that bumped the version. Release date: blank until it is deployed.
+
+Elections (EL-3, still dark): proxy ballots from the proxy register.
+
+- A person holding an **approved, unexpired, unrevoked proxy** for an election gets a separate ballot for each person they act for (online: `ballot-code`, `ballot` and `vote` with `proxyId`). Allowed only when the Organizer has set the proxy rules and answered **yes** to "proxy votes on separate ballots"; with no rules or "no", the election behaves exactly as before (default: not allowed).
+- **One person, one vote.** A person is voted for once, by themselves or by one holder. If the person votes first, the proxy cannot be used and the holder is told plainly. If the holder voted first, the person is told plainly that they were **represented**; the cast ballot is secret and cannot be withdrawn (docs say: verify with a local lawyer). Revoking or expiry before use stops the proxy, even after the ballot was opened.
+- Cap per holder, barred roles and the last day are read from the register **at the time of voting**. Cancel (`cancelled_at`), the closing time, postpone and the automatic close all apply; a ticket from before is refused.
+- **Secrecy unchanged.** No ballot column added; the register side gets `el_proxy_voted` (the person represented, the proxy, the holder's private code, the day); the signed entry of a proxy vote is the same as an online vote's (type `election.vote_cast`, channel `online`, the person represented as the pseudonym), so an exported trail cannot count proxy votes, even fewer than 5. Proxy ballots are shown only as one total and only from 5; below that they are merged into the online figure (stored count, facts, report). The check of the box counts online and proxy votes together and compares them with the trail's vote entries.
+- **Migration `0022_election_proxy_ballots.sql`** (apply before the code): the table, its append-only and cancelled locks, and a lock on each side that refuses the other, so parallel votes give one result.
+- Tests: `test/elections-proxy-ballots.test.ts` (25 cases, including: the exported trail cannot tell a proxy vote from an online vote; a role barred after approval refuses the vote, and the test fails if the `isBannedRole` call is removed; two principals, principal first, holder first, the same proxy in parallel, principal and holder together, revoked / run out / over the cap / barred / not approved, no-proxy elections unchanged, cancelled, closed, extended, secrecy shape, small numbers, changed box caught, locks dropped). The trigger list test names the five new locks.
+- **Not built (open items in `docs/ELECTIONS.md`):** proxy votes on paper, quorum, per-country proxy rules. No new dependency.
+
 ## 0.13.0 - not deployed yet (IST)
 
 The commit field names `4e88547`, the parent of the commit that bumped the version. Release date: blank until it is deployed.
