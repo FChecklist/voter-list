@@ -71,7 +71,6 @@ export async function reconcile(env: Env, e: ElectionRow, posts: PostRow[], pape
   const ballotsPerPost: Record<string, number> = {};
   const chainVotes = await num(env, "SELECT COUNT(*) AS n FROM audit_entries WHERE society_id = ? AND type = 'election.vote_cast' AND json_extract(entry_json, '$.payload.election') = ?", e.society_id, e.id);
   const chainPaper = await num(env, "SELECT COUNT(*) AS n FROM audit_entries WHERE society_id = ? AND type = 'election.paper_issued' AND json_extract(entry_json, '$.payload.election') = ?", e.society_id, e.id);
-  const chainProxy = await num(env, "SELECT COUNT(*) AS n FROM audit_entries WHERE society_id = ? AND type = 'election.proxy_vote_cast' AND json_extract(entry_json, '$.payload.election') = ?", e.society_id, e.id);
   const weightOfVoters = e.weighting === "by_list"
     ? (await num(env, "SELECT IFNULL(SUM(r.weight_milli), 0) AS n FROM el_voted v JOIN publication_rows r ON r.id = v.roll_row_id WHERE v.election_id = ? AND v.channel = 'online'", e.id))
       + (await num(env, "SELECT IFNULL(SUM(r.weight_milli), 0) AS n FROM el_proxy_voted v JOIN publication_rows r ON r.id = v.roll_row_id WHERE v.election_id = ?", e.id))
@@ -93,12 +92,12 @@ export async function reconcile(env: Env, e: ElectionRow, posts: PostRow[], pape
     if (offProxy) problems.push("The register has a represented person who is not on the final voter list.");
   }
   if (onlineVoters + paperVoters + proxyVoters > (e.roll_voters ?? 0)) problems.push("More people voted than the final voter list has.");
-  if (chainVotes !== onlineVoters) problems.push(`The signed trail has ${chainVotes} online votes but the register has ${onlineVoters}.`);
+  // a proxy vote is signed exactly like an online vote, so the trail is compared with the register's online and proxy votes together
+  if (chainVotes !== boxVoters) problems.push(`The signed trail has ${chainVotes} online votes but the register has ${boxVoters}.`);
   if (chainPaper !== paperVoters) problems.push(`The signed trail has ${chainPaper} paper ballots given out but the register has ${paperVoters}.`);
-  if (chainProxy !== proxyVoters) problems.push(`The signed trail has ${chainProxy} proxy votes but the register has ${proxyVoters}.`);
   // what is reported: with fewer than MIN_PROXY_SPLIT proxy votes they are merged into the online figures and not named at all (the problems above only appear when something is wrong)
   const split = proxyVoters >= MIN_PROXY_SPLIT;
-  return { ok: problems.length === 0, problems, facts: { onlineVoters: split ? onlineVoters : boxVoters, paperVoters, rollVoters: e.roll_voters ?? 0, receipts, ballotsPerPost, chainVotes: split ? chainVotes : chainVotes + chainProxy, chainPaper, ...(split ? { proxyVoters } : {}) } };
+  return { ok: problems.length === 0, problems, facts: { onlineVoters: split ? onlineVoters : boxVoters, paperVoters, rollVoters: e.roll_voters ?? 0, receipts, ballotsPerPost, chainVotes: split ? chainVotes - proxyVoters : chainVotes, chainPaper, ...(split ? { proxyVoters } : {}) } };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the count itself

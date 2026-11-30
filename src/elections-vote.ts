@@ -238,8 +238,10 @@ export async function castVote(m: MemberCtx, eid: string, input: { ticket?: unkn
     db.prepare("INSERT INTO el_receipts (election_id, receipt_hash) VALUES (?, ?)").bind(e.id, await receiptHash(e.id, receipt)),
   ];
   // the signed entry carries the date (its time is the start of that day), never the hour or the minute
-  // a proxy vote has its own entry type and carries no proxy id, no principal and no ballot id: only the election, the channel and the date
-  try { await commit(m.env, m.society.id, stmts, held ? "election.proxy_vote_cast" : "election.vote_cast", { pid, role: "voter" }, { election: e.id, channel: held ? "proxy" : "online", date: day }, dayStartMs(day, m.society.tz_offset_min)); }
+  // a proxy vote's entry is the same as an online vote's: same type, same fields, and the pseudonym is that of the person represented (as if they had voted themselves),
+  // so an exported trail cannot count proxy votes, nor see that one holder voted several times. Only the register side (el_proxy_voted) keeps the holder.
+  const trailPid = held ? await pseudonym(m.env, held.p.principal_email) : pid;
+  try { await commit(m.env, m.society.id, stmts, "election.vote_cast", { pid: trailPid, role: "voter" }, { election: e.id, channel: "online", date: day }, dayStartMs(day, m.society.tz_offset_min)); }
   catch (err) { if (uniqueIn(err, "el_voted")) throw new HttpError(409, EL.alreadyVoted, "already_voted"); if (uniqueIn(err, "el_proxy_voted")) throw new HttpError(409, EL.proxyUsed, "proxy_used"); throw err; }
   return { voted: true, receipt, note: "The vote was put in the box. Keep this receipt to check later that it is there. The receipt does not show what was chosen." };
 }

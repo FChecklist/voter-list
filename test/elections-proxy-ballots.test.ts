@@ -254,9 +254,11 @@ describe("secrecy is unchanged", () => {
     expect(q(w, "PRAGMA foreign_key_list(el_proxy_voted)").map((f) => f.table)).toEqual(["el_elections"]);
     // the day only, never an hour; no e-mail ID; the signed entry carries no proxy id, no principal and no ballot id
     for (const r of q(w, "SELECT * FROM el_proxy_voted")) { expect(r.voted_at).toMatch(/^\d{4}-\d{2}-\d{2}$/); expect(JSON.stringify(r)).not.toContain("@"); }
-    const entries = q(w, "SELECT entry_json FROM audit_entries WHERE type = 'election.proxy_vote_cast'").map((x) => x.entry_json as string); expect(entries).toHaveLength(2);
+    // the signed entries of the proxy votes are the same as an ordinary online vote's (see the describe about the signed trail); none of the ids is in any of them
+    const entries = q(w, "SELECT entry_json FROM audit_entries WHERE type = 'election.vote_cast'").map((x) => x.entry_json as string); expect(entries).toHaveLength(3);
+    expect(q(w, "SELECT COUNT(*) AS n FROM audit_entries WHERE type LIKE 'election.%proxy%'")[0].n).toBe(0);
     const ids = q(w, "SELECT id FROM el_ballots").map((x) => x.id as string), pxids = [p2, p3];
-    for (const e of entries) { expect(JSON.parse(e).payload).toEqual({ election: w.eid, channel: "proxy", date: "2026-11-20" }); for (const id of [...ids, ...pxids, last.vote.json.receipt, emailOf(1), emailOf(2), "nom_"]) expect([id, e.includes(id)]).toEqual([id, false]); }
+    for (const e of entries) { expect(JSON.parse(e).payload).toEqual({ election: w.eid, channel: "online", date: "2026-11-20" }); for (const id of [...ids, ...pxids, last.vote.json.receipt, emailOf(0), emailOf(1), emailOf(2), "nom_", "proxy"]) expect([id, e.includes(id)]).toEqual([id, false]); }
     // the ballot id and the receipt are written nowhere but their own tables
     const everywhere = q(w, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('el_ballots')").map((t) => t.name as string);
     const dump = everywhere.map((t) => JSON.stringify(q(w, `SELECT * FROM ${t}`))).join("\n");
@@ -285,6 +287,58 @@ describe("secrecy is unchanged", () => {
     expect(await turnoutOf(big)).toEqual({ online: 1, paper: 0, proxy: 5, eligible: 8 }); expect(tb.reconciled).toBe(true);
     const r = by(tb.result)["President"]; expect(r.ballots).toBe(6); expect(Object.keys(r).filter((k) => /proxy/i.test(k))).toEqual([]); // the tally has no split at all
     expect(r.candidates.map((c: any) => [c.name, c.votes])).toEqual([["Asha Sample", 5], ["Bharat Sample", 1], ["Chitra Sample", 0]]);
+  });
+});
+
+describe("the signed trail cannot tell a proxy vote from an online vote", () => {
+  const trail = async (w: World) => JSON.parse((await w.h.call("GET", `/api/lists/${w.sid}/audit/export.json`, undefined, w.jar)).text) as { entries: any[] };
+  const voteEntries = async (w: World) => (await trail(w)).entries.filter((e) => JSON.stringify(e).includes("election.vote_cast"));
+  const pidOf = (e: any) => JSON.stringify(e).match(/"p_[0-9a-f]{12}"/)![0];
+  const bare = (e: any) => JSON.stringify(e).replace(/"p_[0-9a-f]{12}"/g, '"P"').replace(/"(seq|ts|at|prev|hash|sig|signature|prev_hash|id)":("[^"]*"|[0-9]+)/g, '"$1":0');
+  test("same type, same fields, no holder, principal or proxy in the exported trail, the staff list or the public views; the count still reconciles", async () => {
+    const w = await pworld({ rules: { maxPerHolder: 2 } }); const p1 = await approved(w, 1, 0), p2 = await approved(w, 2, 0); await open(w);
+    expect((await castAs(w, emailOf(3), pick(w, { 1: [0] }))).vote.status).toBe(201); // an ordinary online vote, for comparison
+    const v1 = await proxyCast(w, 0, p1, pick(w, { 1: [1] })), v2 = await proxyCast(w, 0, p2, pick(w, { 1: [2] })); expect([v1.vote.status, v2.vote.status]).toEqual([201, 201]);
+    expect((await castAs(w, emailOf(0), {})).vote.status).toBe(201); // the holder's own vote
+    expect(q(w, "SELECT type FROM audit_entries WHERE type LIKE 'election.%vote%' OR type LIKE 'election.%proxy%'").map((r) => r.type)).toEqual(Array(4).fill("election.vote_cast"));
+    const tr = await voteEntries(w); expect(tr).toHaveLength(4);
+    expect(new Set(tr.map(bare)).size).toBe(1); // apart from signature, number, time and pseudonym, the four entries are identical
+    expect(new Set(tr.map(pidOf)).size).toBe(4); // four different pseudonyms: the holder does not show three times
+    const all = JSON.stringify(tr), hold = q(w, "SELECT by_pid FROM el_proxy_voted").map((r) => r.by_pid as string); expect(hold).toHaveLength(2);
+    for (const x of [p1, p2, emailOf(1), emailOf(2), "proxy"]) expect([x, all.includes(x)]).toEqual([x, false]);
+    for (const x of new Set(hold)) expect([x, all.split(x).length - 1]).toEqual([x, 1]); // the holder's pseudonym is there once: for the holder's own vote, not for the proxy votes
+    const staff = JSON.stringify(((await w.h.call("GET", `/api/lists/${w.sid}/audit`, undefined, w.jar)).json.entries as any[]).filter((e) => /^election./.test(e.entry.type))); expect(staff).not.toMatch(/proxy/i);
+    const views = JSON.stringify([(await w.h.call("GET", voterUrl(w))).json, (await w.h.call("GET", staffUrl(w), undefined, w.jar)).json]); expect(views).not.toMatch(/proxy/i);
+    // the count reconciles against the register (online and proxy together) and a fresh count gives the same fingerprint
+    const c = await closeAndCount(w); expect([c.count.status, c.count.json.reconciled, c.count.json.problems]).toEqual([201, true, []]);
+    const again = await w.h.call("POST", voterUrl(w, "/count"), { reason: "Counted again to check." }, await asMember(w, RO)); expect(again.json.fingerprint).toBe(c.count.json.fingerprint);
+    expect(JSON.stringify([c.count.json, (await w.h.call("GET", voterUrl(w, "/report"))).json])).not.toMatch(/proxy/i);
+  });
+  test("the trail is still checked against the register: a signed vote entry taken out stops the count from reconciling", async () => {
+    const w = await pworld(); const p = await approved(w, 1, 0); await open(w); expect((await proxyCast(w, 0, p, {})).vote.status).toBe(201); await castAs(w, emailOf(2), {});
+    w.h.clock.now = at("2026-11-20T18:05"); await w.h.call("GET", staffUrl(w), undefined, w.jar);
+    const ok = await w.h.call("POST", voterUrl(w, "/count"), {}, await asMember(w, RO)); expect([ok.json.reconciled, ok.json.problems]).toEqual([true, []]);
+    for (const t of q(w, "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'audit_entries'")) w.h.raw.query(`DROP TRIGGER ${t.name}`).run();
+    w.h.raw.query("DELETE FROM audit_entries WHERE seq = (SELECT MIN(seq) FROM audit_entries WHERE type = 'election.vote_cast')").run();
+    const bad = await w.h.call("POST", voterUrl(w, "/count"), { reason: "A voter asked for the count to be checked." }, await asMember(w, RO));
+    expect([bad.json.reconciled, /signed trail/.test(bad.json.problems.join(" "))]).toEqual([false, true]);
+  });
+});
+
+describe("a role barred after the proxy was approved", () => {
+  test("the holder's words match a role the rules bar only now: the vote is refused (only the call to isBannedRole can refuse it)", async () => {
+    // lodged and approved when only "manager" was barred; the holder's role in free words is "treasurer" and the answer is "none"
+    const w = await pworld({ rules: { bannedRoles: ["manager"] } }); const p = await approved(w, 1, 0, { holderRole: "treasurer" }); await open(w);
+    expect(q(w, "SELECT role_answer FROM proxy_now WHERE id = ?", p)[0].role_answer).toBe("none"); // so the clause about an unanswered role cannot be what refuses
+    const jar = await asMember(w, emailOf(0)); expect((await w.h.call("POST", voterUrl(w, "/ballot-code"), { proxyId: p }, jar)).status).toBe(200);
+    const t = (await w.h.call("POST", voterUrl(w, "/ballot"), { code: w.h.code(emailOf(0)), proxyId: p }, jar)).json.ticket; expect(t).toBeTruthy(); // a ticket got before the ban
+    expect((await w.h.call("PUT", `/api/lists/${w.sid}/proxy-rules`, { ...RULES, bannedRoles: ["manager", "treasurer"] }, w.jar)).status).toBe(200);
+    expect(q(w, "SELECT state FROM proxy_now WHERE id = ?", p)[0].state).toBe("approved"); // still approved on the register
+    const late = await w.h.call("POST", voterUrl(w, "/vote"), { ticket: t, choices: pick(w, { 1: [0] }), proxyId: p }, await asMember(w, emailOf(0))); expect([late.status, late.json.code]).toEqual([409, "banned_role"]);
+    const again = await proxyCast(w, 0, p, pick(w, { 1: [0] })); expect([again.sent.status, again.sent.json.code]).toEqual([409, "banned_role"]);
+    expect([rowsOf(w, "el_proxy_voted"), rowsOf(w, "el_ballots"), rowsOf(w, "el_receipts"), rowsOf(w, "el_voted")]).toEqual([0, 0, 0, 0]);
+    // the holder's own page says why, in words
+    const mine = (await w.h.call("GET", voterUrl(w, "/me"), undefined, await asMember(w, emailOf(0)))).json; expect(JSON.stringify(mine)).toContain("banned_role");
   });
 });
 
