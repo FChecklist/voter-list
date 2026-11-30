@@ -308,7 +308,9 @@ const nomView = (n: NomRow, full: boolean) => ({
 });
 
 async function counts(env: Env, e: ElectionRow) {
-  const voted = (await env.DB.prepare("SELECT COUNT(*) AS n FROM el_voted WHERE election_id = ?").bind(e.id).first<{ n: number }>())?.n ?? 0;
+  // everyone who has voted, in person, online or by proxy: one figure, never split by how (a proxy total is shown only in the report, and only from 5)
+  const voted = ((await env.DB.prepare("SELECT COUNT(*) AS n FROM el_voted WHERE election_id = ?").bind(e.id).first<{ n: number }>())?.n ?? 0)
+    + ((await env.DB.prepare("SELECT COUNT(*) AS n FROM el_proxy_voted WHERE election_id = ?").bind(e.id).first<{ n: number }>())?.n ?? 0);
   return { voted, eligible: e.roll_voters ?? 0 };
 }
 

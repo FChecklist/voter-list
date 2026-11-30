@@ -22,7 +22,9 @@ export interface PaperPost { ballots: number; blank: number; invalid: number; no
 export type Paper = Record<string, PaperPost>;
 export interface CandResult { id: string; name: string; unit: string; votesMilli: number; elected: boolean; tied: boolean; rank: number }
 export interface PostResult { post: string; n: number; title: string; seats: number; kind: PostRow["kind"]; ballots: number; blank: number; invalid: number; notaMilli: number; candidates: CandResult[]; elected: string[]; draw: null | { seed: string; tied: string[]; order: string[]; places: number } }
-export interface Reconciliation { ok: boolean; problems: string[]; facts: { onlineVoters: number; paperVoters: number; rollVoters: number; receipts: number; ballotsPerPost: Record<string, number>; chainVotes: number; chainPaper: number } }
+export interface Reconciliation { ok: boolean; problems: string[]; facts: { onlineVoters: number; paperVoters: number; rollVoters: number; receipts: number; ballotsPerPost: Record<string, number>; chainVotes: number; chainPaper: number; proxyVoters?: number } }
+/** Proxy ballots are shown apart only as a total, and only from this many: below it they are merged with the online votes, so a small number cannot point at a person. */
+export const MIN_PROXY_SPLIT = 5;
 
 const num = async (env: Env, sql: string, ...b: unknown[]): Promise<number> => (await env.DB.prepare(sql).bind(...b).first<{ n: number }>())?.n ?? 0;
 const uniqueIn = (err: unknown, table: string) => new RegExp(`UNIQUE constraint failed: ${table}`, "i").test(String((err as Error)?.message ?? err));
@@ -62,32 +64,41 @@ export async function reconcile(env: Env, e: ElectionRow, posts: PostRow[], pape
   const contested = posts.filter((p) => p.kind === "contested");
   const onlineVoters = await num(env, "SELECT COUNT(*) AS n FROM el_voted WHERE election_id = ? AND channel = 'online'", e.id);
   const paperVoters = await num(env, "SELECT COUNT(*) AS n FROM el_voted WHERE election_id = ? AND channel = 'paper'", e.id);
+  const proxyVoters = await num(env, "SELECT COUNT(*) AS n FROM el_proxy_voted WHERE election_id = ?", e.id);
+  const boxVoters = onlineVoters + proxyVoters; // everyone who put a set of ballots in the box, online or by proxy
   const receipts = await num(env, "SELECT COUNT(*) AS n FROM el_receipts WHERE election_id = ?", e.id);
   const problems: string[] = [];
   const ballotsPerPost: Record<string, number> = {};
   const chainVotes = await num(env, "SELECT COUNT(*) AS n FROM audit_entries WHERE society_id = ? AND type = 'election.vote_cast' AND json_extract(entry_json, '$.payload.election') = ?", e.society_id, e.id);
   const chainPaper = await num(env, "SELECT COUNT(*) AS n FROM audit_entries WHERE society_id = ? AND type = 'election.paper_issued' AND json_extract(entry_json, '$.payload.election') = ?", e.society_id, e.id);
+  const chainProxy = await num(env, "SELECT COUNT(*) AS n FROM audit_entries WHERE society_id = ? AND type = 'election.proxy_vote_cast' AND json_extract(entry_json, '$.payload.election') = ?", e.society_id, e.id);
   const weightOfVoters = e.weighting === "by_list"
-    ? await num(env, "SELECT IFNULL(SUM(r.weight_milli), 0) AS n FROM el_voted v JOIN publication_rows r ON r.id = v.roll_row_id WHERE v.election_id = ? AND v.channel = 'online'", e.id)
-    : onlineVoters * 1000;
+    ? (await num(env, "SELECT IFNULL(SUM(r.weight_milli), 0) AS n FROM el_voted v JOIN publication_rows r ON r.id = v.roll_row_id WHERE v.election_id = ? AND v.channel = 'online'", e.id))
+      + (await num(env, "SELECT IFNULL(SUM(r.weight_milli), 0) AS n FROM el_proxy_voted v JOIN publication_rows r ON r.id = v.roll_row_id WHERE v.election_id = ?", e.id))
+    : boxVoters * 1000;
   for (const p of contested) {
     ballotsPerPost[p.id] = await num(env, "SELECT COUNT(*) AS n FROM el_ballots WHERE election_id = ? AND post_id = ?", e.id, p.id);
-    if (ballotsPerPost[p.id] !== onlineVoters) problems.push(`Post ${p.n}: the box holds ${ballotsPerPost[p.id]} ballots but ${onlineVoters} people voted online.`);
+    if (ballotsPerPost[p.id] !== boxVoters) problems.push(`Post ${p.n}: the box holds ${ballotsPerPost[p.id]} ballots but ${boxVoters} people voted online or by proxy.`);
     const w = await num(env, "SELECT IFNULL(SUM(weight_milli), 0) AS n FROM el_ballots WHERE election_id = ? AND post_id = ?", e.id, p.id);
-    if (w !== weightOfVoters) problems.push(`Post ${p.n}: the weight of the ballots does not match the weight of the people who voted online.`);
+    if (w !== weightOfVoters) problems.push(`Post ${p.n}: the weight of the ballots does not match the weight of the people who voted online or by proxy.`);
     if (paperVoters > 0 && paper[p.id]?.ballots !== paperVoters) problems.push(`Post ${p.n}: the paper count does not match the number of paper ballots given out.`);
   }
   const strays = await num(env, `SELECT COUNT(*) AS n FROM el_ballots WHERE election_id = ? AND post_id NOT IN (${contested.map(() => "?").join(",") || "''"})`, e.id, ...contested.map((p) => p.id));
   if (strays) problems.push("The box holds ballots for a post that is not voted on.");
-  if (receipts !== onlineVoters) problems.push(`There are ${receipts} receipts but ${onlineVoters} people voted online.`);
+  if (receipts !== boxVoters) problems.push(`There are ${receipts} receipts but ${boxVoters} people voted online or by proxy.`);
   if (e.roll_pub_id) {
     const off = await num(env, "SELECT COUNT(*) AS n FROM el_voted v WHERE v.election_id = ? AND NOT EXISTS (SELECT 1 FROM publication_rows r WHERE r.publication_id = ? AND r.id = v.roll_row_id AND r.is_voter = 1 AND r.can_vote = 1)", e.id, e.roll_pub_id);
     if (off) problems.push("The register has a person who is not on the final voter list.");
+    const offProxy = await num(env, "SELECT COUNT(*) AS n FROM el_proxy_voted v WHERE v.election_id = ? AND NOT EXISTS (SELECT 1 FROM publication_rows r WHERE r.publication_id = ? AND r.id = v.roll_row_id AND r.is_voter = 1 AND r.can_vote = 1)", e.id, e.roll_pub_id);
+    if (offProxy) problems.push("The register has a represented person who is not on the final voter list.");
   }
-  if (onlineVoters + paperVoters > (e.roll_voters ?? 0)) problems.push("More people voted than the final voter list has.");
+  if (onlineVoters + paperVoters + proxyVoters > (e.roll_voters ?? 0)) problems.push("More people voted than the final voter list has.");
   if (chainVotes !== onlineVoters) problems.push(`The signed trail has ${chainVotes} online votes but the register has ${onlineVoters}.`);
   if (chainPaper !== paperVoters) problems.push(`The signed trail has ${chainPaper} paper ballots given out but the register has ${paperVoters}.`);
-  return { ok: problems.length === 0, problems, facts: { onlineVoters, paperVoters, rollVoters: e.roll_voters ?? 0, receipts, ballotsPerPost, chainVotes, chainPaper } };
+  if (chainProxy !== proxyVoters) problems.push(`The signed trail has ${chainProxy} proxy votes but the register has ${proxyVoters}.`);
+  // what is reported: with fewer than MIN_PROXY_SPLIT proxy votes they are merged into the online figures and not named at all (the problems above only appear when something is wrong)
+  const split = proxyVoters >= MIN_PROXY_SPLIT;
+  return { ok: problems.length === 0, problems, facts: { onlineVoters: split ? onlineVoters : boxVoters, paperVoters, rollVoters: e.roll_voters ?? 0, receipts, ballotsPerPost, chainVotes: split ? chainVotes : chainVotes + chainProxy, chainPaper, ...(split ? { proxyVoters } : {}) } };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the count itself
@@ -115,7 +126,8 @@ async function computeResult(env: Env, e: ElectionRow, posts: PostRow[], accepte
   }
   // the box fingerprint: every ballot id and every register line. Ballot ids are random and fixed once voting has closed, so nobody can know the draw seed before the close.
   const reg = (await env.DB.prepare("SELECT roll_row_id, channel FROM el_voted WHERE election_id = ? ORDER BY roll_row_id").bind(e.id).all<{ roll_row_id: number; channel: string }>()).results;
-  const box = await sha256Hex("election-box/v1\n" + rows.map((r) => r.id).sort(cmp).join(",") + "\n" + reg.map((r) => `${r.roll_row_id}:${r.channel}`).join(","));
+  const proxied = (await env.DB.prepare("SELECT roll_row_id FROM el_proxy_voted WHERE election_id = ? ORDER BY roll_row_id").bind(e.id).all<{ roll_row_id: number }>()).results;
+  const box = await sha256Hex("election-box/v1\n" + rows.map((r) => r.id).sort(cmp).join(",") + "\n" + reg.map((r) => `${r.roll_row_id}:${r.channel}`).join(",") + (proxied.length ? "\nproxy:" + proxied.map((r) => r.roll_row_id).join(",") : ""));
   const results: PostResult[] = [];
   for (const p of posts) {
     const cands = (accepted.get(p.id) ?? []).map((n) => ({ id: n.id, name: n.name, unit: pubUnit(n.unit) }));
@@ -169,7 +181,7 @@ export async function runCount(env: Env, now: number, society: SocietyRow, actor
   const { core, results, fingerprint } = await computeResult(env, e, posts, accepted, paper);
   const rec = await reconcile(env, e, posts, paper);
   const no = (prev?.count_no ?? 0) + 1, by = await pseudonym(env, actor.email), db = env.DB;
-  const result = { ...core, reconciliation: rec, turnout: { online: rec.facts.onlineVoters, paper: rec.facts.paperVoters, eligible: rec.facts.rollVoters } };
+  const result = { ...core, reconciliation: rec, turnout: { online: rec.facts.onlineVoters, paper: rec.facts.paperVoters, ...(rec.facts.proxyVoters !== undefined ? { proxy: rec.facts.proxyVoters } : {}), eligible: rec.facts.rollVoters } };
   const stmts: D1Stmt[] = [
     recount ? db.prepare("UPDATE el_elections SET counted_at = ? WHERE id = ? AND status = 'counted' AND cancelled_at IS NULL").bind(now, e.id) : db.prepare("UPDATE el_elections SET status = 'counted', counted_at = ? WHERE id = ? AND status = 'closed' AND cancelled_at IS NULL").bind(now, e.id),
     guardChanged(env, EL.notStatus),
