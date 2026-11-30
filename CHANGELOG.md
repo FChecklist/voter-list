@@ -2,6 +2,18 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.15.0 - not deployed yet (IST)
+
+The commit field names `f290815`, the parent of the commit that bumped the version. Release date: blank until it is deployed.
+
+Meetings (MT-4, first slice, still dark): the notice window and the notice record. Migration `0023_meeting_notice_window.sql`, additive; apply it before the code.
+
+- **The least and the most days.** A rule can now carry `noticeDaysMax` and a `dayType`: `calendar` days, or `clear` days (neither the day the notice is sent nor the day of the meeting counts). Working days are not built (they need holiday data). No number is written in the code and nothing is filled in. A rule with only `noticeDays` behaves exactly as before.
+- **A notice outside the window is refused** with a plain message that says the earliest and the latest allowed date. The same check runs on a postponement and on every new notice version, and dates are read in the list's own time zone (a notice just after local midnight counts as sent on the next local day).
+- **Who was entitled to each notice.** One row for each person on the roll with an e-mail ID, for every notice version, with the state of the e-mail: sent, failed or not attempted. Meetings sends no e-mail today, so every row says not attempted; nothing was added that sends, and no mail switch or cap was touched. The team sees who (masked for a co-organizer); the public page shows counts only.
+- **Posted on the notice board.** The Organizer records by hand the date a notice was posted, and the record keeps who recorded it. It does not count towards the notice period.
+- **Open items, written in `docs/MEETINGS.md`:** working days, delivery events from the mail provider, sending by e-mail, reduced notice by consent, required contents and notice kinds (each to verify with a local lawyer where law matters).
+
 ## 0.14.0 - not deployed yet (IST)
 
 The commit field names `72f51a5`, the parent of the commit that bumped the version. Release date: blank until it is deployed.

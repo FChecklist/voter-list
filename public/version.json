@@ -1,10 +1,16 @@
 {
   "product": "voter-list",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "72f51a5",
+  "commit": "f290815",
   "changes": [
+    {
+      "version": "0.15.0",
+      "commit": "f290815",
+      "releasedAt": null,
+      "notes": "Meetings (still dark, not live): the notice engine, first slice (MT-4). The Organizer can now type, for each kind of meeting, the most days between the notice and the meeting as well as the least, and how days are counted: calendar days, or clear days (neither the day the notice is sent nor the day of the meeting counts). No number is built into the code and nothing is filled in: a rule with only the least number of days behaves exactly as before (whole 24-hour days from the moment the notice is sent, no latest day). A notice outside the window is refused with a plain message that says the earliest and the latest allowed date; the same check runs for a postponement and for every new notice version, and dates are read in the list's own time zone, so a notice sent just after local midnight counts as sent on the next day. For each notice version (notice, postponement or cancellation) the list now keeps one row for each person entitled to it, with the state of the e-mail: sent, failed or not attempted. Meetings sends no e-mail today, so every row says not attempted, and nothing was added that sends or turns on any mail switch. The team sees who; a co-organizer sees them masked; the public page shows counts only. The Organizer can also record by hand that a notice was posted on the notice board, with the date and who recorded it. Migration 0023 (apply before the code), additive only. Not built and written down as open items, each to verify with a local lawyer where law matters: working days (they need holiday data), delivery events from the mail provider, sending the notice by e-mail from Meetings, reduced notice by consent, required contents of a notice, and notice kinds. Not deployed yet."
+    },
     {
       "version": "0.14.0",
       "commit": "72f51a5",
