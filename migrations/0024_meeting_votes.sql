@@ -47,6 +47,8 @@ CREATE TABLE mtg_vote_cast (
   weight_milli INTEGER NOT NULL CHECK (weight_milli >= 0),
   voter_pid   TEXT NOT NULL,                                       -- private code of the person who voted
   voted_at    INTEGER NOT NULL,
+  nonce       TEXT NOT NULL,                                       -- random; kept here only; the signed entry of the vote holds just the commitment, and the closing entry reveals the nonce
+  commitment  TEXT NOT NULL,                                       -- sha256 over motion, line, choice, weight and nonce
   PRIMARY KEY (motion_id, roll_row_id)
 );
 -- a vote can be put in only while the vote is open
@@ -57,3 +59,25 @@ CREATE TRIGGER trg_mtg_vote_cast_no_update BEFORE UPDATE ON mtg_vote_cast BEGIN 
 CREATE TRIGGER trg_mtg_vote_cast_no_delete BEFORE DELETE ON mtg_vote_cast
 WHEN (SELECT erased_at FROM societies WHERE id = OLD.society_id) IS NULL
 BEGIN SELECT RAISE(ABORT, 'a vote is final'); END;
+
+-- an amendment (and an amendment of an amendment) of a secret-ballot motion is a secret-ballot motion too; the flag is fixed once the motion is moved
+CREATE TRIGGER trg_mtg_motions_secret_inherited BEFORE INSERT ON mtg_motions
+WHEN NEW.amends_motion_id IS NOT NULL AND NEW.secrecy_required <> (SELECT secrecy_required FROM mtg_motions WHERE id = NEW.amends_motion_id)
+BEGIN SELECT RAISE(ABORT, 'an amendment keeps the secret-ballot flag of the motion it amends'); END;
+CREATE TRIGGER trg_mtg_motions_secret_fixed BEFORE UPDATE ON mtg_motions
+WHEN NEW.secrecy_required <> OLD.secrecy_required
+BEGIN SELECT RAISE(ABORT, 'the secret-ballot flag of a motion cannot be changed'); END;
+-- no new amendment while the motion it amends has its vote open
+CREATE TRIGGER trg_mtg_motions_no_amend_while_voting BEFORE INSERT ON mtg_motions
+WHEN NEW.amends_motion_id IS NOT NULL AND EXISTS (SELECT 1 FROM mtg_votes WHERE motion_id = NEW.amends_motion_id AND state = 'open')
+BEGIN SELECT RAISE(ABORT, 'the vote of the motion is open: no new amendment'); END;
+-- a vote is never opened for a secret-ballot motion, nor while an amendment is pending, and never closed (counted) while one is pending
+CREATE TRIGGER trg_mtg_votes_not_secret BEFORE INSERT ON mtg_votes
+WHEN (SELECT secrecy_required FROM mtg_motions WHERE id = NEW.motion_id) = 1
+BEGIN SELECT RAISE(ABORT, 'a secret-ballot motion cannot have an open vote'); END;
+CREATE TRIGGER trg_mtg_votes_amendments_first_open BEFORE INSERT ON mtg_votes
+WHEN EXISTS (SELECT 1 FROM mtg_motions WHERE amends_motion_id = NEW.motion_id AND status = 'moved')
+BEGIN SELECT RAISE(ABORT, 'amendments are decided before the motion'); END;
+CREATE TRIGGER trg_mtg_votes_amendments_first_close BEFORE UPDATE ON mtg_votes
+WHEN NEW.state = 'closed' AND EXISTS (SELECT 1 FROM mtg_motions WHERE amends_motion_id = OLD.motion_id AND status = 'moved')
+BEGIN SELECT RAISE(ABORT, 'amendments are decided before the motion'); END;

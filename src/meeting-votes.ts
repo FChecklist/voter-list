@@ -1,7 +1,8 @@
 // Open (named, not secret) electronic votes inside a meeting, one motion at a time.
 //   * The Organizer opens a motion's vote only while the meeting is open and the quorum is met; a motion the bye-laws mark as a secret ballot is refused.
 //   * A signed-in member who may vote on the newest final voter list votes for, against or abstains. One vote for each person (line of the list) and motion, final.
-//   * Nothing is counted while the vote is open. The Organizer closes it; the server adds up the weights and feeds the same majority logic as a typed result. The result is marked "counted".
+//   * Nothing is added up, and no choice or weight can be read by anyone, while the vote is open: the signed entry of a vote holds only a commitment (sha256 over motion, line, choice, weight and a random nonce kept in the database), the team sees only how many have voted, and only the voter sees their own choice.
+//     The Organizer closes it; the closing entry carries the per-vote detail (including each nonce) so anyone can recompute every commitment and the totals from the signed trail. The result is marked "counted".
 //   * A typed result (a show of hands) and a counted result are never mixed on one motion: a motion with a vote cannot take a typed result, and a typed motion cannot be voted.
 // Not here (open items): secret ballots, proxy votes, offline sealed ballots, a recorded vote on request.
 import { HttpError } from "./auth";
@@ -13,6 +14,7 @@ import { rollFor } from "./elections";
 import type { MemberCtx } from "./elections";
 import { seesFull, need, type StaffCtx } from "./store";
 import { maskName } from "./vendor/masking";
+import { randomHex, sha256Hex } from "./vendor/crypto";
 
 export const CHOICES = ["for", "against", "abstain"] as const;
 export type Choice = (typeof CHOICES)[number];
@@ -25,6 +27,10 @@ const uniqueIn = (err: unknown, what: RegExp) => what.test(String((err as Error)
 
 /** The weight one person's vote carries: the list's weight for their home when the list gives unequal weight, otherwise 1000 (one whole vote), as the Results product reads the list. */
 export const weightFor = (mode: "equal" | "unequal", weightMilli: number): number => (mode === "unequal" ? weightMilli : 1000);
+
+/** The commitment the signed entry of a vote holds: it hides the choice (a random nonce is part of it) and binds it, so the closing entry can reveal and anyone can check. */
+export const commitmentOf = (motionId: string, rollRowId: number, way: string, weightMilli: number, nonce: string): Promise<string> => sha256Hex(`voter-list/vote-commit/v1
+${motionId}|${rollRowId}|${way}|${weightMilli}|${nonce}`);
 
 /** The votes of one motion added up, by choice: people and weight (in thousandths). */
 export async function tallyOf(env: StaffCtx["env"], motionId: string): Promise<Tally> {
@@ -99,12 +105,15 @@ export async function closeVote(ctx: StaffCtx, meetingId: string, motionId: stri
     if (!v) throw new HttpError(404, MSG.voteNotOpen, "no_vote");
     if (v.state !== "open") throw new HttpError(409, MSG.voteClosedNow, "vote_closed");
     const q = await quorumNow(ctx, m); // a decision needs the quorum, now as when the vote was opened
+    if ((await ctx.env.DB.prepare("SELECT 1 AS x FROM mtg_motions WHERE amends_motion_id = ? AND status = 'moved'").bind(x.id).first())) throw new HttpError(409, MSG.voteAmendmentsPending, "amendments_first"); // the same rule as the typed path: amendments first
+    const cast = (await ctx.env.DB.prepare("SELECT roll_row_id, way, weight_milli, voter_pid, nonce, commitment FROM mtg_vote_cast WHERE motion_id = ? ORDER BY roll_row_id").bind(x.id).all<{ roll_row_id: number; way: Choice; weight_milli: number; voter_pid: string; nonce: string; commitment: string }>()).results;
     const t = await tallyOf(ctx.env, x.id);
     const outcome = passes(x.majority, t.for.milli, t.against.milli) ? "passed" : "not_passed";
     try {
       const seq = await commit(ctx.env, ctx.society.id, [
         guardExists(ctx.env, MSG.voteMeetingNotOpen, "SELECT 1 FROM mtg_meetings WHERE id = ? AND status = 'open'", m.id),
-        guardExists(ctx.env, MSG.conflict, "SELECT 1 WHERE (SELECT COUNT(*) FROM mtg_vote_cast WHERE motion_id = ?) = ?", x.id, t.cast), // a vote that landed after the count was read makes this try again
+        guardMissing(ctx.env, MSG.voteAmendmentsPending, "SELECT 1 FROM mtg_motions WHERE amends_motion_id = ? AND status = 'moved'", x.id), // an amendment moved at the same moment stops the close (the database refuses it as well)
+        guardExists(ctx.env, MSG.conflict, "SELECT 1 WHERE (SELECT COUNT(*) FROM mtg_vote_cast WHERE motion_id = ?) = ? AND (SELECT IFNULL(SUM(weight_milli), 0) FROM mtg_vote_cast WHERE motion_id = ?) = ?", x.id, t.cast, x.id, t.for.milli + t.against.milli + t.abstain.milli), // a vote that landed after the count was read makes this try again
         ctx.env.DB.prepare("UPDATE mtg_votes SET state = 'closed', closed_by = ?, closed_at = ? WHERE motion_id = ? AND state = 'open'").bind(pid, ctx.now, x.id), guardChanged(ctx.env, MSG.voteClosedNow),
         ctx.env.DB.prepare("UPDATE mtg_motions SET status = 'decided', closed_at = ? WHERE id = ? AND status = 'moved'").bind(ctx.now, x.id), guardChanged(ctx.env, MSG.motionDone),
         ctx.env.DB.prepare("INSERT INTO mtg_results (motion_id, society_id, meeting_id, method, for_count, against_count, abstain_count, counted_by_json, quorum_eligible, quorum_required, quorum_present, outcome, note, decided_at, decided_by, basis, for_weight_milli, against_weight_milli, abstain_weight_milli) VALUES (?, ?, ?, 'online', ?, ?, ?, '[]', ?, ?, ?, ?, 'Counted from the recorded votes.', ?, ?, 'counted', ?, ?, ?)")
@@ -113,13 +122,15 @@ export async function closeVote(ctx: StaffCtx, meetingId: string, motionId: stri
         meeting: m.id, motion: x.id, n: x.number, basis: "counted", majority: x.majority, outcome, cast: t.cast,
         for: t.for.people, against: t.against.people, abstain: t.abstain.people, forWeightMilli: t.for.milli, againstWeightMilli: t.against.milli, abstainWeightMilli: t.abstain.milli,
         quorum: { eligible: q.eligible, required: q.required, present: q.present },
+        // the per-vote detail is written only now, when the vote is closed; each line can be checked against its vote.cast entry with commitmentOf(motion, line, choice, weight, nonce)
+        votes: cast.map((c) => ({ line: c.roll_row_id, pid: c.voter_pid, choice: c.way, weightMilli: c.weight_milli, nonce: c.nonce, commitment: c.commitment })),
       }, ctx.now);
       return { vote: await staffView(ctx, m, x), audit: seq };
     } catch (e) { if (attempt < 3 && e instanceof HttpError && e.code === "conflict") continue; throw e; }
   }
 }
 
-/** What the team sees. While the vote is open: only how many have voted. After it closes: the totals and who voted which way (names masked for a co-organizer). Nothing is added up before then. */
+/** What the team sees. While the vote is open: only how many have voted (no choice, no weight, no total). After it closes: the totals and who voted which way (names masked for a co-organizer). Nothing is added up before then. */
 async function staffView(ctx: Pick<StaffCtx, "env" | "society" | "role">, m: MeetingRow, x: MotionLite) {
   const v = await voteOf(ctx.env, x.id);
   if (!v) return null;
@@ -156,12 +167,12 @@ async function memberContext(m: MemberCtx, meetingId: string, motionId: string) 
 export async function memberVoteView(m: MemberCtx, meetingId: string, motionId: string) {
   const { meeting, x, v } = await memberContext(m, meetingId, motionId);
   const homes = await rollFor(m.env, { roll_pub_id: v.pub_id }, m.email);
-  const done = new Set((await m.env.DB.prepare("SELECT roll_row_id FROM mtg_vote_cast WHERE motion_id = ?").bind(x.id).all<{ roll_row_id: number }>()).results.map((r) => r.roll_row_id));
+  const mine = new Map((await m.env.DB.prepare("SELECT roll_row_id, way FROM mtg_vote_cast WHERE motion_id = ? AND voter_pid = ?").bind(x.id, await pseudonym(m.env, m.email)).all<{ roll_row_id: number; way: Choice }>()).results.map((r) => [r.roll_row_id, r.way] as const)); // only this person's own votes are read back to them
   const open = v.state === "open" && meeting.status === "open";
   return {
     motion: { n: x.number, text: x.text }, state: v.state, notSecret: true, notice: MSG.notSecret, choices: [...CHOICES],
     howTo: "To vote, send choice (for, against or abstain) and understandsNotSecret: true. If this e-mail ID stands for more than one home, also send rollId. A vote is final.",
-    onList: homes.length > 0, canVoteNow: open, homes: homes.map((h) => ({ rollId: h.id, unit: pubUnit(h.unit), voted: done.has(h.id) })),
+    onList: homes.length > 0, canVoteNow: open, homes: homes.map((h) => ({ rollId: h.id, unit: pubUnit(h.unit), voted: mine.has(h.id), choice: mine.get(h.id) ?? null })),
   };
 }
 export async function castVote(m: MemberCtx, meetingId: string, motionId: string, raw: unknown) {
@@ -185,12 +196,13 @@ export async function castVote(m: MemberCtx, meetingId: string, motionId: string
   const interested = (await m.env.DB.prepare("SELECT voter_id FROM mtg_interests WHERE motion_id = ?").bind(x.id).all<{ voter_id: string }>()).results.map((r) => r.voter_id);
   if (interested.some((id) => { const l = roll.get(id); return !!l && l.row.unitKey === line.unit_key && l.row.email.trim().toLowerCase() === line.email.trim().toLowerCase(); })) throw new HttpError(409, MSG.voteInterest, "interest");
   const weight = weightFor(v.weight_mode, line.weight_milli), pid = await pseudonym(m.env, m.email);
+  const nonce = randomHex(16), commitment = await commitmentOf(x.id, line.id, choice, weight, nonce);
   try {
     await commit(m.env, m.society.id, [
       guardExists(m.env, MSG.voteMeetingNotOpen, "SELECT 1 FROM mtg_meetings WHERE id = ? AND status = 'open'", meeting.id),
       guardExists(m.env, MSG.voteClosedNow, "SELECT 1 FROM mtg_votes WHERE motion_id = ? AND state = 'open'", x.id),
-      m.env.DB.prepare("INSERT INTO mtg_vote_cast (motion_id, roll_row_id, society_id, way, weight_milli, voter_pid, voted_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(x.id, line.id, m.society.id, choice, weight, pid, m.now),
-    ], "vote.cast", { pid, role: "voter" }, { meeting: meeting.id, motion: x.id, n: x.number, choice, weightMilli: weight, secret: false }, m.now);
+      m.env.DB.prepare("INSERT INTO mtg_vote_cast (motion_id, roll_row_id, society_id, way, weight_milli, voter_pid, voted_at, nonce, commitment) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(x.id, line.id, m.society.id, choice, weight, pid, m.now, nonce, commitment),
+    ], "vote.cast", { pid, role: "voter" }, { meeting: meeting.id, motion: x.id, n: x.number, commitment, secret: false } /* no choice and no weight: they are revealed in the closing entry */, m.now);
   } catch (e) {
     if (uniqueIn(e, /mtg_vote_cast/)) throw new HttpError(409, MSG.voteDone, "already_voted");
     if (/this vote is not open/i.test(String((e as Error)?.message ?? e))) throw new HttpError(409, MSG.voteClosedNow, "vote_closed");

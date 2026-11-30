@@ -93,8 +93,8 @@ export async function moveMotion(ctx: StaffCtx, meetingId: string, raw: unknown)
   const text = words(input.text, "the motion", 2, 1000);
   const majority = oneOf(input.majority, MAJORITY, MSG.badMajority);
   if (input.secretBallot !== undefined && typeof input.secretBallot !== "boolean") throw new HttpError(400, MSG.badSecretFlag, "bad_value");
-  const secret = input.secretBallot === true;
-  if (secret && !(await voteTablesExist(ctx.env))) throw new HttpError(409, MSG.votesNotReady, "not_ready");
+  let secret = input.secretBallot === true;
+  const votesReady = await voteTablesExist(ctx.env);
   const roll = await rollOf(ctx);
   const moverId = String(input.moverVoterId ?? "").slice(0, 60), seconderId = String(input.seconderVoterId ?? "").slice(0, 60);
   const mover = roll.get(moverId), seconder = roll.get(seconderId);
@@ -107,7 +107,10 @@ export async function moveMotion(ctx: StaffCtx, meetingId: string, raw: unknown)
     if (amends.status !== "moved") throw new HttpError(409, MSG.amendDone, "amend_done");
     if (amends.amends_motion_id) throw new HttpError(409, MSG.oneLevel, "one_level");
     if (amends.item_id !== item.id) throw new HttpError(409, MSG.amendOther, "amend_other");
+    if (amends.secrecy_required) secret = true; // an amendment of a secret-ballot motion is a secret-ballot motion, whatever the request says
+    if (votesReady && (await ctx.env.DB.prepare("SELECT 1 AS x FROM mtg_votes WHERE motion_id = ? AND state = 'open'").bind(amends.id).first())) throw new HttpError(409, MSG.amendWhileVote, "vote_open");
   }
+  if (secret && !votesReady) throw new HttpError(409, MSG.votesNotReady, "not_ready");
   const fp = await fingerprintOf({ text, item: item.id, majority, mover: moverId, seconder: seconderId, amends: amends?.id ?? null, ...(secret ? { secretBallot: true } : {}) }); // an old motion has no such field, so its fingerprint is as it was
   const pid = await pseudonym(ctx.env, ctx.email);
   for (let attempt = 0; ; attempt++) {
@@ -116,6 +119,7 @@ export async function moveMotion(ctx: StaffCtx, meetingId: string, raw: unknown)
       await commit(ctx.env, ctx.society.id, [
         guardExists(ctx.env, MSG.needMotionOpen, "SELECT 1 FROM mtg_meetings WHERE id = ? AND status = 'open'", m.id),
         ...(amends ? [guardExists(ctx.env, MSG.amendDone, "SELECT 1 FROM mtg_motions WHERE id = ? AND status = 'moved'", amends.id)] : []),
+        ...(amends && votesReady ? [guardMissing(ctx.env, MSG.amendWhileVote, "SELECT 1 FROM mtg_votes WHERE motion_id = ? AND state = 'open'", amends.id)] : []),
         ctx.env.DB.prepare("INSERT INTO mtg_motions (id, society_id, meeting_id, item_id, number, text, mover_voter_id, seconder_voter_id, majority, amends_motion_id, status, withdrawn_reason, created_by, created_at" + (secret ? ", secrecy_required" : "") + ") SELECT ?, ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, ?, ?, ?, ?, 'moved', '', ?, ?" + (secret ? ", 1" : "") + " FROM mtg_motions WHERE meeting_id = ?")
           .bind(id, ctx.society.id, m.id, item.id, text, moverId, seconderId, majority, amends?.id ?? null, pid, ctx.now, m.id),
       ], "motion.moved", await actorOf(ctx), { meeting: m.id, motion: id, item: item.id, majority, amends: amends?.id ?? null, mover: await voterCode(ctx, mover), seconder: await voterCode(ctx, seconder), fingerprint: fp, ...(secret ? { secretBallot: true } : {}) }, ctx.now);

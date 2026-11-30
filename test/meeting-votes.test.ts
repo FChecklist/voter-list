@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { MEETING_MESSAGES } from "../src/meeting-messages";
 import { passes } from "../src/meeting-motions";
-import { weightFor } from "../src/meeting-votes";
+import { commitmentOf, weightFor } from "../src/meeting-votes";
 import { verifyAudit } from "../src/audit";
 import { enrolVoter, makeHarness, newList, waiting, type Harness, type Jar } from "./harness";
 
@@ -123,12 +123,12 @@ describe("an open vote is named, says so before the vote, and is final", () => {
     const w = await world(); const x = await motionId(w);
     need(await openV(w, x), 201); need(await cast(w, x, "asha", "for"), 201);
     const row = w.h.raw.query("SELECT roll_row_id, society_id FROM mtg_vote_cast").get() as { roll_row_id: number; society_id: string };
-    const ins = () => w.h.raw.query("INSERT INTO mtg_vote_cast (motion_id, roll_row_id, society_id, way, weight_milli, voter_pid, voted_at) VALUES (?, ?, ?, 'against', 1000, 'p', 1)").run(x, row.roll_row_id, row.society_id);
+    const ins = () => w.h.raw.query("INSERT INTO mtg_vote_cast (motion_id, roll_row_id, society_id, way, weight_milli, voter_pid, voted_at, nonce, commitment) VALUES (?, ?, ?, 'against', 1000, 'p', 1, 'n', 'c')").run(x, row.roll_row_id, row.society_id);
     expect(ins).toThrow(/UNIQUE/);
     expect(() => w.h.raw.query("UPDATE mtg_vote_cast SET way = 'against'").run()).toThrow(/final/);
     expect(() => w.h.raw.query("DELETE FROM mtg_vote_cast").run()).toThrow(/final/);
     need(await closeV(w, x), 200);
-    expect(() => w.h.raw.query("INSERT INTO mtg_vote_cast (motion_id, roll_row_id, society_id, way, weight_milli, voter_pid, voted_at) VALUES (?, 99999, ?, 'for', 1000, 'p', 1)").run(x, row.society_id)).toThrow(/not open/);
+    expect(() => w.h.raw.query("INSERT INTO mtg_vote_cast (motion_id, roll_row_id, society_id, way, weight_milli, voter_pid, voted_at, nonce, commitment) VALUES (?, 99999, ?, 'for', 1000, 'p', 1, 'n', 'c')").run(x, row.society_id)).toThrow(/not open/);
   });
 });
 
@@ -452,6 +452,105 @@ describe("what the public sees, the signed log, and erasing the list", () => {
     expect((await h.call("POST", `/api/lists/${sid}/meetings/${m.id}/motions/none/vote/open`, {}, jar)).json.code).toBe("not_ready");
     need(await h.call("POST", `/api/lists/${sid}/erase`, { confirm: "ERASE" }, jar), 200);
     expect(count(h, "SELECT COUNT(*) AS n FROM mtg_meetings")).toBe(0);
+  });
+});
+
+const RAW_AMENDMENT = "INSERT INTO mtg_motions (id, society_id, meeting_id, item_id, number, text, mover_voter_id, seconder_voter_id, majority, amends_motion_id, status, withdrawn_reason, created_by, created_at, secrecy_required) SELECT ?, society_id, meeting_id, item_id, 99, text, mover_voter_id, seconder_voter_id, majority, id, 'moved', '', created_by, created_at, ? FROM mtg_motions WHERE id = ?";
+const RAW_VOTE = "INSERT INTO mtg_votes (motion_id, society_id, meeting_id, pub_id, weight_mode, state, quorum_eligible, quorum_required, quorum_present, opened_by, opened_at) SELECT id, society_id, meeting_id, (SELECT id FROM publications LIMIT 1), 'equal', 'open', 1, 1, 1, 'p', 1 FROM mtg_motions WHERE id = ?";
+const entries = (h: Harness, type: string) => (h.raw.query("SELECT entry_json FROM audit_entries WHERE type = ? ORDER BY seq").all(type) as { entry_json: string }[]).map((r) => JSON.parse(r.entry_json));
+const AM = { text: "That the budget is approved with the repair fund raised." };
+
+describe("audit fixes: nothing readable shows choices while the vote is open (B1)", () => {
+  test("the signed vote.cast entry holds a commitment only; staff, co-organizer, export and member views show no choice or weight while open", async () => {
+    const w = await world({ weights: { "A-1": "2", "B-2": "1", "C-3": "1", "D-4": "1" } }); const x = await motionId(w);
+    need(await openV(w, x), 201); need(await cast(w, x, "asha", "for"), 201); need(await cast(w, x, "bharat", "against"), 201);
+    const casts = entries(w.h, "vote.cast");
+    expect(casts.length).toBe(2);
+    for (const e of casts) {
+      const d = JSON.stringify(e);
+      expect(d).not.toMatch(/choice|weight|"way"|"for"|"against"|"abstain"/i);
+      expect(d).toMatch(/[0-9a-f]{64}/);
+      for (const way of ["for", "against", "abstain"]) for (const wt of [1000, 2000, 4000]) for (const row of [1, 2, 3, 4]) expect(d).not.toContain(await commitmentOf(x, row, way, wt, "")); // not guessable without the nonce
+    }
+    const exp = await w.h.call("GET", `/api/lists/${w.sid}/audit/export.json`, undefined, w.jar);
+    for (const view of [await w.h.call("GET", xurl(w, x, "/vote"), undefined, w.jar), await w.h.call("GET", xurl(w, x, "/vote"), undefined, w.coJar), exp, await w.h.call("GET", `/api/lists/${w.sid}/audit?limit=200`, undefined, w.coJar)]) {
+      expect(view.status).toBe(200);
+      const open = view.json?.vote;
+      if (open) { expect(open.totals).toBeNull(); expect(open.votes).toEqual([]); expect(open.cast).toBe(2); }
+      expect(view.text).not.toMatch(/"choice":|WeightMilli|"weightMilli":(1000|2000)/);
+    }
+    // the voter still sees their own vote, and nobody else's
+    expect(need(await w.h.call("GET", murl(w, x), undefined, w.members.asha), 200).homes[0]).toMatchObject({ voted: true, choice: "for" });
+    expect(need(await w.h.call("GET", murl(w, x), undefined, w.members.chitra), 200).homes[0]).toMatchObject({ voted: false, choice: null });
+  });
+
+  test("after the close, the closing entry lets anyone recompute every commitment and the totals from the signed trail", async () => {
+    const w = await world({ weights: { "A-1": "2", "B-2": "1", "C-3": "1", "D-4": "1" } }); const x = await motionId(w);
+    need(await openV(w, x), 201); need(await cast(w, x, "asha", "for"), 201); need(await cast(w, x, "bharat", "against"), 201); need(await cast(w, x, "chitra", "abstain"), 201);
+    need(await closeV(w, x), 200);
+    const closed = entries(w.h, "vote.closed")[0]; const cs = entries(w.h, "vote.cast").map((e) => e.payload.commitment as string);
+    const votes = closed.payload.votes as Array<{ line: number; choice: string; weightMilli: number; nonce: string; commitment: string }>;
+    expect(votes.length).toBe(3);
+    for (const v of votes) { expect(await commitmentOf(x, v.line, v.choice, v.weightMilli, v.nonce)).toBe(v.commitment); expect(cs).toContain(v.commitment); }
+    expect([...cs].sort()).toEqual(votes.map((v) => v.commitment).sort());
+    const sum = (c: string) => votes.filter((v) => v.choice === c).reduce((a, v) => a + v.weightMilli, 0);
+    expect([sum("for"), sum("against"), sum("abstain")]).toEqual([closed.payload.forWeightMilli, closed.payload.againstWeightMilli, closed.payload.abstainWeightMilli]);
+    expect((await verifyAudit(w.h.env, w.sid)).ok).toBe(true);
+  });
+});
+
+describe("audit fixes: amendments of a secret-ballot motion (B2)", () => {
+  test("an amendment inherits the secret flag whatever the request says, and cannot be opened for an open vote", async () => {
+    const w = await world(); const x = await motionId(w, 1, { secretBallot: true });
+    const am = need(await move(w, 1, { amendsMotionId: x, ...AM, moverVoterId: w.v.chitra, seconderVoterId: w.v.dev, secretBallot: false }), 201).motion;
+    expect(am.secretBallot).toBe(true);
+    expect(count(w.h, "SELECT secrecy_required AS n FROM mtg_motions WHERE id = ?", am.id)).toBe(1);
+    const r = await openV(w, am.id); expect(r.status).toBe(409); expect(r.json.code).toBe("secret_needed");
+    expect(count(w.h, "SELECT COUNT(*) AS n FROM mtg_votes")).toBe(0);
+    const y = await motionId(w, 2); const am2 = need(await move(w, 2, { amendsMotionId: y, ...AM, moverVoterId: w.v.chitra, seconderVoterId: w.v.dev }), 201).motion;
+    expect(am2.secretBallot).toBe(false); // an amendment of an ordinary motion is not secret
+  });
+  test("the database refuses an amendment (or an amendment of an amendment) with another flag, and a changed flag", async () => {
+    const w = await world(); const x = await motionId(w, 1, { secretBallot: true });
+    expect(() => w.h.raw.query(RAW_AMENDMENT).run("mot_raw", 0, x)).toThrow(/keeps the secret-ballot flag/);
+    w.h.raw.query(RAW_AMENDMENT).run("mot_raw", 1, x); // the same flag is allowed
+    expect(() => w.h.raw.query(RAW_AMENDMENT.replace("99,", "100,")).run("mot_raw2", 0, "mot_raw")).toThrow(/keeps the secret-ballot flag/); // an amendment of an amendment
+    expect(() => w.h.raw.query("UPDATE mtg_motions SET secrecy_required = 0 WHERE id = ?").run(x)).toThrow(/cannot be changed/);
+  });
+  test("the database refuses an open vote for a secret-ballot motion", async () => {
+    const w = await world(); const x = await motionId(w, 1, { secretBallot: true });
+    expect(() => w.h.raw.query(RAW_VOTE).run(x)).toThrow(/secret-ballot motion cannot have an open vote/);
+  });
+});
+
+describe("audit fixes: amendments and an open vote (B3)", () => {
+  test("no new amendment while the vote of the motion is open, in the code and in the database", async () => {
+    const w = await world(); const x = await motionId(w);
+    need(await openV(w, x), 201);
+    const before = count(w.h, "SELECT COUNT(*) AS n FROM mtg_motions");
+    const r = await move(w, 1, { amendsMotionId: x, ...AM, moverVoterId: w.v.chitra, seconderVoterId: w.v.dev });
+    expect(r.status).toBe(409); expect(r.json.code).toBe("vote_open");
+    expect(count(w.h, "SELECT COUNT(*) AS n FROM mtg_motions")).toBe(before);
+    expect(() => w.h.raw.query(RAW_AMENDMENT).run("mot_raw", 0, x)).toThrow(/no new amendment/);
+  });
+  test("closing refuses to decide the motion while an amendment is pending (code, guarded batch, database); the vote stays open and withdrawing ends it", async () => {
+    const w = await world(); const x = await motionId(w);
+    need(await openV(w, x), 201); need(await cast(w, x, "asha", "for"), 201);
+    w.h.raw.exec("DROP TRIGGER trg_mtg_motions_no_amend_while_voting"); // an amendment that slipped in at the same moment as the vote opened
+    w.h.raw.query(RAW_AMENDMENT).run("mot_raw", 0, x);
+    const r = await closeV(w, x); expect(r.status).toBe(409); expect(r.json.code).toBe("amendments_first"); expect(r.text).toMatch(/Decide the amendments first/);
+    expect(count(w.h, "SELECT COUNT(*) AS n FROM mtg_results")).toBe(0);
+    expect((w.h.raw.query("SELECT status FROM mtg_motions WHERE id = ?").get(x) as any).status).toBe("moved");
+    expect((w.h.raw.query("SELECT state FROM mtg_votes WHERE motion_id = ?").get(x) as any).state).toBe("open");
+    expect(() => w.h.raw.query("UPDATE mtg_votes SET state = 'closed', closed_by = 'p', closed_at = 1 WHERE motion_id = ?").run(x)).toThrow(/amendments are decided before the motion/);
+    need(await w.h.call("POST", xurl(w, x, "/withdraw"), { reason: "Taken back for now" }, w.jar), 200);
+    expect((w.h.raw.query("SELECT state FROM mtg_votes WHERE motion_id = ?").get(x) as any).state).toBe("void");
+    expect(count(w.h, "SELECT COUNT(*) AS n FROM mtg_results")).toBe(0);
+  });
+  test("a vote is not opened in the database while an amendment is pending", async () => {
+    const w = await world(); const x = await motionId(w);
+    need(await move(w, 1, { amendsMotionId: x, ...AM, moverVoterId: w.v.chitra, seconderVoterId: w.v.dev }), 201);
+    expect(() => w.h.raw.query(RAW_VOTE).run(x)).toThrow(/amendments are decided before the motion/);
   });
 });
 
