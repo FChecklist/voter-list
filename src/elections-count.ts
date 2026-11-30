@@ -192,7 +192,13 @@ export async function runCount(env: Env, now: number, society: SocietyRow, actor
     eventStmt(env, society.id, e.id, now, recount ? "election.recounted" : "election.counted", ROLE_WORDS[actor.role] ?? actor.role, recount ? `The votes were counted again (count ${no}). Reason: ${reason}` : "The votes were counted (count 1)."),
   ];
   try { await commit(env, society.id, stmts, recount ? "election.recounted" : "election.counted", { pid: by, role: actor.role }, { election: e.id, count: no, fingerprint, reconciled: rec.ok ? 1 : 0 }, now); }
-  catch (err) { if (uniqueIn(err, "el_counts")) throw new HttpError(409, EL.alreadyCounted, "conflict"); throw err; }
+  catch (err) {
+    if (uniqueIn(err, "el_counts")) throw new HttpError(409, EL.alreadyCounted, "conflict");
+    // The election moved between the read above and this write (for example the last signature declared it): the batch guard says "changed at the same moment" (409 "conflict"). Say what happened instead: look again, and if
+    // the result is declared (or the election was cancelled) answer exactly as a request that came a moment later would. Nothing was written either way.
+    if (err instanceof HttpError && err.code === "conflict") { const now2 = await getElection(env, society.id, eid, now); assertNotCancelled(now2); if (now2.status === "declared") throw new HttpError(409, EL.declared, "declared"); }
+    throw err;
+  }
   return { count: no, kind: recount ? "recount" : "first", fingerprint, reconciled: rec.ok, problems: rec.problems, result: viewResults(results) };
 }
 

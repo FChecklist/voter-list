@@ -571,7 +571,7 @@ describe("MT-8: no wording of the vendored library reaches a person", () => {
     expect(readFileSync("src/meeting-signing.ts", "utf8")).toMatch(/refuse\(out\.reason/); expect(readFileSync("src/election-signing.ts", "utf8")).toMatch(/refuse\(out\.reason/); // the refusal words are the service's own (REFUSAL), chosen by the reason
     // no other source imports the library, so nothing else can pass its text on
     const users = filesUnder("src", /\.ts$/).filter((f) => !f.replace(/\\/g, "/").startsWith("src/vendor/") && /vendor\/signoff/.test(readFileSync(f, "utf8"))).map((f) => f.replace(/\\/g, "/")).sort();
-    expect(users).toEqual(["src/election-signing-store.ts", "src/election-signing.ts", "src/meeting-signing-store.ts", "src/meeting-signing.ts"]);
+    expect(users).toEqual(["src/election-signing-store.ts", "src/election-signing.ts", "src/meeting-minutes-sign-store.ts", "src/meeting-minutes-sign.ts", "src/meeting-signing-store.ts", "src/meeting-signing.ts"]);
   });
   test("a whole signing, with every kind of refusal, shows no word of the library in any answer, page, report, mail, log entry or status", async () => {
     const w = await world(); const m = await decidedMeeting(w); ok(await ask(w, m.mid, { threshold: 2 }), 201);

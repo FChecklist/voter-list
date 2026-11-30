@@ -56,7 +56,7 @@
     if (!S.mid) { S.open = "setup"; draw(); return; }
     S.d = await api("GET", `/api/lists/${S.sid}/meetings/${S.mid}`);
     S.motions = (await api("GET", `/api/lists/${S.sid}/meetings/${S.mid}/decisions`)).motions;
-    S.mins = await api("GET", `/api/lists/${S.sid}/meetings/${S.mid}/minutes`);
+    S.mins = await api("GET", `/api/lists/${S.sid}/meetings/${S.mid}/minutes`, undefined, { fresh: true }); // read fresh: it is read again right after the page's own write
     for (const x of S.motions) if (x.status === "moved") { try { S.votes[x.id] = (await api("GET", `/api/lists/${S.sid}/meetings/${S.mid}/motions/${x.id}/vote`)).vote; } catch (e) { S.votes[x.id] = null; } }
     S.open = plan().find((s) => s.state === "now")?.key || "setup";
     draw();
@@ -161,7 +161,7 @@
     back.addEventListener("click", () => { S.ask = null; draw(); window.VL.focusStep(key); });
     return [el("div", { class: "note warn", id: id + "-ask" }, el("p", {}, el("b", {}, question)), lines.map((t) => el("p", {}, t))), err, el("div", { class: "row" }, yes, back)];
   }
-  const askFor = (kind, extra) => { S.ask = { kind, ...(extra || {}) }; draw(); window.VL.focusStep(({ notice: "notice", sign: "sign", close: "close" })[kind]); };
+  const askFor = (kind, extra) => { S.ask = { kind, ...(extra || {}) }; draw(); window.VL.focusStep(({ notice: "notice", sign: "sign", close: "close", circ: "minutes", msign: "minutes" })[kind]); };
 
   // ------------------------------------------------------------------------------------------------ the steps
   function setupBody() {
@@ -372,8 +372,41 @@
     const kids = [statusLine("minutes")], mn = S.mins, vs = mn.versions;
     if (vs.length) kids.push(el("ul", {}, vs.map((v) => el("li", {}, `Version ${v.version}: ${v.statusText}. ${v.sourceText}.`))));
     if (mn.latest) kids.push(el("p", { class: "small", id: "min-body", style: "white-space:pre-wrap" }, mn.latest.body));
+    // MT-7: what the rule asked for and what has happened (shown only when the Organizer typed a rule, or minutes were sent or signed)
+    const cr = mn.circulation, sg = mn.signing, rl = mn.rule;
+    if (cr && cr.deadline) kids.push(el("p", { class: cr.deadline.state === "overdue" || cr.deadline.state === "circulated_late" ? "note warn" : "note", id: "min-deadline" }, cr.deadline.text));
+    if (cr) kids.push(el("p", { class: "small", id: "min-circ-count" }, `Sent to ${cr.sent} of ${cr.entitled} members who have an e-mail ID${cr.failed ? ". Not sent: " + cr.failed : ""}${cr.left ? ". Still to send: " + cr.left : ""}.`));
+    if (sg && sg.asked) {
+      kids.push(el("p", { id: "min-sign-state" }, sg.stateText), el("p", { class: "small" }, `${sg.threshold} of ${sg.askedCount} needed. Signed ${sg.counts.signed}, declined ${sg.counts.declined}, waiting ${sg.counts.waiting}.`));
+      if (sg.signers) kids.push(el("ul", {}, sg.signers.map((x) => el("li", {}, `${x.label}: ${x.state}${x.reason ? ". Reason: " + x.reason : ""}`))));
+      if (sg.words) kids.push(el("p", { class: "note warn" }, sg.words));
+    } else if (sg) kids.push(el("p", { class: "small", id: "min-sign-state" }, sg.stateText));
     if (!canRun()) return kids;
     const err = window.VL.err(), latest = mn.latest;
+    if (canSetup() && S.ask && S.ask.kind === "circ") {
+      const n = Math.min(cr ? cr.left || 0 : 0, cr ? cr.perPress : 25) || (cr ? 0 : 25);
+      kids.push(...confirmPanel("minutes", "circ", `Send the minutes of ${meetingName()} to the members now?`,
+        [`An e-mail with a personal link goes to ${n ? "up to " + n : "the"} members who have an e-mail ID and were not sent this version yet. The link shows only these minutes.`, "Nobody is sent the same version twice. Once sent, it cannot be taken back on this page."], "Yes, send the minutes",
+        (e2, yes) => act("minutes", e2, yes, () => api("POST", `/api/lists/${S.sid}/meetings/${S.mid}/minutes/${S.ask.id}/circulate`, {}), "The minutes were sent.")));
+      return kids;
+    }
+    if (canSetup() && S.ask && S.ask.kind === "msign") {
+      kids.push(...confirmPanel("minutes", "msign", `Ask the signers of the minutes of ${meetingName()} now?`,
+        [`An e-mail with a personal link and a code goes to each person named in the signing roles (${(rl && rl.signRoles ? rl.signRoles.map((x) => x.roleText).join(", ") : "")}). Their e-mail IDs are not shown here.`, "Once sent, it cannot be taken back on this page."], "Yes, ask the signers",
+        (e2, yes) => act("minutes", e2, yes, () => api("POST", `/api/lists/${S.sid}/meetings/${S.mid}/minutes/${S.ask.id}/signing`, { deadline: S.ask.deadline }), "The signers were asked. Each one gets a personal link by e-mail.", /^ms-/)));
+      return kids;
+    }
+    if (canSetup() && latest && latest.status === "draft" && S.d.meeting.status === "closed" && !(latest.source === "ai" && !latest.acceptedAt)) {
+      const cb = el("button", { class: "btn brass", type: "button", id: "min-circ" }, "Send the minutes to the members");
+      cb.addEventListener("click", () => { S.ask = { kind: "circ", id: latest.id }; draw(); window.VL.focusStep("minutes"); });
+      kids.push(cb);
+      if (rl && rl.signRoles && rl.signRoles.length) {
+        const dl = el("input", { id: "ms-dl", type: "datetime-local" }), sb = el("button", { class: "btn brass", type: "button", id: "min-sign-ask" }, sg && sg.asked ? "Ask the signers again" : "Ask the signers to sign these minutes");
+        sb.addEventListener("click", () => { S.ask = { kind: "msign", id: latest.id, deadline: dl.value }; draw(); window.VL.focusStep("minutes"); });
+        kids.push(...field("ms-dl", `Signers answer before (${rl.signRoles.map((x) => x.roleText).join(", ")}; ${rl.signThreshold} must sign)`, dl), sb);
+      }
+    }
+    if (canSetup() && S.d.meeting.status === "closed") kids.push(rulesForm(err, rl));
     if (latest && latest.status === "draft" && latest.source === "ai" && !latest.acceptedAt) {
       const b = el("button", { class: "btn brass", type: "button", id: "min-accept" }, "Mark as read by a person");
       b.addEventListener("click", () => act("minutes", err, b, () => api("POST", `/api/lists/${S.sid}/meetings/${S.mid}/minutes/${latest.id}/accept`, {}), "The draft was accepted."));
@@ -390,6 +423,20 @@
     kids.push(el("form", { novalidate: true, on: { submit: (e) => { e.preventDefault(); act("minutes", err, btn, () => api("POST", `/api/lists/${S.sid}/meetings/${S.mid}/minutes`, { body: body.value, source: src.value, ...(vs.length ? { reason: why.value.trim() } : {}) }), "The minutes were saved.", /^min-(text|src|why)$/); } } },
       el("h3", {}, vs.length ? "A corrected version" : "Write the minutes"), field("min-text", "The minutes", body), field("min-src", "Who wrote the draft", src), vs.length ? field("min-why", "Why it changed", why) : null, err, el("div", { class: "row" }, btn)));
     return kids;
+  }
+
+  // The Organizer's rule for the minutes of this kind of meeting: every number is optional, and nothing is assumed.
+  const MROLES = [["chair", "Chair"], ["secretary", "Secretary"], ["validated_by", "Validated by"], ["supervised_by", "Supervised by"]];
+  function rulesForm(err, rl) {
+    const days = num("mr-days", { max: "365", value: rl && rl.circulateDays !== null && rl.circulateDays !== undefined ? String(rl.circulateDays) : "" });
+    const picks = MROLES.map(([k, t]) => [k, t, el("select", { id: "mr-" + k }, opts([["no", "Does not sign"], ["yes", "Signs"]], rl && rl.signRoles && rl.signRoles.some((x) => x.role === k) ? "yes" : "no"))]);
+    const th = num("mr-th", { min: "1", max: "10", value: rl && rl.signThreshold ? String(rl.signThreshold) : "" });
+    const btn = el("button", { class: "btn ghost", type: "submit", id: "mr-go" }, "Save the rules for the minutes");
+    return el("form", { novalidate: true, on: { submit: (e) => { e.preventDefault(); act("minutes", err, btn, () => api("PUT", `/api/lists/${S.sid}/meetings/minutes-rules/${S.d.meeting.type}`, { circulateDays: intOrUndef(days.value), signRoles: picks.filter((p) => p[2].value === "yes").map((p) => p[0]), signThreshold: intOrUndef(th.value) }), "The rules for the minutes were saved.", /^mr-/); } } },
+      el("h3", {}, "Rules for the minutes"), el("p", { class: "tiny muted" }, LAWYER),
+      field("mr-days", "Days after the meeting ends to circulate the minutes (leave empty for no deadline)", days),
+      ...picks.flatMap(([k, t, sel]) => field("mr-" + k, t, sel)),
+      field("mr-th", "How many of them must sign before approval (leave empty and choose nobody for no signing)", th), err, el("div", { class: "row" }, btn));
   }
 
   function signBody() {

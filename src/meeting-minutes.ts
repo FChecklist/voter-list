@@ -8,6 +8,7 @@ import { fingerprintOf, longText, meetingOf, needMeet, noControls, notErased, on
 import { need, seesFull, type StaffCtx } from "./store";
 import { maskEmail, maskName } from "./vendor/masking";
 import { squeeze } from "./text";
+import { approvalGate, minutesExtras } from "./meeting-minutes-sign";
 
 export interface MinutesRow { id: string; society_id: string; meeting_id: string; version: number; body: string; source: "human" | "ai"; status: "draft" | "approved"; supersedes_id: string | null; reason: string; fingerprint: string; created_by: string; created_at: number; accepted_by: string | null; accepted_at: number | null; approved_by: string | null; approved_at: number | null; approved_in_meeting_id: string | null }
 interface ActionRow { id: string; society_id: string; meeting_id: string; motion_id: string | null; text: string; owner_name: string; owner_email: string; due_date: string; status: "open" | "done" | "dropped"; created_by: string; created_at: number; updated_at: number }
@@ -29,7 +30,8 @@ export async function listMinutes(ctx: StaffCtx, meetingId: string) {
   const rows = await minutesOfMeeting(ctx, m.id);
   const approved = [...rows].reverse().find((r) => r.status === "approved") ?? null;
   const latest = rows[rows.length - 1] ?? null;
-  return { versions: rows.map((r) => viewMinutes(r, false)), latest: latest ? viewMinutes(latest) : null, approved: approved ? viewMinutes(approved) : null };
+  // MT-7: the rule, the circulation and the signing appear only when the Organizer typed a rule or something was sent or signed, so a list with none keeps exactly this shape
+  return { versions: rows.map((r) => viewMinutes(r, false)), latest: latest ? viewMinutes(latest) : null, approved: approved ? viewMinutes(approved) : null, ...(await minutesExtras(ctx, m, latest)) };
 }
 
 /** A new draft. After the meeting is closed, by a person or an AI helper (the source is recorded). The second and later versions are corrections: they need a reason. */
@@ -88,7 +90,9 @@ export async function approveMinutes(ctx: StaffCtx, meetingId: string, minutesId
   if (r.source === "ai" && !r.accepted_at) throw new HttpError(409, MSG.needAccept, "need_accept");
   const other = await meetingOf(ctx.env, ctx.society.id, String(input.approvedInMeetingId ?? ""));
   if (other.id === m.id || other.starts_at <= m.starts_at || !["open", "adjourned", "closed"].includes(other.status)) throw new HttpError(409, MSG.needLater, "need_later");
+  const signGate = await approvalGate(ctx, m, r); // MT-7: only when the rule of the list asks for signatures; otherwise nothing, and approval is as it was
   const seq = await commit(ctx.env, ctx.society.id, [
+    ...signGate,
     guardExists(ctx.env, MSG.minutesNotLatest, "SELECT 1 WHERE (SELECT MAX(version) FROM mtg_minutes WHERE meeting_id = ?) = ?", m.id, r.version),
     ctx.env.DB.prepare("UPDATE mtg_minutes SET status = 'approved', approved_by = ?, approved_at = ?, approved_in_meeting_id = ? WHERE id = ? AND status = 'draft'").bind(await pseudonym(ctx.env, ctx.email), ctx.now, other.id, r.id), guardChanged(ctx.env, MSG.minutesDone),
   ], "minutes.approved", await actorOf(ctx), { meeting: m.id, version: r.version, inMeeting: other.id, fingerprint: r.fingerprint }, ctx.now);

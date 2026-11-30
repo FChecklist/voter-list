@@ -7,6 +7,7 @@ import type { Env } from "./db";
 import type { MemberCtx } from "./elections";
 import { gate, notErased } from "./meeting-core";
 import * as minutes from "./meeting-minutes";
+import * as msign from "./meeting-minutes-sign";
 import * as motions from "./meeting-motions";
 import * as report from "./meeting-report";
 import * as meetings from "./meetings";
@@ -39,6 +40,9 @@ export function mountMeetings(M: Mount): void {
 
   // the rules of each kind of meeting (this address comes first, so that "rules" is never read as a meeting)
   route("GET", "/api/lists/:sid/meetings/rules", async (r) => json(await meetings.listRules(await staff(r))));
+  // the rules of the minutes (days to circulate, the signing roles, how many signatures), typed by the Organizer; these addresses come before the meeting's own, so "minutes-rules" is never read as a meeting
+  route("GET", "/api/lists/:sid/meetings/minutes-rules", async (r) => json(await msign.listMinRules(await staff(r))));
+  route("PUT", "/api/lists/:sid/meetings/minutes-rules/:type", async (r) => { const c = await staff(r); return json(await msign.setMinRule(c, r.params.type!, await r.body())); });
   route("PUT", "/api/lists/:sid/meetings/rules/:type", async (r) => { const c = await staff(r); return json(await meetings.setRule(c, r.params.type!, await r.body())); });
 
   // the meeting, its roles and people, its agenda and its notice
@@ -91,6 +95,13 @@ export function mountMeetings(M: Mount): void {
   route("POST", "/api/lists/:sid/meetings/:mid/minutes", async (r) => { const c = await staff(r); return json(await minutes.draftMinutes(c, mid(r), await r.body()), 201); });
   route("POST", "/api/lists/:sid/meetings/:mid/minutes/:vid/accept", async (r) => { const c = await staff(r); await r.body(); return json(await minutes.acceptMinutes(c, mid(r), r.params.vid!)); });
   route("POST", "/api/lists/:sid/meetings/:mid/minutes/:vid/approve", async (r) => { const c = await staff(r); return json(await minutes.approveMinutes(c, mid(r), r.params.vid!, await r.body())); });
+  // MT-7: circulate the minutes to the members, and ask the named signing roles to sign them (the same signing design as the result); the reader's and the signer's pages fetch with their link token alone
+  route("POST", "/api/lists/:sid/meetings/:mid/minutes/:vid/circulate", async (r) => { const c = await staff(r); await r.body(); return json(await msign.circulateMinutes(c, mid(r), r.params.vid!, r.url.origin), 201); });
+  route("POST", "/api/lists/:sid/meetings/:mid/minutes/:vid/signing", async (r) => { const c = await staff(r); return json(await msign.askMinutesSigners(c, mid(r), r.params.vid!, await r.body(), r.url.origin), 201); });
+  route("GET", "/api/lists/:sid/meetings/:mid/minutes/:vid/signing", async (r) => json(await msign.showMinutesSigning(await staff(r), mid(r), r.params.vid!)));
+  route("POST", "/api/v/:slug/meetings/:mid/minutes-read/view", async (r) => { const s = await slug(r); const x = await msign.showToReader(r.env, s, mid(r), await r.body(msign.SIGN_BODY_MAX), r.ip, r.now); return json(x.body, x.status, x.headers); });
+  route("POST", "/api/v/:slug/meetings/:mid/minutes-signing/view", async (r) => { const s = await slug(r); const x = await msign.showMinutesToSigner(r.env, s, mid(r), await r.body(msign.SIGN_BODY_MAX), r.ip, r.now); return json(x.body, x.status, x.headers); });
+  for (const action of ["sign", "decline"] as const) route("POST", `/api/v/:slug/meetings/:mid/minutes-signing/${action}`, async (r) => { const s = await slug(r); const x = await msign.answerMinutes(r.env, s, mid(r), action, await r.body(msign.SIGN_BODY_MAX), r.ip, r.now); return json(x.body, x.status, x.headers); });
   route("GET", "/api/lists/:sid/meetings/:mid/actions", async (r) => json(await minutes.listActions(await staff(r), mid(r))));
   route("POST", "/api/lists/:sid/meetings/:mid/actions", async (r) => { const c = await staff(r); return json(await minutes.addAction(c, mid(r), await r.body()), 201); });
   route("PATCH", "/api/lists/:sid/meetings/:mid/actions/:aid", async (r) => { const c = await staff(r); return json(await minutes.updateAction(c, mid(r), r.params.aid!, await r.body())); });
