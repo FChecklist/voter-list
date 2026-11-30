@@ -62,7 +62,7 @@
     draw();
   }
   async function reload(msg) { S.R = {}; announce(msg || ""); await loadList(); window.VL.focusStep(S.open); }
-  async function signOut() { try { await api("POST", "/api/auth/logout", {}); } catch { /* already out */ } resetList(); S.me = null; S.sid = null; S.mid = null; S.d = null; drawSignIn(); }
+  async function signOut() { if (S.writing) { announce("Please wait until the change is saved, then sign out.", true); return; } try { await api("POST", "/api/auth/logout", {}); } catch { /* already out */ } resetList(); S.me = null; S.sid = null; S.mid = null; S.d = null; drawSignIn(); }
   // The change was saved but the page could not be refreshed: say so, offer a reload, and draw no form that could send it a second time.
   function drawSaved(msg, e) {
     S.drafts = {}; S.ask = null; S.drawn = "";
@@ -135,8 +135,8 @@
   };
   // One action: the server decides. A refusal is shown word for word, the step is marked blocked with that reason, and what the person typed stays where it is.
   async function act(key, err, btn, call, done, clear) {
-    err.clear();
-    await window.VL.busy(btn, async () => {
+    err.clear(); S.writing = (S.writing || 0) + 1;
+    try { await window.VL.busy(btn, async () => {
       try { await call(); }
       catch (e) {
         S.R[key] = e.message; err.show(e.message); announce("Blocked: " + e.message, true);
@@ -146,7 +146,7 @@
       S.R[key] = null; S.ask = null; // the write went through: what was typed in that form is done with
       S.clear = clear || null; if (clear) for (const k of Object.keys(S.drafts)) if (clear.test(k)) delete S.drafts[k];
       try { await reload(done); } catch (e) { drawSaved(done, e); }
-    });
+    }); } finally { S.writing--; }
   }
   const none = (why) => el("p", { class: "note" }, why);
   const onlyOrganizer = () => none("Only the Organizer can do this part. A co-organizer can read it here.");
@@ -156,6 +156,7 @@
   function confirmPanel(key, id, question, lines, yesText, run) {
     const err = window.VL.err();
     const yes = el("button", { class: "btn brass", type: "button", id: id + "-yes" }, yesText), back = el("button", { class: "btn ghost", type: "button", id: id + "-back" }, "Go back");
+    yes.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && ev.repeat) ev.preventDefault(); }); // a held Enter that carried focus here must not press Yes
     yes.addEventListener("click", () => run(err, yes));
     back.addEventListener("click", () => { S.ask = null; draw(); window.VL.focusStep(key); });
     return [el("div", { class: "note warn", id: id + "-ask" }, el("p", {}, el("b", {}, question)), lines.map((t) => el("p", {}, t))), err, el("div", { class: "row" }, yes, back)];

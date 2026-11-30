@@ -7,7 +7,9 @@
 // Two sign-ins, as the server has them: the Organizer and co-organizers sign in as staff (#/<list>/<election>); the returning officer, a counting agent and an observer sign in with the
 // e-mail code on the list's common link (#/v/<link>/<election>).
 (function () {
-  const { el, api } = window.VL;
+  const { el } = window.VL;
+  // Every read and write of this page goes around the browser cache: the public answers may be kept for 30 seconds, and this page reads right after its own writes.
+  const api = (method, path, body) => window.VL.api(method, path, body, { fresh: true });
   const root = document.getElementById("app");
   const S = { mode: null, me: null, sid: null, slug: null, eid: null, elections: [], efind: "", eshown: 20, d: null, noms: null, cnt: null, chal: null, sg: null, rep: null, roles: [], F: null, answer: null, trailN: 20, paperOn: false,
     open: "setup", R: {}, ask: null, st: {}, drafts: {}, drawn: "", clear: null, busy: false, gen: 0, email: "", codeSent: false, signKind: null, link: "", signed: false };
@@ -98,7 +100,7 @@
       S.chal = chal; S.rep = rep;
     } catch (e) {
       if (g !== S.gen) return;
-      if (e.status === 401) { S.d = null; if (staff()) { S.me = null; S.signKind = "staff"; } else { S.signKind = "official"; S.signed = false; } drawSignIn(); return; }
+      if (e.status === 401) { sessionEnded(); return; }
       throw e;
     }
     settleOpen(!!keep); draw();
@@ -109,7 +111,11 @@
     if (!keep || !cur || cur.state === "locked" || cur.state === "done") S.open = (p.find((s) => s.state === "now") || p[0]).key;
   }
   async function reload(msg) { S.R = {}; announce(msg || ""); await (S.eid ? loadElection(true) : loadList()); if (S.eid && !S.d) return; window.VL.focusStep(S.open); }
-  async function signOut() { try { await api("POST", staff() ? "/api/auth/logout" : `/api/v/${S.slug}/logout`, {}); } catch { /* already out */ } const m = S.mode; resetList(); S.me = null; S.sid = null; S.d = null; S.email = ""; S.signed = false; S.signKind = m === "official" ? "official" : "staff"; drawSignIn(); }
+  // The sign-in has ended (a 401 in the middle of a visit): forget everything held for that person, the e-mail ID typed too, and show the sign-in screen.
+  function sessionEnded() {
+    const m = S.mode, eid = S.eid; resetList(); S.eid = eid; /* the address of the election stays, so signing in again comes back to it */ S.me = null; S.sid = null; S.d = null; S.email = ""; S.codeSent = false; S.link = ""; S.signed = false; S.signKind = m === "official" ? "official" : "staff"; S.busy = false; root.setAttribute("aria-busy", "false"); drawSignIn();
+  }
+  async function signOut() { if (S.busy) { announce("Please wait until the change is saved, then sign out.", true); return; } S.busy = true; try { await api("POST", staff() ? "/api/auth/logout" : `/api/v/${S.slug}/logout`, {}); } catch { /* already out */ } sessionEnded(); }
   // The change was saved but the page could not be refreshed: say so, offer a reload, and draw no form that could send it a second time.
   function drawSaved(msg, e) {
     S.drafts = {}; S.ask = null; S.drawn = "";
@@ -201,6 +207,7 @@
         let res;
         try { res = await call(); }
         catch (e) {
+          if (e.status === 401) { sessionEnded(); return; }
           S.R[key] = e.message; err.show(e.message); announce("Blocked: " + e.message, true);
           const n = S.st[key]; if (n) { n.className = "note warn"; n.setAttribute("role", "alert"); n.textContent = "Status: Blocked: " + e.message; }
           return;
@@ -218,6 +225,7 @@
   function confirmPanel(key, id, question, lines, yesText, run) {
     const err = window.VL.err();
     const yes = el("button", { class: "btn brass", type: "button", id: id + "-yes" }, yesText), back = el("button", { class: "btn ghost", type: "button", id: id + "-back" }, "Go back");
+    yes.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && ev.repeat) ev.preventDefault(); }); // a held Enter that carried focus here must not press Yes
     yes.addEventListener("click", () => run(err, yes));
     back.addEventListener("click", () => { if (S.busy) return; S.ask = null; draw(); window.VL.focusStep(key); });
     return [el("div", { class: "note warn", id: id + "-ask" }, el("p", {}, el("b", {}, question)), lines.map((t) => el("p", {}, t))), err, el("div", { class: "row" }, yes, back)];

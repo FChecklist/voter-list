@@ -28,8 +28,10 @@
     b.addEventListener("click", () => { on = !on; b.setAttribute("aria-pressed", String(on)); b.textContent = on ? w[0] : w[1]; if (onChange) onChange(on); });
     return b;
   };
-  VL.api = async function api(method, path, body) {
+  // opts.fresh: bypass the browser cache (for a page that reads right after its own write; the public answers may be kept for 30 seconds)
+  VL.api = async function api(method, path, body, opts) {
     const init = { method, credentials: "same-origin", headers: { "x-vl": "1" } };
+    if (opts && opts.fresh) init.cache = "no-store";
     if (body !== undefined) { init.headers["content-type"] = "application/json"; init.body = JSON.stringify(body); }
     let res;
     try { res = await fetch(path, init); } catch { throw Object.assign(new Error("The connection dropped. Nothing was changed. Please try again."), { status: 0 }); }

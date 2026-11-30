@@ -5,7 +5,7 @@ import type { Harness, Jar } from "./harness";
 import { runMeeting } from "./meeting-page-run";
 
 export const ELECTION_JS = readFileSync("public/assets/election.js", "utf8");
-export const runElection = (h: Harness, jar: Jar, o: { hash?: string; src?: string; wrap?: (method: string, url: string, r: { status: number; json: any }) => { status: number; json: any } } = {}) => runMeeting(h, jar, { ...o, src: o.src ?? ELECTION_JS });
+export const runElection = (h: Harness, jar: Jar, o: { hash?: string; src?: string; wrap?: (method: string, url: string, r: { status: number; json: any }) => { status: number; json: any }; httpCache?: boolean } = {}) => runMeeting(h, jar, { ...o, src: o.src ?? ELECTION_JS });
 export type P = Awaited<ReturnType<typeof runElection>>;
 
 export const NUM: Record<string, number> = { setup: 1, notice: 2, nominations: 3, final: 4, voting: 5, count: 6, challenge: 7, declare: 8, sign: 9, report: 10 };
