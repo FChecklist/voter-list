@@ -228,6 +228,19 @@ describe("a change of the result and a signature, in every order", () => {
     expect(signedFirst + recountFirst).toBe(6);
   });
 
+  test("a recount that had read 'counted' when the last signature declared the result is told 'declared', not 'conflict' (the moment is forced, so every run takes this path)", async () => {
+    // Why the timing test above once saw 409 "conflict": a recount reads the election while it is 'counted', the signature then declares it, and the recount's own batch is refused by its guard
+    // ("changed at the same moment"), which the batch layer answers as code "conflict". The refusal is right (nothing was written); the code now says what happened, as a request a moment later would.
+    const w = await asked({ threshold: 1 }); const ro = await asMember(w, RO);
+    const db = w.h.env.DB, real = db.batch.bind(db); let fired = false, s: Awaited<ReturnType<typeof answer>> | null = null;
+    (db as any).batch = async (stmts: unknown[]) => { if (!fired) { fired = true; (db as any).batch = real; s = await answer(w, "sign", SIGNERS[0]!); } return real(stmts as never); };
+    const c = await w.h.call("POST", voterUrl(w, "/count"), { reason: "Counted again after a question from a member." }, ro);
+    expect(fired).toBe(true); expect(s!.status).toBe(200);
+    expect(c.status).toBe(409); expect(c.json).toEqual({ error: EL.declared, code: "declared" });
+    expect(one(w, "SELECT status FROM el_elections").status).toBe("declared"); expect(q(w, "SELECT COUNT(*) AS n FROM el_counts")[0].n).toBe(1); expect(one(w, "SELECT count_no FROM el_sign_requests").count_no).toBe(1);
+    expect((await status(w)).state).toBe("final");
+  });
+
   test("two signatures at the same moment make exactly one FINAL and one declaration", async () => {
     const w = await asked();
     const [a, b] = await Promise.all([answer(w, "sign", SIGNERS[0]!), answer(w, "sign", SIGNERS[1]!)]);

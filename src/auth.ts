@@ -60,7 +60,7 @@ const codeHash = (env: Env, email: string, purpose: string, society: string | nu
 export const outboxText = (env: Env, kind: string, text: string) => {
   if (env.TEST_MODE === "1") return text;
   if (kind.startsWith("otp-")) return text.replace(/\b\d{6}\b/g, "[code not stored]");
-  if (kind.startsWith("sign-")) return text.replace(/\b\d{6}\b/g, "[code not stored]").replace(/([?&]t=)[A-Za-z0-9_-]+/g, "$1[link not stored]"); // a signing link and its code are the proof of one person: mailed, never stored
+  if (kind.startsWith("sign-") || kind === "minutes-circulate") return text.replace(/\b\d{6}\b/g, "[code not stored]").replace(/([?&]t=)[A-Za-z0-9_-]+/g, "$1[link not stored]"); // a signing link and its code are the proof of one person: mailed, never stored
   return text;
 };
 
@@ -135,7 +135,7 @@ export async function sendMail(env: Env, to: string, subject: string, body: stri
   const dayStart = now - (now % 86_400_000);
   const voterKind = VOTER_KINDS.includes(kind), limit = voterKind ? p.voters : p.staff;
   const KL = VOTER_KINDS.map((k) => "'" + k + "'").join(",");
-  const kindLimit = kind === "otp-member-new" ? Math.floor((p.voters * 2) / 3) : kind === "voter-note" ? Math.floor(p.voters / 6) : limit; // newcomers at most two thirds, notes at most a sixth
+  const kindLimit = kind === "otp-member-new" ? Math.floor((p.voters * 2) / 3) : kind === "voter-note" ? Math.floor(p.voters / 6) : kind === "minutes-circulate" ? Math.max(1, Math.floor(p.staff / 2)) : limit; // newcomers at most two thirds, notes at most a sixth
   let status: "queued" | "sent" | "failed" | "capped" = "queued";
   if (env.TEST_MODE !== "1" && !mailConfigured(env)) throw new HttpError(503, "E-mail is not set up on this server yet.", "mail_not_configured");
   const subj = outboxText(env, kind, subject), text = outboxText(env, kind, body);

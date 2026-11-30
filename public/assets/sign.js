@@ -3,9 +3,9 @@
 // The link token is read from the address and sent only to this site's own API (in the body, never in an address of the API); no resource of another site is loaded.
 (function () {
   const { el, api } = window.VL;
-  const parts = location.pathname.split("/").filter(Boolean); // ["sign", slug, meetingId] or ["sign", slug, "election", electionId]
-  const isEl = parts[2] === "election";
-  const slug = parts[1] || "", mid = (isEl ? parts[3] : parts[2]) || "";
+  const parts = location.pathname.split("/").filter(Boolean); // ["sign", slug, meetingId], ["sign", slug, "election", electionId], ["sign", slug, "minutes", meetingId] (a signer of the minutes) or ["sign", slug, "minutes-read", meetingId] (a member reading the minutes)
+  const isEl = parts[2] === "election", isMin = parts[2] === "minutes", isRead = parts[2] === "minutes-read";
+  const slug = parts[1] || "", mid = ((isEl || isMin || isRead) ? parts[3] : parts[2]) || "";
   // The token is taken out of the address bar once read; a reload in the same tab still works because it is kept in this tab's sessionStorage. If storage fails, the address is left as it is.
   const tokenKey = "vl-sign-token:" + location.pathname;
   let token = new URLSearchParams(location.search).get("t") || "";
@@ -14,13 +14,13 @@
   } else {
     try { token = sessionStorage.getItem(tokenKey) || ""; } catch (e) { token = ""; }
   }
-  const url = (p) => `/api/v/${encodeURIComponent(slug)}/${isEl ? "elections" : "meetings"}/${encodeURIComponent(mid)}/signing${p}`;
+  const url = (p) => (isMin || isRead ? `/api/v/${encodeURIComponent(slug)}/meetings/${encodeURIComponent(mid)}/${isMin ? "minutes-signing" : "minutes-read"}${p}` : `/api/v/${encodeURIComponent(slug)}/${isEl ? "elections" : "meetings"}/${encodeURIComponent(mid)}/signing${p}`);
   const root = document.getElementById("app");
   const WORDS = { simple: "an ordinary majority", two_thirds: "two thirds", three_quarters: "three quarters" };
   const KINDS = { annual: "Annual meeting", special: "Special meeting", committee: "Committee meeting", emergency: "Emergency meeting" };
   const OUTCOME = { passed: "Passed", not_passed: "Not passed" };
   const STATUS = { moved: "Waiting for a result", withdrawn: "Withdrawn", decided: "Decided" };
-  const shell = (...kids) => root.replaceChildren(el("div", { class: "page signpage" }, el("div", { class: "hero" }, el("h1", {}, isEl ? "Confirm the result of an election" : "Confirm the result of a meeting")), ...kids));
+  const shell = (...kids) => root.replaceChildren(el("div", { class: "page signpage" }, el("div", { class: "hero" }, el("h1", {}, isEl ? "Confirm the result of an election" : isMin ? "Confirm the minutes of a meeting" : isRead ? "The minutes of a meeting" : "Confirm the result of a meeting")), ...kids));
   const wordsLine = (w) => (w ? el("p", { class: "note warn", id: "confirm-words" }, w) : null);
   const place = (s) => { // "2026-12-05T18:00" is already in the list's own time: show it as written
     const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d:\d\d)$/.exec(s || ""); return m ? `${m[3]}-${m[2]}-${m[1]} ${m[4]}` : "";
@@ -66,8 +66,24 @@
     ];
   }
 
+  // the minutes as text, with the meeting's title, number, kind and date: nothing else (no person, no e-mail ID, no action item)
+  function minutesBlock(v) {
+    const m = v.meeting, n = v.minutes;
+    return [
+      el("section", { class: "card" }, el("h2", {}, m.title), el("p", {}, `Meeting number ${m.number}. ${KINDS[m.type] || m.type}. Held ${place(m.startsAtLocal)}.`)),
+      el("section", { class: "card" }, el("h2", {}, `The minutes, version ${n.version}`), n.sourceText ? el("p", { class: "small muted" }, n.sourceText + (n.status === "approved" ? ". Approved." : ". A draft.")) : null,
+        el("p", { id: "minutes-text", style: "white-space:pre-wrap" }, n.body)),
+    ];
+  }
+  function drawRead(v) {
+    shell(el("p", { class: "muted", id: "read-state" }, v.text), ...minutesBlock(v),
+      v.signing ? el("p", { class: "small", id: "read-signing" }, `Signatures asked: ${v.signing.needed}. Given so far: ${v.signing.signed}.`) : null,
+      n_fp(v.minutes.fingerprint), v.words ? el("p", { class: "note warn", id: "confirm-words" }, v.words) : null);
+  }
+  const n_fp = (fp) => el("section", { class: "card" }, el("h3", {}, "The fingerprint of this text"), el("p", { class: "mono tiny", id: "fingerprint", style: "word-break:break-all" }, fp));
+
   function drawOpen(v) {
-    const m = isEl ? null : v.result.meeting;
+    const m = isEl || isMin ? null : v.result.meeting;
     const email = el("input", { id: "em", type: "email", autocomplete: "email", inputmode: "email", autocapitalize: "off", spellcheck: "false", required: true, maxlength: "254", placeholder: "name@example.com" });
     const code = el("input", { id: "cd", class: "codebox", type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "6", pattern: "[0-9]{6}", required: true, placeholder: "000000" });
     const reason = el("textarea", { id: "rs", maxlength: "300", rows: "4", placeholder: "Why is it declined? (3 to 300 letters)" });
@@ -101,13 +117,13 @@
       reasonBox, err, el("div", { class: "row" }, signBtn, declineBtn));
     shell(
       el("p", { class: "muted" }, v.text),
-      ...(isEl ? [el("p", { class: "small muted" }, `Answer before ${place(v.deadline)}.`), ...electionBlock(v.result)] : [
+      ...(isMin ? [el("p", { class: "small muted" }, `Answer before ${place(v.deadline)}.`), ...minutesBlock({ ...v, minutes: { ...v.minutes, sourceText: "", status: "draft" } })] : isEl ? [el("p", { class: "small muted" }, `Answer before ${place(v.deadline)}.`), ...electionBlock(v.result)] : [
       el("section", { class: "card" },
         el("h2", {}, m.title), el("p", {}, `Meeting number ${m.number}. ${KINDS[m.type] || m.type}. Starts ${place(m.startsAtLocal)}.`),
         el("p", { class: "small muted" }, `Answer before ${place(v.deadline)}.`)),
       el("h2", {}, "The result"), el("ol", { style: "list-style:none;padding:0" }, v.result.decisions.map(decisionCard))]),
       el("section", { class: "card" }, el("h3", {}, "What is confirmed"),
-        el("p", { class: "small" }, "The confirmation is on exactly this result, shown by this code. If the result changes, an earlier confirmation no longer counts."),
+        el("p", { class: "small" }, isMin ? "The confirmation is on exactly this text, shown by this code. If the minutes change, an earlier confirmation no longer counts." : "The confirmation is on exactly this result, shown by this code. If the result changes, an earlier confirmation no longer counts."),
         el("p", { class: "mono tiny", id: "fingerprint", style: "word-break:break-all" }, v.fingerprint)),
       wordsLine(v.words),
       el("section", { class: "card" }, el("h2", {}, "Confirm by e-mail code"), form, done));
@@ -117,7 +133,8 @@
     if (!slug || !mid || !token) return drawMessage("This link is not complete. Please open the whole link from the message.", "", true);
     try {
       const v = await api("POST", url("/view"), { token });
-      if (v.state === "open") drawOpen(v); else drawMessage(v.text, v.words, false);
+      if (isRead) { if (v.state === "open" || v.state === "approved") drawRead(v); else drawMessage(v.text, v.words, false); }
+      else if (v.state === "open") drawOpen(v); else drawMessage(v.text, v.words, false);
     } catch (e) {
       if (e.status === 404 || e.status === 400) return drawMessage(e.message, "", true);
       shell(el("section", { class: "card" }, el("p", { class: "note bad", role: "alert" }, "This page could not be opened just now. Nothing was changed. Please try again."), el("div", { class: "row" }, el("button", { class: "btn brass", type: "button", on: { click: load } }, "Try again"))));

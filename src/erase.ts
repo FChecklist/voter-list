@@ -5,6 +5,7 @@ import { HttpError } from "./auth";
 import { commit, guardChanged, staffActor } from "./audit";
 import { elSignTablesExist } from "./election-signing-store";
 import { adjournTablesExist, voteTablesExist } from "./meeting-core";
+import { minTablesExist } from "./meeting-minutes-sign-store";
 import { signTablesExist } from "./meeting-signing-store";
 import { proxyTablesExist } from "./proxy-tables";
 import { need, type StaffCtx } from "./store";
@@ -33,6 +34,7 @@ export async function eraseList(ctx: StaffCtx, input: { confirm?: string }) {
   const voteTables = await voteTablesExist(ctx.env);
   const adjournTables = await adjournTablesExist(ctx.env);
   const signTables = await signTablesExist(ctx.env);
+  const minTables = await minTablesExist(ctx.env); // migration 0030 (minutes: circulation and signing); before it is applied these tables do not exist, and erasing must still work
   const elSignTables = await elSignTablesExist(ctx.env);
   await commit(ctx.env, sid, [
     db.prepare("UPDATE societies SET erased_at = ?, phase = 'frozen' WHERE id = ? AND erased_at IS NULL").bind(ctx.now, sid), guardChanged(ctx.env, "This list was already erased."),
@@ -56,7 +58,13 @@ export async function eraseList(ctx: StaffCtx, input: { confirm?: string }) {
     db.prepare("DELETE FROM mtg_interests WHERE society_id = ?").bind(sid),
     db.prepare("DELETE FROM mtg_motions WHERE society_id = ?").bind(sid),
     ...(signTables ? [db.prepare("DELETE FROM mtg_result_versions WHERE society_id = ?").bind(sid)] : []), // after the motions and results: deleting them bumps the counter
+    // minutes circulation and signing (migration 0030): the e-mailed links go first, then the tables, children first, before the minutes they point at; the text counter last (deleting the minutes bumps it)
+    ...(minTables ? [
+      db.prepare("DELETE FROM mail_outbox WHERE kind = 'sign-minutes' AND to_addr IN (SELECT person FROM mtg_msign_invitations WHERE society_id = ?)").bind(sid),
+      ...["mtg_msign_declines", "mtg_msign_rows", "mtg_msign_invitations", "mtg_msign_requests", "mtg_minutes_recipients"].map((t) => db.prepare(`DELETE FROM ${t} WHERE society_id = ?`).bind(sid)),
+    ] : []),
     db.prepare("DELETE FROM mtg_minutes WHERE society_id = ?").bind(sid),
+    ...(minTables ? ["mtg_minutes_versions", "mtg_minutes_rules"].map((t) => db.prepare(`DELETE FROM ${t} WHERE society_id = ?`).bind(sid)) : []),
     db.prepare("DELETE FROM mtg_actions WHERE society_id = ?").bind(sid),
     db.prepare("DELETE FROM mtg_events WHERE society_id = ?").bind(sid),
     db.prepare("DELETE FROM mtg_people WHERE society_id = ?").bind(sid),

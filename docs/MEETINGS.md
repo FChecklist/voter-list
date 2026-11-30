@@ -39,6 +39,7 @@ Every call needs the signed-in staff session. Every change also needs the header
 9. **[HUMAN]** Close the meeting: `POST /:mid/close`. Add the people who validated and supervised: `POST /:mid/people` with `role` (`validated_by` or `supervised_by`), `name`, `email`.
 10. Draft the minutes: `POST /:mid/minutes` with `body` and `source` (`human` or `ai`). Always a draft.
 11. **[HUMAN]** A person reads an AI draft and accepts it: `POST /:mid/minutes/:vid/accept`.
+11a. Optional (MT-7): type the rule for the minutes, **circulate** them to the members, and ask the signing roles to **sign** them; see "Minutes: circulate, sign, approve, freeze" below. With a rule that asks for signatures, approval waits for them.
 12. **[HUMAN]** At a later meeting the Organizer approves the minutes: `POST /:mid/minutes/:vid/approve` with `approvedInMeetingId`. After that they are frozen.
 13. Add the actions: `POST /:mid/actions` with `text`, `ownerName`, `ownerEmail`, `dueDate` (`YYYY-MM-DD`). Update with `PATCH /:mid/actions/:aid` and `status` (`open`, `done`, `dropped`).
 14. Read the result: `GET /:mid/decisions`, `GET /:mid/minutes`, `GET /:mid/report.json` (with its own fingerprint), `GET /:mid/calendar.ics`.
@@ -59,7 +60,10 @@ Staff, under `/api/lists/:sid/meetings`:
 | `GET /:mid/quorum`, `GET /:mid/decisions` | the quorum now; the motions with results and interests |
 | `POST /:mid/motions`, `/motions/:xid/withdraw`, `/interests`, `/result` | motions (a motion can be moved with `secretBallot: true` when the bye-laws need a secret ballot for it) |
 | `POST /:mid/motions/:xid/vote/open`, `/vote/close`, `GET /:mid/motions/:xid/vote` | the open (named, not secret) electronic vote: the Organizer opens and closes it; the team reads it (turnout while open, totals and names after it closes) |
-| `GET` and `POST /:mid/minutes`, `POST /minutes/:vid/accept`, `/approve` | minutes |
+| `GET` and `POST /:mid/minutes`, `POST /minutes/:vid/accept`, `/approve` | minutes (approval needs the signatures when the rule asks for them) |
+| `GET /minutes-rules`, `PUT /minutes-rules/:type` | MT-7: the rule for the minutes of one kind of meeting (days to circulate, signing roles, how many must sign); the Organizer types it, every number is optional |
+| `POST /:mid/minutes/:vid/circulate`, `POST` and `GET /:mid/minutes/:vid/signing` | MT-7: send the minutes to the members (Organizer); ask the named signing roles to sign them (Organizer); the signing status (no e-mail ID, no code) |
+| `GET /:mid/minutes` | also carries `rule`, `circulation` (with the deadline) and `signing` once a rule was typed or something was sent or signed; with none of those it has exactly the three parts it had |
 | `GET` and `POST /:mid/actions`, `PATCH /:mid/actions/:aid` | follow-up actions |
 | `POST /:mid/signing`, `GET /:mid/signing` | MT-8: the Organizer asks named people to sign the result (`signers`, `threshold`, `deadline`); the status of signing, with no e-mail ID and no code (a co-organizer may read, only the Organizer may ask) |
 | `GET /:mid/report.json`, `GET /:mid/calendar.ics` | the report (it carries the `signing` status once signing was asked); the calendar file |
@@ -223,13 +227,58 @@ One page, `/meeting/`, for the Organizer and co-organizers. It uses only the Mee
 
 **Tests.** `test/meeting-screens-second-step.test.ts` covers the second step, a list longer than one page, a failed read, a saved change with a failed reload, focus and the status region, and a cancelled meeting; each fails on the page as it was before. `test/meeting-screens.test.ts` runs the page in a very small browser (`test/meeting-page-run.ts`) against the real handler on SQLite with the fixed clock: the whole path from set up to a signed result, a closed meeting and a minutes draft; the blocked states with the server's words (no rule, too early, quorum not met, too many votes, open motions for closing and for signing); the roles; another list; Meetings switched off; and the page files (no inline script, no third party, no tick box, no possessive words, real routes, 44 px controls by the shared style). The gate display is proved falsifiable: the server's answer is changed in flight and the display follows, and a planted page that decides the quorum itself fails the same check.
 
+## Minutes: circulate, sign, approve, freeze (MT-7, first slice, version 0.24.0)
+
+Dark with the rest of Meetings. The migration `0030_meeting_minutes_circulation_signing.sql` is additive (new tables and triggers, no existing table or column changes; apply it before the code). Until it is applied none of this is read or written, approving minutes works as before and a list can still be erased. This is an e-mail code confirmation, not a certified electronic signature; the numbers come from the bye-laws as the Organizer typed them. **Verify with a local lawyer.** No law number is in the code.
+
+In plain words: minutes are drafted (as before), **circulated** to the members, optionally **signed** by the people named in signing roles, **approved** at a later meeting (as before) and then **frozen**. Every step after the draft is optional per rule.
+
+- **The rule (Organizer, for each kind of meeting).** `PUT /minutes-rules/:type` with `circulateDays` (0 to 365, or empty), `signRoles` (any of `chair`, `secretary`, `validated_by`, `supervised_by`) and `signThreshold` (1 to 10); the roles and the number go together or are both empty. `GET /minutes-rules` lists the four kinds. Nothing is assumed: an empty rule means no deadline is shown and signing is not asked.
+- **The deadline to circulate.** The date the meeting ended (its closing time, on the date in the list's own time zone) plus `circulateDays` calendar days; the due day itself is the last day. Month ends and leap years are counted on dates (31 January + 30 days = 2 March 2026); a meeting that ends at 20:00 UTC on 31 March ended on 1 April in India (UTC+05:30). With no number typed, no deadline is shown, ever. The Minutes step shows it as: not closed yet, due in some days, due today, overdue by some days, or circulated on a date (on time, or some days late), each with the line "Verify with a local lawyer".
+- **Circulation.** `POST /:mid/minutes/:vid/circulate` (Organizer, closed meeting, the newest draft, an AI draft only after a person accepted it). Each member on the roll with an e-mail ID gets a personal link by e-mail through the existing outbox (kind `minutes-circulate`, the same `MEETINGS_ENABLED` switch and the same mail configuration as the other Meetings mail). A person is sent one version once: the row is claimed first by one insert (`UNIQUE` on the voter and on a private code of the address), a row that was sent is never changed again, and two presses at the same moment send once. A mail that failed is kept as not sent, and the next press sends only those, with a fresh link; the old link stops working. At most 25 members are sent by one press, 4 presses an hour for a list, and the kind may use at most half of the staff share of the day's mail allowance, so sign-in codes always have room. The mail holds only the link, not the text. The link is kept only as a hash; outside a developer machine the outbox does not keep the link at all.
+- **What the reader's link shows.** `/sign/<list link>/minutes-read/<meeting>?t=<token>` is the signer page (the same file, address rule, headers and Content Security Policy as the signer page, the token taken out of the address, nothing loaded from another site). With the token alone it shows only these minutes (the version that was sent, its fingerprint, the kind of meeting, the title, the number and the date, and how many signatures are asked and given): no e-mail ID, no name, no code, no other link, no person of the meeting, no action item, no decline reason, nothing the staff report keeps back. It is never cached, limited per address, and answers a link of another list or meeting as no link. It runs out 30 days after it was sent. After approval it says the minutes were approved and shows the text that was approved.
+- **Signing (the design of MT-8, the same vendored library).** `POST /:mid/minutes/:vid/signing` with a `deadline` (Organizer). The signers are the distinct people named in the roles of the rule, for this meeting (the chair and the secretary on the first step; "validated by" and "supervised by" after closing); the number needed is the rule's. Each gets a personal link and a 6-digit code (kind `sign-minutes`; never stored outside a developer machine) at `/sign/<list link>/minutes/<meeting>?t=<token>`. A signature is on the **fingerprint of the exact minutes text** (the fingerprint the minutes row already carries). `GET /:mid/minutes/:vid/signing` and the Minutes step show the state, "Signer 1", "Signer 2" and counts, never an e-mail ID.
+- **Approval is blocked until the threshold.** When the rule asks for signatures, `POST /minutes/:vid/approve` answers 409 `sign_needed` (with how many so far) until a request for exactly this text is FINAL, that is until the threshold of distinct signers has signed; a decline never counts. When the rule does not ask for signatures, approval behaves exactly as it did before this change.
+- **The text counter (the database refuses a signature or an approval if the text changed).** `mtg_minutes_versions.v` is bumped by triggers on every insert, every change of body, fingerprint, version, source or id, and every delete of a minutes row. A request stores the counter read before the text; a signature, the FINAL mark and the approval are refused when it moved, so a correction (a new version) or a change by any other writer makes the earlier signatures stale, and signing starts again for the new text. The signature batch checks the same counter itself before it writes.
+- **Frozen together.** After approval the minutes (older trigger), the request, the rows, the links already used and the circulation record cannot change, and no new request, signature, decline or circulation can be added. Before FINAL a request only takes the next row, or is replaced.
+- **Erasing a list** removes circulation, signing, rules and counters in the same step, with or without the migration, and the mailed links.
+- **The page.** The Minutes step of `/meeting/` shows the deadline, how many members were sent the minutes, the signing state, and (Organizer only) the rules form, "Send the minutes to the members" and "Ask the signers to sign these minutes". Both buttons ask a second question first (it names the meeting, says what will go out and that it cannot be taken back on the page, with "Go back"); the page is read fresh (no cache) after its own write, a held Enter cannot press Yes, and while a request is in flight the button is off.
+- **Triggers of migration 0030** (each is exercised by `test/meeting-minutes-signing.test.ts`, and the test fails if one is added or removed without this list):
+  - `trg_mtg_mv_ins`
+  - `trg_mtg_mv_upd`
+  - `trg_mtg_mv_del`
+  - `trg_mtg_minutes_recipients_insert`
+  - `trg_mtg_minutes_recipients_update`
+  - `trg_mtg_minutes_recipients_no_delete`
+  - `trg_mtg_msign_requests_update`
+  - `trg_mtg_msign_requests_final`
+  - `trg_mtg_msign_requests_final_version`
+  - `trg_mtg_msign_requests_no_delete`
+  - `trg_mtg_msign_requests_insert`
+  - `trg_mtg_msign_invitations_update`
+  - `trg_mtg_msign_invitations_no_reuse`
+  - `trg_mtg_msign_invitations_no_delete`
+  - `trg_mtg_msign_invitations_insert`
+  - `trg_mtg_msign_rows_insert`
+  - `trg_mtg_msign_rows_version`
+  - `trg_mtg_msign_rows_frozen`
+  - `trg_mtg_msign_rows_no_update`
+  - `trg_mtg_msign_rows_no_delete`
+  - `trg_mtg_msign_declines_no_update`
+  - `trg_mtg_msign_declines_no_delete`
+  - `trg_mtg_msign_declines_insert`
+  - `trg_mtg_minutes_approve_needs_signing`
+  - `trg_mtg_minutes_approve_text_moved`
+- **Tests (fixed clocks).** `test/meeting-minutes-signing.test.ts`: deadline arithmetic (month ends, a leap year, the year end, IST around midnight), the rule, circulation (once, repeat, two presses, rate limit, failed mail, the reader's view with a list of everything it must not hold), signing blocks approval, change against sign (real races), approval against a correction, another list, each guard dropped to show it is the guard that refuses (counter, row, approval, approval after the text moved), erase with and without the migration. `test/meeting-minutes-page.test.ts`: the page.
+- **Open items.** The regulator filing tracker (a record that the approved minutes were filed with a regulator, and by when) is **not built**; filing duties differ by law and by kind of body, and any number would have to be typed by the Organizer like the others. Also open: sending to people who are not on the roll, reminders for a due or overdue date, a link that works again after approval, a send that was interrupted (its row stays "claimed", is shown as pending and is not sent again), and choosing the later meeting that approves by name on the page. Whether an e-mail code confirmation is enough to sign minutes, and how many days the bye-laws allow, are for a local lawyer.
+
 ## What cannot be changed (the database enforces it, not only the code)
 
 - Agenda items once the meeting is no longer a draft.
 - The title, kind, date, place and mode of a noticed meeting, unless a new notice version is issued. A meeting is never deleted.
 - Notices, meeting events, counted results and declared interests: append-only.
 - A motion is never deleted; its text is fixed; a withdrawal stays visible.
-- Approved minutes.
+- Approved minutes, and (MT-7) the signatures on them, the request that was signed, and the record of who was sent them.
 - A result or a vote marked "without a quorum" when the rule for that kind of meeting does not say that business may go on without one.
 - The change log of adjourning and resuming and the record of each ended sitting's attendance session (append-only); a meeting that stops being open or moves its date while a vote is open; an earlier sitting's attendance session, or one created before the latest resume, being linked to a later sitting.
 - Once the result of a meeting is signed and FINAL (MT-8): its motions, results, votes and agenda items, the signing request, every row of the chain and the links already used. Before FINAL a request only takes the next row, or is replaced.
