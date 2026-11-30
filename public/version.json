@@ -1,10 +1,16 @@
 {
   "product": "voter-list",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "7cdbe9c",
+  "commit": "3a98479",
   "changes": [
+    {
+      "version": "0.21.0",
+      "commit": "3a98479",
+      "releasedAt": null,
+      "notes": "Elections (still dark, not live): signing of the declared result of an election (EL-7, first slice). The Organizer may set a rule: n of m named people (for example the returning officer, the counting agents and the chair) must confirm the result, and the number of hours the links last. With no rule, DECLARE is exactly as before. With a rule, DECLARE (after every existing check) asks the signers by e-mail link and 6-digit code, and the result is declared final only when enough of them have signed, in the same database step as the last signature. Each signature is on a fingerprint of everything declared: the totals, the ties and draws, the candidates and the turnout. The database refuses a signature or the final mark if any input changed (a version counter bumped by triggers on every input), while counting is not finished or agreed, or while a challenge is open, and freezes every input after the result is final. Ballot secrecy is not touched: a signer sees only the declared totals. The signer's page serves election links too, with the same security as for meetings. This is an e-mail code confirmation, not a certified electronic signature: verify with a local lawyer whether it counts as a legal signature. Migration 0029 (additive; apply it before the code). Reuses the vendored signoff library unchanged. No new dependency."
+    },
     {
       "version": "0.20.0",
       "commit": "7cdbe9c",

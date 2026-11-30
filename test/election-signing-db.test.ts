@@ -415,7 +415,7 @@ describe("the signer's page, the words, the pins", () => {
   });
   test("the merged migrations 0027 and 0028 are not edited, the signing library is the vendored one and unchanged, and nothing new was added to the dependencies", () => {
     const sha = (f: string) => createHash("sha256").update(readFileSync(f, "utf8").replace(/\r\n/g, "\n")).digest("hex").slice(0, 16);
-    expect(sha("migrations/0027_meeting_signing.sql")).toBe("b605d73524aadcff"); expect(sha("migrations/0028_meeting_sign_open_motion.sql")).toBe("f51e5077bc222176");
+    expect(sha("migrations/0027_meeting_signing.sql")).toBe("b605d73524aadcff"); expect(sha("migrations/0028_meeting_sign_open_motion.sql")).toBe("f51e5077bc222176"); expect(sha("migrations/0029_election_signing.sql")).toBe("cddf6c5beae1353e");
     expect(readdirSync("src/vendor/signoff").filter((f) => f.endsWith(".ts")).length).toBe(6);
     const pkg = JSON.parse(readFileSync("package.json", "utf8")); expect(Object.keys(pkg.dependencies ?? {})).toEqual([]); expect(Object.keys(pkg.devDependencies).sort()).toEqual(["@types/bun", "typescript"]);
   });
