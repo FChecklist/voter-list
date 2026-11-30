@@ -9,6 +9,7 @@
     "test": "bun test --isolate --timeout 60000",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build:pages": "bun run scripts/build-pages.ts",
+    "smoke:pareto": "bun run scripts/smoke-pareto.ts",
     "gen:keys": "bun run scripts/gen-dev-vars.ts",
     "gen:prod-keys": "bun run scripts/gen-prod-keys.ts"
   },
