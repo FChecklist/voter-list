@@ -91,6 +91,7 @@ describe("nothing typed = nothing changes", () => {
 describe("the exact boundary, in whole numbers", () => {
   test("requiredOf: the percent of the total rounded up, at least 1, checked against a second way of working it out over a fixed grid", () => {
     expect(requiredOf(7, 50)).toBe(4); expect(requiredOf(8, 50)).toBe(4); expect(requiredOf(9, 50)).toBe(5); expect(requiredOf(3, 33)).toBe(1); expect(requiredOf(100, 34)).toBe(34); expect(requiredOf(10, 0)).toBe(0); expect(requiredOf(0, 50)).toBe(1);
+    expect(requiredOf(9007199254740991, 51)).toBe(4593671619917906); expect(requiredOf(9000000000000000, 33)).toBe(2970000000000000); // exact above 2^53 / 100: a float product would round
     for (let total = 0; total <= 400; total++) for (const p of [1, 10, 25, 33, 34, 50, 51, 66, 67, 75, 99, 100]) {
       const exact = (BigInt(total) * BigInt(p) + 99n) / 100n; // BigInt division, no fractions anywhere
       expect(BigInt(requiredOf(total, p))).toBe(exact > 0n ? exact : 1n);
@@ -267,6 +268,29 @@ describe("business without a quorum, only when the Organizer wrote it expressly"
     expect((await decisions(w))[0].result.withoutQuorum).toBe(true);
     expect(need(await w.h.call("GET", url(w, `/motions/${x}/vote`), undefined, w.jar), 200).vote.withoutQuorum).toBe(true);
   });
+  test("a vote opened WITH a quorum that is lost before the close is marked without a quorum on the vote itself, with the close-time figures", async () => {
+    const w = await world({ present: ["asha", "bharat"], rule: { quorumPercent: 50, failureAction: "Hold the meeting again after seven days", proceedWithoutQuorum: true }, visibility: "all" });
+    const x = await motionId(w); const o = await openV(w, x); expect(o.status).toBe(201); expect(o.json.withoutQuorum).toBeUndefined();
+    need(await cast(w, x, "asha", "for"), 201); need(await cast(w, x, "bharat", "for"), 201);
+    need(await putRule(w, { quorumPercent: 100, failureAction: "Hold the meeting again after seven days", proceedWithoutQuorum: true }), 200); // the quorum asked is now 4 of 4: lost
+    const c = await closeV(w, x); expect(c.status).toBe(200); expect(c.json.withoutQuorum).toBe(true);
+    expect(c.json.vote.withoutQuorum).toBe(true); expect(c.json.vote.quorum).toMatchObject({ eligible: 4, required: 4, present: 2 });
+    const g = need(await w.h.call("GET", url(w, `/motions/${x}/vote`), undefined, w.jar), 200).vote;
+    expect(g.state).toBe("closed"); expect(g.withoutQuorum).toBe(true); expect(g.quorum).toMatchObject({ required: 4, present: 2 });
+    expect(count(w.h, "SELECT COUNT(*) AS n FROM mtg_votes WHERE without_quorum = 1 AND quorum_required = 4")).toBe(1);
+    expect((await decisions(w))[0].result.withoutQuorum).toBe(true);
+    expect(audits(w.h, "vote.closed").at(-1).withoutQuorum).toBe(true);
+    expect(() => w.h.raw.query("UPDATE mtg_votes SET without_quorum = 0").run()).toThrow(); // a mark is never taken off
+  });
+  test("a vote opened WITHOUT a quorum keeps the mark when the quorum is back at the close", async () => {
+    const w = await world({ present: ["asha", "bharat"], rule: { quorumPercent: 100, failureAction: "Hold the meeting again after seven days", proceedWithoutQuorum: true }, visibility: "all" });
+    const x = await motionId(w); const o = await openV(w, x); expect(o.json.withoutQuorum).toBe(true);
+    need(await cast(w, x, "asha", "for"), 201);
+    need(await putRule(w, { quorumPercent: 50, failureAction: "Hold the meeting again after seven days", proceedWithoutQuorum: true }), 200); // now 2 of 4 is a quorum
+    const c = await closeV(w, x); expect(c.status).toBe(200); expect(c.json.withoutQuorum).toBe(true); expect(c.json.vote.withoutQuorum).toBe(true);
+    expect(need(await w.h.call("GET", url(w, `/motions/${x}/vote`), undefined, w.jar), 200).vote.withoutQuorum).toBe(true);
+    expect((await decisions(w))[0].result.withoutQuorum).toBe(true); expect(audits(w.h, "vote.closed").at(-1).withoutQuorum).toBe(true);
+  });
   test("a decision taken WITH a quorum in the same meeting is not marked", async () => {
     const w = await world({ present: ["asha"], rule: RULE });
     const x1 = await motionId(w); need(await result(w, x1), 201);
@@ -295,7 +319,7 @@ describe("business without a quorum, only when the Organizer wrote it expressly"
 describe("before migration 0026 is applied, and erasing a list", () => {
   test("the older way stands, the new values are refused clearly, and the list can be erased", async () => {
     const h = await makeHarness({ MEETINGS_ENABLED: "1", RETENTION_DAYS: "30" });
-    h.raw.exec("DROP TRIGGER trg_mtg_results_without_quorum; DROP TRIGGER trg_mtg_votes_without_quorum; ALTER TABLE mtg_rules DROP COLUMN quorum_basis; ALTER TABLE mtg_rules DROP COLUMN repeat_quorum_percent; ALTER TABLE mtg_rules DROP COLUMN fallback_min_persons; ALTER TABLE mtg_rules DROP COLUMN failure_action; ALTER TABLE mtg_rules DROP COLUMN proceed_without_quorum; ALTER TABLE mtg_meetings DROP COLUMN quorum_pub_id; ALTER TABLE mtg_results DROP COLUMN quorum_basis; ALTER TABLE mtg_results DROP COLUMN without_quorum; ALTER TABLE mtg_votes DROP COLUMN without_quorum; ALTER TABLE mtg_votes DROP COLUMN quorum_basis;");
+    h.raw.exec("DROP TRIGGER trg_mtg_results_without_quorum; DROP TRIGGER trg_mtg_votes_without_quorum; DROP TRIGGER trg_mtg_votes_without_quorum_close; DROP TRIGGER trg_mtg_votes_without_quorum_kept; ALTER TABLE mtg_rules DROP COLUMN quorum_basis; ALTER TABLE mtg_rules DROP COLUMN repeat_quorum_percent; ALTER TABLE mtg_rules DROP COLUMN fallback_min_persons; ALTER TABLE mtg_rules DROP COLUMN failure_action; ALTER TABLE mtg_rules DROP COLUMN proceed_without_quorum; ALTER TABLE mtg_meetings DROP COLUMN quorum_pub_id; ALTER TABLE mtg_results DROP COLUMN quorum_basis; ALTER TABLE mtg_results DROP COLUMN without_quorum; ALTER TABLE mtg_votes DROP COLUMN without_quorum; ALTER TABLE mtg_votes DROP COLUMN quorum_basis;");
     const { jar, sid, slug } = await newList(h);
     await enrolVoter(h, slug, mail("asha"), { unit: "A-1" }); await enrolVoter(h, slug, mail("bharat"), { unit: "B-2" });
     need(await h.call("POST", `/api/lists/${sid}/records/decide`, { items: await waiting(h, sid, jar), decision: "approve" }, jar), 200);

@@ -133,7 +133,7 @@ export interface Quorum {
   failureAction?: string | null; mayProceedWithoutQuorum?: boolean; doubt?: boolean;
 }
 /** Whole people or whole thousandths needed: the percent of the total rounded UP, and at least 1 when a percent is asked. Integer arithmetic only (no fractions), so the boundary is exact. */
-export const requiredOf = (total: number, percent: number): number => (percent === 0 ? 0 : Math.max(1, Math.floor((total * percent + 99) / 100)));
+export const requiredOf = (total: number, percent: number): number => (percent === 0 ? 0 : Math.max(1, Number((BigInt(total) * BigInt(percent) + 99n) / 100n))); // BigInt: a large weight stays exact, the product is never rounded as a float
 const hasQuorumRules = (r: RuleRow) => r.quorum_basis != null || r.repeat_quorum_percent != null || r.fallback_min_persons != null || r.failure_action != null || r.proceed_without_quorum != null;
 const milliText = (n: number) => `${Math.floor(n / 1000)}.${String(n % 1000).padStart(3, "0")}`;
 

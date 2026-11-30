@@ -25,3 +25,10 @@ BEGIN SELECT RAISE(ABORT, 'guard_failed:The rules for this kind of meeting do no
 CREATE TRIGGER trg_mtg_votes_without_quorum BEFORE INSERT ON mtg_votes
 WHEN NEW.without_quorum = 1 AND NOT EXISTS (SELECT 1 FROM mtg_meetings m JOIN mtg_rules r ON r.society_id = m.society_id AND r.meeting_type = m.meeting_type WHERE m.id = NEW.meeting_id AND r.proceed_without_quorum = 1)
 BEGIN SELECT RAISE(ABORT, 'guard_failed:The rules for this kind of meeting do not say that business may go on without a quorum.::end'); END;
+-- a vote may gain the mark when it is closed (the quorum was lost while it was open) only under the same express rule, and a mark is never taken off
+CREATE TRIGGER trg_mtg_votes_without_quorum_close BEFORE UPDATE ON mtg_votes
+WHEN NEW.without_quorum = 1 AND OLD.without_quorum = 0 AND NOT EXISTS (SELECT 1 FROM mtg_meetings m JOIN mtg_rules r ON r.society_id = m.society_id AND r.meeting_type = m.meeting_type WHERE m.id = NEW.meeting_id AND r.proceed_without_quorum = 1)
+BEGIN SELECT RAISE(ABORT, 'guard_failed:The rules for this kind of meeting do not say that business may go on without a quorum.::end'); END;
+CREATE TRIGGER trg_mtg_votes_without_quorum_kept BEFORE UPDATE ON mtg_votes
+WHEN OLD.without_quorum = 1 AND NEW.without_quorum = 0
+BEGIN SELECT RAISE(ABORT, 'a mark of business without a quorum is never taken off'); END;

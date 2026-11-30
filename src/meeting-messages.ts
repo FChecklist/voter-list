@@ -124,7 +124,7 @@ export const MSG = {
   proceedNeedsAction: "To allow business without a quorum, please also write the next step the bye-laws give for a meeting without a quorum (the failure action).",
   quorumRulesNotReady: "The new quorum settings are not ready yet. Please try again after the update is applied.",
   weightNoList: "A quorum by weight needs a final (frozen) voter list. There is none yet, so the meeting cannot be opened on that rule.",
-  weightNoPin: "The quorum by weight reads the final voter list fixed when the meeting opened. This meeting has none, so there is no quorum. Adjourn and resume the meeting after a final list exists, or ask the Organizer to change the rule.",
+  weightNoPin: "The quorum by weight reads the final voter list fixed when the meeting opened. This meeting has none (the rule became weight after it opened), so there is no quorum, and an open meeting cannot be given a list later. Ask the Organizer to change the rule back.",
   weightNeedsLocal: "The quorum by weight needs the list of who is present, which the separate Attendance service does not give. There is no quorum figure.",
   weightNoSession: "The quorum by weight could not read the attendance session, so there is no quorum figure.",
   verifyLawyer: "Verify with a local lawyer.",

@@ -105,6 +105,7 @@ export async function closeVote(ctx: StaffCtx, meetingId: string, motionId: stri
     if (!v) throw new HttpError(404, MSG.voteNotOpen, "no_vote");
     if (v.state !== "open") throw new HttpError(409, MSG.voteClosedNow, "vote_closed");
     const q = await quorumNow(ctx, m); // a decision needs the quorum, now as when the vote was opened
+    const without = q.without || v.without_quorum === 1; // opened without a quorum, or lost it by now: the vote and its result say so
     if ((await ctx.env.DB.prepare("SELECT 1 AS x FROM mtg_motions WHERE amends_motion_id = ? AND status = 'moved'").bind(x.id).first())) throw new HttpError(409, MSG.voteAmendmentsPending, "amendments_first"); // the same rule as the typed path: amendments first
     const cast = (await ctx.env.DB.prepare("SELECT roll_row_id, way, weight_milli, voter_pid, nonce, commitment FROM mtg_vote_cast WHERE motion_id = ? ORDER BY roll_row_id").bind(x.id).all<{ roll_row_id: number; way: Choice; weight_milli: number; voter_pid: string; nonce: string; commitment: string }>()).results;
     const t = await tallyOf(ctx.env, x.id);
@@ -114,18 +115,20 @@ export async function closeVote(ctx: StaffCtx, meetingId: string, motionId: stri
         guardExists(ctx.env, MSG.voteMeetingNotOpen, "SELECT 1 FROM mtg_meetings WHERE id = ? AND status = 'open'", m.id),
         guardMissing(ctx.env, MSG.voteAmendmentsPending, "SELECT 1 FROM mtg_motions WHERE amends_motion_id = ? AND status = 'moved'", x.id), // an amendment moved at the same moment stops the close (the database refuses it as well)
         guardExists(ctx.env, MSG.conflict, "SELECT 1 WHERE (SELECT COUNT(*) FROM mtg_vote_cast WHERE motion_id = ?) = ? AND (SELECT IFNULL(SUM(weight_milli), 0) FROM mtg_vote_cast WHERE motion_id = ?) = ?", x.id, t.cast, x.id, t.for.milli + t.against.milli + t.abstain.milli), // a vote that landed after the count was read makes this try again
-        ctx.env.DB.prepare("UPDATE mtg_votes SET state = 'closed', closed_by = ?, closed_at = ? WHERE motion_id = ? AND state = 'open'").bind(pid, ctx.now, x.id), guardChanged(ctx.env, MSG.voteClosedNow),
+        (q.basis // the closed vote carries the quorum as it stood at the close, and keeps the mark if it was opened without a quorum: a vote opened or closed without a quorum is marked everywhere
+          ? ctx.env.DB.prepare("UPDATE mtg_votes SET state = 'closed', closed_by = ?, closed_at = ?, quorum_eligible = ?, quorum_required = ?, quorum_present = ?, quorum_basis = ?, without_quorum = ? WHERE motion_id = ? AND state = 'open'").bind(pid, ctx.now, q.eligible, q.required, q.present, q.basis, without ? 1 : 0, x.id)
+          : ctx.env.DB.prepare("UPDATE mtg_votes SET state = 'closed', closed_by = ?, closed_at = ? WHERE motion_id = ? AND state = 'open'").bind(pid, ctx.now, x.id)), guardChanged(ctx.env, MSG.voteClosedNow),
         ctx.env.DB.prepare("UPDATE mtg_motions SET status = 'decided', closed_at = ? WHERE id = ? AND status = 'moved'").bind(ctx.now, x.id), guardChanged(ctx.env, MSG.motionDone),
         ctx.env.DB.prepare(`INSERT INTO mtg_results (motion_id, society_id, meeting_id, method, for_count, against_count, abstain_count, counted_by_json, quorum_eligible, quorum_required, quorum_present, outcome, note, decided_at, decided_by, basis, for_weight_milli, against_weight_milli, abstain_weight_milli${q.basis ? ", quorum_basis, without_quorum" : ""}) VALUES (?, ?, ?, 'online', ?, ?, ?, '[]', ?, ?, ?, ?, 'Counted from the recorded votes.', ?, ?, 'counted', ?, ?, ?${q.basis ? ", ?, ?" : ""})`)
-          .bind(x.id, ctx.society.id, m.id, t.for.people, t.against.people, t.abstain.people, q.eligible, q.required, q.present, outcome, ctx.now, pid, t.for.milli, t.against.milli, t.abstain.milli, ...(q.basis ? [q.basis, q.without ? 1 : 0] : [])),
+          .bind(x.id, ctx.society.id, m.id, t.for.people, t.against.people, t.abstain.people, q.eligible, q.required, q.present, outcome, ctx.now, pid, t.for.milli, t.against.milli, t.abstain.milli, ...(q.basis ? [q.basis, without ? 1 : 0] : [])),
       ], "vote.closed", await staffActor(ctx.env, ctx.email, ctx.role), {
         meeting: m.id, motion: x.id, n: x.number, basis: "counted", majority: x.majority, outcome, cast: t.cast,
         for: t.for.people, against: t.against.people, abstain: t.abstain.people, forWeightMilli: t.for.milli, againstWeightMilli: t.against.milli, abstainWeightMilli: t.abstain.milli,
-        quorum: { eligible: q.eligible, required: q.required, present: q.present }, ...(q.basis ? { quorumBasis: q.basis, withoutQuorum: q.without } : {}),
+        quorum: { eligible: q.eligible, required: q.required, present: q.present }, ...(q.basis ? { quorumBasis: q.basis, withoutQuorum: without } : {}),
         // the per-vote detail is written only now, when the vote is closed; each line can be checked against its vote.cast entry with commitmentOf(motion, line, choice, weight, nonce)
         votes: cast.map((c) => ({ line: c.roll_row_id, pid: c.voter_pid, choice: c.way, weightMilli: c.weight_milli, nonce: c.nonce, commitment: c.commitment })),
       }, ctx.now);
-      return { vote: await staffView(ctx, m, x), ...(q.without ? { withoutQuorum: true, quorumNotice: MSG.withoutQuorumWords } : {}), audit: seq };
+      return { vote: await staffView(ctx, m, x), ...(without ? { withoutQuorum: true, quorumNotice: MSG.withoutQuorumWords } : {}), audit: seq };
     } catch (e) { if (attempt < 3 && e instanceof HttpError && e.code === "conflict") continue; throw e; }
   }
 }
