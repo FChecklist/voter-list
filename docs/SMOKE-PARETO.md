@@ -1,6 +1,6 @@
 # Smoke test of the Pareto core (Meetings and Elections)
 
-`bun run smoke:pareto [N]` runs one society's core story, in two parts, against oracles written from `docs/MEETINGS.md`, `docs/ELECTIONS.md` and `docs/PROXIES.md`. It is test tooling only: nothing in `src/` is touched, no migration, no new dependency, no version bump. The script is `scripts/smoke-pareto.ts`.
+`bun run smoke:pareto [N]` runs one society's core story, in two parts, against oracles written from `docs/MEETINGS.md`, `docs/ELECTIONS.md` and `docs/PROXIES.md`. It is test tooling; the one product change it led to is the fix of F1 below (0.18.1), with no migration and no new dependency. The script is `scripts/smoke-pareto.ts`.
 
 ```
 bun run smoke:pareto                       # 1,000,000 pure cases + 1,500 meeting runs + 150 election runs
@@ -8,8 +8,9 @@ bun run smoke:pareto 200000 --e2e=100 --elections=10
 bun run smoke:pareto -- --seed=7           # another seed; the same seed gives the same cases
 bun run smoke:pareto -- --only=majority    # one area (also e2e-meeting, e2e-election)
 bun run smoke:pareto -- --replay=notice-window:1234   # one case alone, printed
-bun run smoke:pareto -- --strict           # count the known product findings below as mismatches
 ```
+
+The 1,000,000 are generated cases, not 1,000,000 different inputs: about 0.7 million of them are distinct inputs (the same input can be drawn more than once). Each case still has its own seed, so any one can be replayed.
 
 Exit code 0 when every case agrees, 1 on any mismatch. For every area it prints the case count, the mismatches and the time, then the first five mismatches with the input, the expected value, the value the product gave, the seed and the replay command, then a coverage line (how many cases landed in each kind of outcome, so a run that never reaches a branch shows it).
 
@@ -47,9 +48,9 @@ Invariants checked on every run: no double vote; the stored votes equal the cast
 - The oracles are written from the documents. Where a document is silent (for example whether a vote may be cast by a person not marked present) the run does not test it. Where the documents and the law differ, nothing here checks the law: every number is the Organizer's.
 - A run that finds nothing is evidence for the generated space only. The coverage lines show what was reached.
 
-## Known product findings (reported, product code not changed)
+## Findings (reported, and fixed where marked)
 
-**F1. A weighted rule with 0 percent refuses every typed count.** With `quorumBasis: "weight"` and `quorumPercent: 0` (or `repeatQuorumPercent: 0` on a later sitting), an attendance session linked and people marked present, the typed result of a motion is refused with `400 too_many_votes` ("The votes are more than the people who may vote now"), although the same rule with the basis `head` (or no basis) accepts it. In `src/meeting-core.ts` the quorum for that case is built with `heads` set to 0 (the branch `p === 0 && basis === "weight"`), and `src/meeting-motions.ts` holds the typed counts to `q.heads` (line "too_many_votes"). Minimal reproduction: one list with two approved people and a frozen voter list; `PUT /rules/annual {noticeDays: 1, quorumPercent: 0, clause, adjournClause, quorumBasis: "weight"}`; a meeting with an Attendance session; notice, roles, open on time; mark both people present; move a motion; `POST /motions/:xid/result {method: "show_of_hands", for: 1, against: 0, abstain: 0, countedBy: [one person]}` gives 400. The same steps with `quorumBasis: "head"` give 201. The smoke test skips that single step by default (and says how many it skipped); `--strict` counts it as a mismatch.
+**F1 (fixed in 0.18.1, now checked on every run). A weighted rule with 0 percent refused every typed count.** With `quorumBasis: "weight"` and `quorumPercent: 0` (or `repeatQuorumPercent: 0` on a later sitting), people marked present, the typed result was refused with `400 too_many_votes`, because the quorum for that case was built with `heads` 0 and `src/meeting-motions.ts` holds typed counts to `heads`. The quorum now counts the people present in this sitting's attendance for that case too (the weight figures stay 0: no weight is read or made up, no quorum is required). A typed count is still never more than the people present; a missing link, nobody present or an unreadable Attendance service gives no larger figure. The smoke test does not skip it any more: the step is generated and checked like the others (`test/meeting-quorum.test.ts` holds the fixed reproduction).
 
 Not a finding but worth knowing: with `proceedWithoutQuorum` on and no attendance session linked, business is allowed without a quorum (the quorum shows "needs attendance" and `mayGoOn` is true). The documents say the Organizer's express answer allows it; the smoke test follows that reading.
 
