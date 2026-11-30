@@ -117,6 +117,18 @@ export const MSG = {
   attendanceFresh: "Attendance marked at the earlier sitting does not count for this sitting. Please link a new attendance session for this sitting and mark who is present; until then there is no quorum.",
   voteVoided: "A vote was open when the meeting was adjourned. It was ended without a count: no vote was added up and no choice was shown. The motion was withdrawn and must be moved again at the next sitting.",
   voteOpenCannotLeave: "A vote is open, so the meeting cannot stop being open or change its date until that vote is ended.",
+  badQuorumBasis: "Please choose how the quorum is counted: head or weight.",
+  badRepeatQuorum: "Please type the quorum for an adjourned sitting as a whole number of percent from 0 to 100.",
+  badFallbackMin: "Please type the fallback minimum as a whole number of people from 1 to 100000.",
+  badProceed: "Please say yes or no (true or false) to whether business may go on without a quorum.",
+  proceedNeedsAction: "To allow business without a quorum, please also write the next step the bye-laws give for a meeting without a quorum (the failure action).",
+  quorumRulesNotReady: "The new quorum settings are not ready yet. Please try again after the update is applied.",
+  weightNoList: "A quorum by weight needs a final (frozen) voter list. There is none yet, so the meeting cannot be opened on that rule.",
+  weightNoPin: "The quorum by weight reads the final voter list fixed when the meeting opened. This meeting has none, so there is no quorum. Adjourn and resume the meeting after a final list exists, or ask the Organizer to change the rule.",
+  weightNeedsLocal: "The quorum by weight needs the list of who is present, which the separate Attendance service does not give. There is no quorum figure.",
+  weightNoSession: "The quorum by weight could not read the attendance session, so there is no quorum figure.",
+  verifyLawyer: "Verify with a local lawyer.",
+  withoutQuorumWords: "Taken without a quorum, because the rules written by the Organizer allow business to go on without one. Verify with a local lawyer whether this decision stands.",
 } as const;
 
 export const MEETING_MESSAGES: readonly string[] = Object.values(MSG);

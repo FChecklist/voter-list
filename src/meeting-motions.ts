@@ -5,14 +5,14 @@ import { commit, guardChanged, guardExists, guardMissing, pseudonym, staffActor 
 import { uid } from "./db";
 import { MSG } from "./meeting-messages";
 import {
-  MAJORITY, MAJORITY_WORDS, METHODS, METHOD_WORDS, fingerprintOf, meetingOf, needMeet, noQuorumNext, notErased, oneOf, person, quorumOf, ruleOf, voteTablesExist, whole, words,
+  MAJORITY, MAJORITY_WORDS, METHODS, METHOD_WORDS, fingerprintOf, meetingOf, needMeet, mayGoOn, noQuorumNext, notErased, oneOf, person, quorumOf, refuseNoQuorum, ruleOf, voteTablesExist, whole, words,
   type ItemRow, type Majority, type MeetingRow, type Method, type Person,
 } from "./meeting-core";
 import { buildRoll, need, seesFull, type RollLine, type StaffCtx } from "./store";
 import { maskEmail, maskName } from "./vendor/masking";
 
 interface MotionRow { id: string; society_id: string; meeting_id: string; item_id: string; number: number; text: string; mover_voter_id: string; seconder_voter_id: string; majority: Majority; amends_motion_id: string | null; secrecy_required?: number; status: "moved" | "withdrawn" | "decided"; withdrawn_reason: string; created_by: string; created_at: number; closed_at: number | null; item_title?: string }
-interface ResultRow { motion_id: string; method: Method; for_count: number; against_count: number; abstain_count: number; counted_by_json: string; quorum_eligible: number; quorum_required: number; quorum_present: number; outcome: "passed" | "not_passed"; note: string; decided_at: number; basis?: "typed" | "counted"; for_weight_milli?: number | null; against_weight_milli?: number | null; abstain_weight_milli?: number | null }
+interface ResultRow { motion_id: string; method: Method; for_count: number; against_count: number; abstain_count: number; counted_by_json: string; quorum_eligible: number; quorum_required: number; quorum_present: number; outcome: "passed" | "not_passed"; note: string; decided_at: number; basis?: "typed" | "counted"; for_weight_milli?: number | null; against_weight_milli?: number | null; abstain_weight_milli?: number | null; quorum_basis?: "head" | "weight" | null; without_quorum?: number }
 interface InterestRow { motion_id: string; voter_id: string; note: string; declared_at: number }
 type Input = Record<string, unknown>;
 const asInput = (v: unknown): Input => (v && typeof v === "object" && !Array.isArray(v) ? (v as Input) : {});
@@ -54,7 +54,7 @@ export async function motionsOf(ctx: Pick<StaffCtx, "env" | "society" | "role">,
         basis: r.basis ?? "typed", basisText: (r.basis ?? "typed") === "counted" ? "Counted from the votes" : "Typed in (counted by people)",
         ...(r.basis === "counted" ? { weight: { for: r.for_weight_milli ?? 0, against: r.against_weight_milli ?? 0, abstain: r.abstain_weight_milli ?? 0, unit: "thousandths" } } : {}),
         method: r.method, methodText: METHOD_WORDS[r.method], for: r.for_count, against: r.against_count, abstain: r.abstain_count, outcome: r.outcome, outcomeText: OUTCOME_WORDS[r.outcome],
-        quorum: { eligible: r.quorum_eligible, required: r.quorum_required, present: r.quorum_present }, countedBy: counted, note: r.note, decidedAt: r.decided_at,
+        quorum: { eligible: r.quorum_eligible, required: r.quorum_required, present: r.quorum_present, ...(r.quorum_basis === "weight" ? { unit: "thousandths" } : {}) }, ...(r.without_quorum ? { withoutQuorum: true, withoutQuorumText: MSG.withoutQuorumWords } : {}), countedBy: counted, note: r.note, decidedAt: r.decided_at,
       } : null,
     };
   });
@@ -72,7 +72,7 @@ export async function quorumView(ctx: StaffCtx, meetingId: string) {
   const m = await meetingOf(ctx.env, ctx.society.id, meetingId);
   const rule = await ruleOf(ctx.env, ctx.society.id, m.meeting_type);
   const quorum = await quorumOf(ctx.env, ctx.society, m, rule, ctx.now);
-  return { quorum, next: quorum.ruleSet && quorum.linked && !quorum.met ? noQuorumNext(rule) : null };
+  return { quorum, next: quorum.ruleSet && quorum.linked && !quorum.met ? noQuorumNext(rule) : null, ...(quorum.basis ? { businessMayGoOn: mayGoOn(quorum), ...(mayGoOn(quorum) ? { notice: MSG.withoutQuorumWords } : {}) } : {}) };
 }
 
 const oneMotion = async (ctx: StaffCtx, m: MeetingRow, id: string) => {
@@ -195,9 +195,10 @@ export async function recordResult(ctx: StaffCtx, meetingId: string, motionId: s
   if (!counters.length || !counters.some((c) => c.email.toLowerCase() !== (chair?.email ?? "").toLowerCase())) throw new HttpError(400, MSG.needCounter, "need_counter");
   const rule = await ruleOf(ctx.env, ctx.society.id, m.meeting_type);
   const q = await quorumOf(ctx.env, ctx.society, m, rule, ctx.now);
-  if (!q.met) throw new HttpError(409, !q.ruleSet ? MSG.noQuorumRule : !q.linked ? MSG.needAttendance : MSG.noQuorum, "no_quorum");
+  const without = mayGoOn(q); // only when the Organizer wrote, expressly, that business may go on without a quorum; the result then says so
+  if (!q.met && !without) throw refuseNoQuorum(q);
   const interests = (await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM mtg_interests WHERE motion_id = ?").bind(x.id).first<{ n: number }>())?.n ?? 0;
-  if (q.linked && forCount + againstCount + abstainCount > Math.max(0, q.present - interests)) throw new HttpError(400, MSG.tooManyVotes, "too_many_votes");
+  if (q.linked && forCount + againstCount + abstainCount > Math.max(0, (q.heads ?? q.present) - interests)) throw new HttpError(400, MSG.tooManyVotes, "too_many_votes");
   const outcome = passes(x.majority, forCount, againstCount) ? "passed" : "not_passed";
   const pid = await pseudonym(ctx.env, ctx.email);
   const seq = await commit(ctx.env, ctx.society.id, [
@@ -205,11 +206,11 @@ export async function recordResult(ctx: StaffCtx, meetingId: string, motionId: s
     ...((await voteTablesExist(ctx.env)) ? [guardMissing(ctx.env, MSG.voteElsewhere, "SELECT 1 FROM mtg_votes WHERE motion_id = ?", x.id)] : []),
     guardExists(ctx.env, MSG.amendmentsFirst, "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM mtg_motions WHERE amends_motion_id = ? AND status = 'moved')", x.id),
     ctx.env.DB.prepare("UPDATE mtg_motions SET status = 'decided', closed_at = ? WHERE id = ? AND status = 'moved'").bind(ctx.now, x.id), guardChanged(ctx.env, MSG.motionDone),
-    ctx.env.DB.prepare("INSERT INTO mtg_results (motion_id, society_id, meeting_id, method, for_count, against_count, abstain_count, counted_by_json, quorum_eligible, quorum_required, quorum_present, outcome, note, decided_at, decided_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(x.id, ctx.society.id, m.id, method, forCount, againstCount, abstainCount, JSON.stringify(counters.map((c) => ({ name: c.name, email: c.email }))), q.eligible, q.required, q.present, outcome, note, ctx.now, pid),
+    ctx.env.DB.prepare(`INSERT INTO mtg_results (motion_id, society_id, meeting_id, method, for_count, against_count, abstain_count, counted_by_json, quorum_eligible, quorum_required, quorum_present, outcome, note, decided_at, decided_by${q.basis ? ", quorum_basis, without_quorum" : ""}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${q.basis ? ", ?, ?" : ""})`)
+      .bind(x.id, ctx.society.id, m.id, method, forCount, againstCount, abstainCount, JSON.stringify(counters.map((c) => ({ name: c.name, email: c.email }))), q.eligible, q.required, q.present, outcome, note, ctx.now, pid, ...(q.basis ? [q.basis, without ? 1 : 0] : [])),
   ], "motion.decided", await actorOf(ctx), {
     meeting: m.id, motion: x.id, n: x.number, method, for: forCount, against: againstCount, abstain: abstainCount, majority: x.majority, outcome,
-    quorum: { eligible: q.eligible, required: q.required, present: q.present }, counters: counters.length, interests,
+    quorum: { eligible: q.eligible, required: q.required, present: q.present }, counters: counters.length, interests, ...(q.basis ? { quorumBasis: q.basis, quorumSource: q.source, withoutQuorum: without } : {}),
   }, ctx.now);
-  return { motion: await viewOne(ctx, m, x.id), quorum: q, audit: seq };
+  return { motion: await viewOne(ctx, m, x.id), quorum: q, ...(without ? { withoutQuorum: true, notice: MSG.withoutQuorumWords } : {}), audit: seq };
 }

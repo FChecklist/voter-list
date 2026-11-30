@@ -31,8 +31,8 @@ export type Status = "draft" | "noticed" | "open" | "adjourned" | "closed" | "ca
 export const STATUS_WORDS: Record<Status, string> = { draft: "Draft: no notice sent yet", noticed: "Notice sent", open: "Open", adjourned: "Adjourned", closed: "Closed", cancelled: "Cancelled" };
 export const SINGLE_ROLES = ["chair", "secretary", "timekeeper"] as const;
 
-export interface MeetingRow { id: string; society_id: string; number: number; title: string; meeting_type: MType; starts_at: number; place: string; mode: Mode; status: Status; visibility: "private" | "notice" | "all"; attendance_session_id: string | null; notice_version: number; sitting?: number; adjourned_to?: number | null; sessions_from_at?: number | null; sessions_from_rowid?: number | null; opened_at: number | null; closed_at: number | null; created_by: string; created_at: number }
-export interface RuleRow { society_id: string; meeting_type: MType; notice_days: number; quorum_percent: number; clause: string; adjourn_clause: string; notice_days_max: number | null; day_type: "calendar" | "clear" | null; renotice_days?: number | null; reconvene_days?: number | null; set_by: string; set_at: number }
+export interface MeetingRow { id: string; society_id: string; number: number; title: string; meeting_type: MType; starts_at: number; place: string; mode: Mode; status: Status; visibility: "private" | "notice" | "all"; attendance_session_id: string | null; notice_version: number; sitting?: number; adjourned_to?: number | null; sessions_from_at?: number | null; sessions_from_rowid?: number | null; quorum_pub_id?: string | null; opened_at: number | null; closed_at: number | null; created_by: string; created_at: number }
+export interface RuleRow { society_id: string; meeting_type: MType; notice_days: number; quorum_percent: number; clause: string; adjourn_clause: string; notice_days_max: number | null; day_type: "calendar" | "clear" | null; renotice_days?: number | null; reconvene_days?: number | null; quorum_basis?: "head" | "weight" | null; repeat_quorum_percent?: number | null; fallback_min_persons?: number | null; failure_action?: string | null; proceed_without_quorum?: number | null; set_by: string; set_at: number }
 export interface ItemRow { id: string; society_id: string; meeting_id: string; position: number; title: string; note: string; kind: "information" | "decision"; minutes: number | null; created_by: string; created_at: number }
 export interface NoticeRow { id: string; society_id: string; meeting_id: string; version: number; kind: "notice" | "postponed" | "cancelled"; issued_at: number; issued_by: string; starts_at: number; required_days: number | null; clause: string; reason: string; snapshot_json: string; fingerprint: string; recipients: number; required_max_days: number | null; day_type: "calendar" | "clear" | null }
 export interface PersonRow { society_id: string; meeting_id: string; role: string; name: string; email: string; added_by: string; added_at: number }
@@ -124,29 +124,99 @@ export async function linkable(env: Env, society: SocietyRow, id: unknown, now: 
   return sid;
 }
 
-export interface Quorum { ruleSet: boolean; percent: number | null; linked: boolean; eligible: number; present: number; required: number; met: boolean; words: string }
-/** The quorum for a meeting, from the rule of its kind and the public counts of its linked attendance session. Weighted quorum is not computed: people are counted. */
+/** The words before the next step the Organizer wrote (kept out of the message list: it is the start of a sentence, not a message). */
+export const FAILURE_NEXT = "The next step written by the Organizer:";
+export interface Quorum {
+  ruleSet: boolean; percent: number | null; linked: boolean; eligible: number; present: number; required: number; met: boolean; words: string;
+  // MT-3. Present only when the Organizer typed any of the new quorum values; a rule without them gives exactly the shape above.
+  basis?: "head" | "weight"; unit?: "people" | "thousandths"; sitting?: number; source?: "rule" | "repeat_percent" | "fallback"; heads?: number; fallbackMin?: number | null;
+  failureAction?: string | null; mayProceedWithoutQuorum?: boolean; doubt?: boolean;
+}
+/** Whole people or whole thousandths needed: the percent of the total rounded UP, and at least 1 when a percent is asked. Integer arithmetic only (no fractions), so the boundary is exact. */
+export const requiredOf = (total: number, percent: number): number => (percent === 0 ? 0 : Math.max(1, Math.floor((total * percent + 99) / 100)));
+const hasQuorumRules = (r: RuleRow) => r.quorum_basis != null || r.repeat_quorum_percent != null || r.fallback_min_persons != null || r.failure_action != null || r.proceed_without_quorum != null;
+const milliText = (n: number) => `${Math.floor(n / 1000)}.${String(n % 1000).padStart(3, "0")}`;
+
+/** Code may be deployed a moment before migration 0026 is applied (the new quorum settings). Until then nothing about them is read or written, and the older Meetings features and the erasing of a list go on working.
+ *  A positive answer is remembered for that database; a negative one is asked again every time. */
+const quorumColsSeen = new WeakSet<object>();
+export async function quorumColsExist(env: Env): Promise<boolean> {
+  if (quorumColsSeen.has(env.DB)) return true;
+  const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('mtg_rules') WHERE name IN ('quorum_basis', 'repeat_quorum_percent', 'fallback_min_persons', 'failure_action', 'proceed_without_quorum')").first<{ n: number }>();
+  if ((r?.n ?? 0) === 5) quorumColsSeen.add(env.DB);
+  return quorumColsSeen.has(env.DB);
+}
+
+/** The weight of the people present now, from the final voter list pinned when the meeting opened. The total is the weight of every line of that list that may vote; the present weight is the weight of the lines of the people marked present in the linked session
+ *  (a person is matched to a line by flat key and e-mail ID; a line counts once, and a person who matches no line adds nothing, so the figure can only be too low, never too high). Thousandths. A string is the plain reason there is no figure. */
+async function weightedCounts(env: Env, society: SocietyRow, m: MeetingRow): Promise<{ eligible: number; present: number } | string> {
+  if (!m.quorum_pub_id) return MSG.weightNoPin;
+  const pub = await env.DB.prepare("SELECT weight_mode FROM publications WHERE id = ? AND society_id = ? AND kind = 'frozen'").bind(m.quorum_pub_id, society.id).first<{ weight_mode: "equal" | "unequal" }>();
+  if (!pub) return MSG.weightNoPin;
+  const rows = (await env.DB.prepare("SELECT id, unit_key AS unitKey, lower(email) AS email, weight_milli AS w FROM publication_rows WHERE publication_id = ? AND society_id = ? AND is_voter = 1 AND can_vote = 1 ORDER BY seq, id").bind(m.quorum_pub_id, society.id).all<{ id: number; unitKey: string; email: string; w: number }>()).results;
+  const weight = (w: number) => (pub.weight_mode === "unequal" ? w : 1000);
+  const here = await attendance.presentPeople(env, society.id, m.attendance_session_id!);
+  if (here === null) return MSG.weightNoSession;
+  const byKey = new Map<string, typeof rows>();
+  for (const r of rows) { const k = `${r.unitKey}\u0000${r.email}`; const l = byKey.get(k); if (l) l.push(r); else byKey.set(k, [r]); }
+  const claimed = new Set<number>(); let present = 0;
+  for (const p of here) { const line = (byKey.get(`${p.unitKey}\u0000${p.email}`) ?? []).find((r) => !claimed.has(r.id)); if (line) { claimed.add(line.id); present += weight(line.w); } }
+  return { eligible: rows.reduce((a, r) => a + weight(r.w), 0), present };
+}
+
+/** The quorum for a meeting, as of now: the rule of its kind and the attendance of the linked session (which, for a sitting after the first, is that sitting's own: see MT-5).
+ *  Without the new settings the rule counts people from the public counts, exactly as before. With them (all typed by the Organizer): the basis may be the weight on the pinned final list; a sitting after the first may use its own percent;
+ *  a fallback minimum of people present can meet the quorum of such a sitting. */
 export async function quorumOf(env: Env, society: SocietyRow, m: MeetingRow, rule: RuleRow | null, now: number = Date.now()): Promise<Quorum> {
   if (!rule) return { ruleSet: false, percent: null, linked: !!m.attendance_session_id, eligible: 0, present: 0, required: 0, met: false, words: MSG.noQuorumRule };
-  const p = rule.quorum_percent;
-  if (!m.attendance_session_id) return { ruleSet: true, percent: p, linked: false, eligible: 0, present: 0, required: 0, met: p === 0, words: p === 0 ? MSG.quorumNone : MSG.needAttendance };
+  const extra = hasQuorumRules(rule);
+  const sitting = m.sitting ?? 1;
+  const repeat = sitting > 1 && rule.repeat_quorum_percent != null;
+  const p = repeat ? rule.repeat_quorum_percent! : rule.quorum_percent;
+  const basis: "head" | "weight" = rule.quorum_basis === "weight" ? "weight" : "head";
+  const fb = sitting > 1 ? rule.fallback_min_persons ?? null : null;
+  const dress = (q: Quorum, source: "rule" | "repeat_percent" | "fallback" = repeat ? "repeat_percent" : "rule", heads: number = q.present, doubt = false): Quorum => !extra ? q : {
+    ...q, basis, unit: basis === "weight" ? "thousandths" : "people", sitting, source, heads, fallbackMin: fb, failureAction: rule.failure_action ?? null, mayProceedWithoutQuorum: rule.proceed_without_quorum === 1, ...(doubt ? { doubt: true } : {}),
+  };
+  if (!m.attendance_session_id) return dress({ ruleSet: true, percent: p, linked: false, eligible: 0, present: 0, required: 0, met: p === 0, words: p === 0 ? MSG.quorumNone : MSG.needAttendance }, undefined, 0);
+  if (p === 0 && basis === "weight") return dress({ ruleSet: true, percent: p, linked: true, eligible: 0, present: 0, required: 0, met: true, words: MSG.quorumNone }, undefined, 0);
+  let c: { eligible: number; present: number }, heads: number;
   if (serviceTouched(env)) { // signed counts from the separate service; any doubt = no figure and no quorum (met stays false, even for a rule that asks for 0 percent, because the link cannot be checked)
     const v = await readCounts(env, m.attendance_session_id, now);
-    if (!v.ok) return { ruleSet: true, percent: p, linked: true, eligible: 0, present: 0, required: 0, met: false, words: v.text };
-    const k = v.value.counts, req = p === 0 ? 0 : Math.max(1, Math.ceil((k.eligible * p) / 100)), ok = k.present >= req;
-    return { ruleSet: true, percent: p, linked: true, eligible: k.eligible, present: k.present, required: req, met: ok, words: p === 0 ? MSG.quorumNone : `Quorum: ${p} percent of the ${k.eligible} people who may attend, which is ${req}. Present now: ${k.present}. ${ok ? "The quorum is met." : "The quorum is not met."}` };
+    if (!v.ok) return dress({ ruleSet: true, percent: p, linked: true, eligible: 0, present: 0, required: 0, met: false, words: v.text }, undefined, 0, true);
+    if (basis === "weight") return dress({ ruleSet: true, percent: p, linked: true, eligible: 0, present: 0, required: 0, met: false, words: MSG.weightNeedsLocal }, undefined, v.value.counts.present, true);
+    c = v.value.counts; heads = c.present;
+  } else {
+    const k = (await attendance.publicSession(env, society, m.attendance_session_id)).body.session.counts; // the answer is { body: { list, session }, personal } since attendance 0.3.3
+    heads = k.present; c = k;
+    if (basis === "weight") {
+      const w = await weightedCounts(env, society, m);
+      if (typeof w === "string") return dress({ ruleSet: true, percent: p, linked: true, eligible: 0, present: 0, required: 0, met: false, words: w }, undefined, heads, true);
+      c = w;
+    }
   }
-  const c = (await attendance.publicSession(env, society, m.attendance_session_id)).body.session.counts; // the answer is { body: { list, session }, personal } since attendance 0.3.3
-  const required = p === 0 ? 0 : Math.max(1, Math.ceil((c.eligible * p) / 100));
-  const met = c.present >= required;
-  const words = p === 0 ? MSG.quorumNone : `Quorum: ${p} percent of the ${c.eligible} people who may attend, which is ${required}. Present now: ${c.present}. ${met ? "The quorum is met." : "The quorum is not met."}`;
-  return { ruleSet: true, percent: p, linked: true, eligible: c.eligible, present: c.present, required, met, words };
+  const required = requiredOf(c.eligible, p);
+  let met = c.present >= required, source: "rule" | "repeat_percent" | "fallback" = repeat ? "repeat_percent" : "rule";
+  const verdict = () => (met ? "The quorum is met." : "The quorum is not met.");
+  let words = p === 0 ? MSG.quorumNone
+    : basis === "weight" ? `Quorum: ${p} percent of the ${milliText(c.eligible)} total weight of the final list, which is ${milliText(required)}. Present now: ${milliText(c.present)}. ${verdict()}`
+    : `Quorum: ${p} percent of the ${c.eligible} people who may attend, which is ${required}. Present now: ${c.present}. ${verdict()}`;
+  if (!met && fb !== null && heads >= fb) { met = true; source = "fallback"; words = `${words.replace(" The quorum is not met.", "")} The fallback minimum written by the Organizer for a sitting after the first is ${fb} ${fb === 1 ? "person" : "people"}, and ${heads} ${heads === 1 ? "is" : "are"} present, so the quorum is met on that minimum.`; }
+  return dress({ ruleSet: true, percent: p, linked: true, eligible: c.eligible, present: c.present, required, met, words }, source, heads);
 }
+/** A refusal for a missing quorum, with the failure action the Organizer wrote (when there is one) and the reminder to check the legal effect. */
+export function refuseNoQuorum(q: Pick<Quorum, "ruleSet" | "linked" | "failureAction">): HttpError {
+  const base = !q.ruleSet ? MSG.noQuorumRule : !q.linked ? MSG.needAttendance : MSG.noQuorum;
+  return new HttpError(409, q.failureAction ? `${base} ${FAILURE_NEXT} ${q.failureAction} ${MSG.verifyLawyer}` : base, "no_quorum");
+}
+/** True when the quorum is not met but the Organizer wrote, expressly, that business may go on without one. A doubt about the figure (a service that cannot be read, a missing list) never allows it. */
+export const mayGoOn = (q: Pick<Quorum, "met" | "ruleSet" | "mayProceedWithoutQuorum" | "doubt">): boolean => !q.met && q.ruleSet && q.mayProceedWithoutQuorum === true && q.doubt !== true;
 /** What the bye-laws allow when there is no quorum. The text is the Organizer's own, from the quorum settings; the system adds nothing. */
 export const noQuorumNext = (rule: RuleRow | null) => ({
   options: [
     { action: "adjourn", text: "Adjourn the meeting and write the reason." },
     { action: "hold_again", text: rule?.adjourn_clause ? `Hold the meeting again as the bye-laws say: ${rule.adjourn_clause}` : "Hold the meeting again as the bye-laws allow. The Organizer can write that rule in the quorum settings." },
+    ...(rule?.failure_action ? [{ action: "failure_action", text: `${FAILURE_NEXT} ${rule.failure_action} ${MSG.verifyLawyer}` }] : []),
   ],
 });
 
