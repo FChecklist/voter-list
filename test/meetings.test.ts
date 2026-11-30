@@ -294,8 +294,9 @@ describe("officers, opening and the run of the meeting", () => {
     expect((await w.h.call("POST", `${w.base}/${m.mid}/points`, { text: "Not now." }, w.jar)).json.code).toBe("not_open");
     expect((await result(w, m.mid, x.id)).json.code).toBe("not_open");
     expect((await motion(w, m.mid, m.items[2]!)).json.code).toBe("not_open");
-    expect((await w.h.call("POST", `${w.base}/${m.mid}/resume`, {}, w.jar)).status).toBe(200);
-    expect((await w.h.call("POST", `${w.base}/${m.mid}/resume`, {}, w.jar)).json.code).toBe("not_adjourned");
+    expect((await w.h.call("POST", `${w.base}/${m.mid}/resume`, {}, w.jar)).status).toBe(400); // MT-5: resuming needs a written reason
+    expect((await w.h.call("POST", `${w.base}/${m.mid}/resume`, { reason: "Tea break is over" }, w.jar)).status).toBe(200);
+    expect((await w.h.call("POST", `${w.base}/${m.mid}/resume`, { reason: "Tea break is over" }, w.jar)).json.code).toBe("not_adjourned");
     const ev = (await w.h.call("GET", `${w.base}/${m.mid}`, undefined, w.jar)).json.events;
     expect(ev.map((e: any) => e.kind)).toEqual(["opened", "point_of_order", "adjourned", "resumed"]);
     expect(ev[2].at - ev[1].at).toBe(5 * 60_000); expect(ev[2].text).toBe("Tea break");

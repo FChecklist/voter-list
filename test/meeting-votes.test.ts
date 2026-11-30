@@ -296,8 +296,9 @@ describe("closed, cancelled, postponed and adjourned meetings; a closed vote", (
     need(await w.h.call("POST", `${w.base}/${w.mid}/adjourn`, { reason: "Short break for refreshments" }, w.jar), 200);
     expect((await cast(w, x, "asha", "for")).json.code).toBe("not_open");
     expect((await closeV(w, x)).json.code).toBe("not_open");
-    need(await w.h.call("POST", `${w.base}/${w.mid}/resume`, {}, w.jar), 200);
-    need(await cast(w, x, "asha", "for"), 201);
+    // MT-5: the vote that was open when the meeting was adjourned was ended with no count, so it stays ended after the meeting resumes
+    need(await w.h.call("POST", `${w.base}/${w.mid}/resume`, { reason: "Break is over" }, w.jar), 200);
+    expect((await cast(w, x, "asha", "for")).json.code).toBe("vote_closed");
     const n = await world({ open: false }); // noticed, not opened
     const refuse = await n.h.call("POST", `${n.base}/${n.mid}/motions/none/vote/open`, {}, n.jar);
     expect(refuse.status).toBe(409); expect(refuse.json.code).toBe("not_open");

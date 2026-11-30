@@ -4,13 +4,15 @@
 import { HttpError } from "./auth";
 import { commit, guardChanged, guardExists, pseudonym, staffActor } from "./audit";
 import { uid, type D1Stmt, type Env } from "./db";
+import * as attendance from "./attendance";
+import { serviceTouched } from "./attendance-service";
 import { localToMs, msToLocal } from "./lists";
 import { MSG } from "./meeting-messages";
 import {
-  DAY, ITEM_KINDS, MODES, TYPES, TYPE_WORDS, VISIBILITY, fingerprintOf, itemsOf, linkable, meetingOf, needMeet, notErased, oneOf, peopleOf, person, quorumOf, ruleOf, tzText, viewItem, viewMeeting, viewPerson, whole, words,
+  DAY, ITEM_KINDS, adjournTablesExist, voteTablesExist, MODES, TYPES, TYPE_WORDS, VISIBILITY, fingerprintOf, itemsOf, linkable, meetingOf, needMeet, notErased, oneOf, peopleOf, person, quorumOf, ruleOf, tzText, viewItem, viewMeeting, viewPerson, whole, words,
   type ItemRow, type MeetingRow, type NoticeRow, type RuleRow,
 } from "./meeting-core";
-import { DAY_TYPES, checkWindow, type DayType } from "./meeting-window";
+import { DAY_TYPES, checkWindow, dayNumber, type DayType } from "./meeting-window";
 import { buildRoll, localToday, need, seesFull, type StaffCtx } from "./store";
 import { maskEmail, maskName } from "./vendor/masking";
 
@@ -21,7 +23,7 @@ const asInput = (v: unknown): Input => (v && typeof v === "object" && !Array.isA
 // ------------------------------------------------------------------------------------------------------------------ the rules of each kind of meeting
 const DAY_TYPE_WORDS = { none: "Whole 24-hour days from the moment the notice is sent", calendar: "Calendar days", clear: "Clear days: the day the notice is sent and the day of the meeting do not count" } as const;
 const viewRule = (r: RuleRow) => ({
-  type: r.meeting_type, typeText: TYPE_WORDS[r.meeting_type], set: true, noticeDays: r.notice_days, noticeDaysMax: r.notice_days_max, dayType: r.day_type, dayTypeText: r.day_type === null ? DAY_TYPE_WORDS.none : DAY_TYPE_WORDS[r.day_type], quorumPercent: r.quorum_percent, clause: r.clause, adjournClause: r.adjourn_clause, setAt: r.set_at,
+  type: r.meeting_type, typeText: TYPE_WORDS[r.meeting_type], set: true, noticeDays: r.notice_days, noticeDaysMax: r.notice_days_max, dayType: r.day_type, dayTypeText: r.day_type === null ? DAY_TYPE_WORDS.none : DAY_TYPE_WORDS[r.day_type], quorumPercent: r.quorum_percent, clause: r.clause, adjournClause: r.adjourn_clause, renoticeDays: r.renotice_days ?? null, reconveneDays: r.reconvene_days ?? null, setAt: r.set_at,
   quorumText: r.quorum_percent === 0 ? MSG.quorumNone : `${r.quorum_percent} percent of the people who may attend`,
 });
 export const viewRuleOrNone = (r: RuleRow | null, type: string) => (r ? viewRule(r) : { type, typeText: TYPE_WORDS[type as keyof typeof TYPE_WORDS] ?? type, set: false });
@@ -46,10 +48,19 @@ export async function setRule(ctx: StaffCtx, type: string, raw: unknown) {
   if (maxDays !== null && maxDays < days) throw new HttpError(400, MSG.badMaxDays, "bad_number");
   const clause = words(input.clause, "the bye-law clause", 2, 200, true);
   const adjourn = words(input.adjournClause, "the rule for a meeting without a quorum", 2, 300, true);
-  const seq = await commit(ctx.env, ctx.society.id, [
-    ctx.env.DB.prepare("INSERT INTO mtg_rules (society_id, meeting_type, notice_days, notice_days_max, day_type, quorum_percent, clause, adjourn_clause, set_by, set_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (society_id, meeting_type) DO UPDATE SET notice_days = excluded.notice_days, notice_days_max = excluded.notice_days_max, day_type = excluded.day_type, quorum_percent = excluded.quorum_percent, clause = excluded.clause, adjourn_clause = excluded.adjourn_clause, set_by = excluded.set_by, set_at = excluded.set_at")
-      .bind(ctx.society.id, t, days, maxDays, dayType, pct, clause, adjourn, await pseudonym(ctx.env, ctx.email), ctx.now),
-  ], "meeting.rules_set", await actorOf(ctx), { type: t, noticeDays: days, noticeDaysMax: maxDays, dayType, quorumPercent: pct }, ctx.now);
+  // MT-5: two more optional days, typed by the Organizer; absent = null = nothing is checked (as before). No number is written in the code.
+  const renotice = input.renoticeDays === undefined || input.renoticeDays === null ? null : whole(input.renoticeDays, 0, 3650, MSG.badRenotice);
+  const reconvene = input.reconveneDays === undefined || input.reconveneDays === null ? null : whole(input.reconveneDays, 0, 3650, MSG.badReconvene);
+  const ready = await adjournTablesExist(ctx.env);
+  if ((renotice !== null || reconvene !== null) && !ready) throw new HttpError(409, MSG.adjournNotReady, "not_ready");
+  const owner = await pseudonym(ctx.env, ctx.email);
+  const upsert = ready
+    ? ctx.env.DB.prepare("INSERT INTO mtg_rules (society_id, meeting_type, notice_days, notice_days_max, day_type, quorum_percent, clause, adjourn_clause, renotice_days, reconvene_days, set_by, set_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (society_id, meeting_type) DO UPDATE SET notice_days = excluded.notice_days, notice_days_max = excluded.notice_days_max, day_type = excluded.day_type, quorum_percent = excluded.quorum_percent, clause = excluded.clause, adjourn_clause = excluded.adjourn_clause, renotice_days = excluded.renotice_days, reconvene_days = excluded.reconvene_days, set_by = excluded.set_by, set_at = excluded.set_at")
+      .bind(ctx.society.id, t, days, maxDays, dayType, pct, clause, adjourn, renotice, reconvene, owner, ctx.now)
+    : ctx.env.DB.prepare("INSERT INTO mtg_rules (society_id, meeting_type, notice_days, notice_days_max, day_type, quorum_percent, clause, adjourn_clause, set_by, set_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (society_id, meeting_type) DO UPDATE SET notice_days = excluded.notice_days, notice_days_max = excluded.notice_days_max, day_type = excluded.day_type, quorum_percent = excluded.quorum_percent, clause = excluded.clause, adjourn_clause = excluded.adjourn_clause, set_by = excluded.set_by, set_at = excluded.set_at")
+      .bind(ctx.society.id, t, days, maxDays, dayType, pct, clause, adjourn, owner, ctx.now);
+  const seq = await commit(ctx.env, ctx.society.id, [upsert],
+    "meeting.rules_set", await actorOf(ctx), { type: t, noticeDays: days, noticeDaysMax: maxDays, dayType, quorumPercent: pct, ...(renotice !== null || reconvene !== null ? { renoticeDays: renotice, reconveneDays: reconvene } : {}) }, ctx.now);
   return { rule: viewRule((await ruleOf(ctx.env, ctx.society.id, t))!), audit: seq };
 }
 
@@ -162,6 +173,41 @@ export async function recordNoticeBoard(ctx: StaffCtx, meetingId: string, raw: u
   return { notices: await noticesWithRecord(ctx, m.id, tz, seesFull(ctx)), audit: seq };
 }
 
+// ------------------------------------------------------------------------------------------------------------------ the change log (public) and what happens to an open vote
+const CHANGE_WORDS: Record<string, string> = { postponed: "Postponed to a new date", cancelled: "Cancelled", adjourned: "Adjourned", resumed: "Resumed" };
+/** Every change of date or state of a meeting, oldest first: old date, new date, reason, when. Postponing and cancelling come from the notices (they have always been kept there, so older meetings have them),
+ *  adjourning and resuming from the change log table of migration 0025. No name and no e-mail ID: this is safe for the public page. */
+export async function changeLogOf(env: Env, m: MeetingRow, tz: number) {
+  const notices = (await env.DB.prepare("SELECT version, kind, issued_at, starts_at, reason FROM mtg_notices WHERE meeting_id = ? ORDER BY version").bind(m.id).all<{ version: number; kind: string; issued_at: number; starts_at: number; reason: string }>()).results;
+  const out: { kind: string; kindText: string; oldDate: string | null; newDate: string | null; reason: string; at: number; sitting: number | null; votesVoided: number; order: number }[] = [];
+  notices.forEach((n, i) => {
+    if (n.kind === "postponed") out.push({ kind: "postponed", kindText: CHANGE_WORDS.postponed!, oldDate: i > 0 ? msToLocal(notices[i - 1]!.starts_at, tz) : null, newDate: msToLocal(n.starts_at, tz), reason: n.reason, at: n.issued_at, sitting: null, votesVoided: 0, order: n.version });
+    else if (n.kind === "cancelled") out.push({ kind: "cancelled", kindText: CHANGE_WORDS.cancelled!, oldDate: msToLocal(n.starts_at, tz), newDate: null, reason: n.reason, at: n.issued_at, sitting: null, votesVoided: 0, order: n.version });
+  });
+  if (await adjournTablesExist(env)) {
+    const rs = (await env.DB.prepare("SELECT id, kind, old_at, new_at, reason, sitting, votes_voided, at FROM mtg_changes WHERE meeting_id = ? ORDER BY id").bind(m.id).all<{ id: number; kind: string; old_at: number; new_at: number | null; reason: string; sitting: number; votes_voided: number; at: number }>()).results;
+    for (const r of rs) out.push({ kind: r.kind, kindText: CHANGE_WORDS[r.kind] ?? r.kind, oldDate: msToLocal(r.old_at, tz), newDate: r.new_at === null ? null : msToLocal(r.new_at, tz), reason: r.reason, at: r.at, sitting: r.sitting, votesVoided: r.votes_voided, order: 1_000_000 + r.id });
+  }
+  // a draft that was cancelled never had a notice, so it is not here: nothing was announced; the signed log has it
+  return out.sort((a, b) => a.at - b.at || a.order - b.order).map(({ order: _o, ...x }) => x);
+}
+
+/** The statements that end an open vote of this meeting with no count: the vote is voided, and its motion (with the pending amendments) is withdrawn so nothing is left half done.
+ *  They go first in the batch of every change that makes a meeting stop being open or changes its date; the database refuses such a change while a vote is still open (trigger trg_mtg_meetings_no_open_vote). */
+async function endOpenVotes(ctx: StaffCtx, meetingId: string, pid: string): Promise<{ stmts: D1Stmt[]; ended: { motion: string; n: number; cast: number }[] }> {
+  if (!(await voteTablesExist(ctx.env))) return { stmts: [], ended: [] };
+  const open = (await ctx.env.DB.prepare("SELECT v.motion_id AS motion, x.number AS n, (SELECT COUNT(*) FROM mtg_vote_cast c WHERE c.motion_id = v.motion_id) AS cast FROM mtg_votes v JOIN mtg_motions x ON x.id = v.motion_id WHERE v.meeting_id = ? AND v.state = 'open'").bind(meetingId).all<{ motion: string; n: number; cast: number }>()).results;
+  const voided = "SELECT motion_id FROM mtg_votes WHERE meeting_id = ? AND state = 'void' AND closed_at = ? AND closed_by = ?";
+  return {
+    ended: open,
+    stmts: [
+      ctx.env.DB.prepare("UPDATE mtg_votes SET state = 'void', closed_by = ?, closed_at = ? WHERE meeting_id = ? AND state = 'open'").bind(pid, ctx.now, meetingId),
+      ctx.env.DB.prepare(`UPDATE mtg_motions SET status = 'withdrawn', withdrawn_reason = ?, closed_at = ? WHERE meeting_id = ? AND status = 'moved' AND (id IN (${voided}) OR amends_motion_id IN (${voided}))`)
+        .bind("The vote was ended without a count because the meeting stopped being open. The motion must be moved again.", ctx.now, meetingId, meetingId, ctx.now, pid, meetingId, ctx.now, pid),
+    ],
+  };
+}
+
 /** One meeting for the team: the facts, the rule that applies, the agenda, the officers, every notice, what happened in the room, and the quorum as it stands. */
 export async function showMeeting(ctx: StaffCtx, id: string) {
   need(ctx, "view"); notErased(ctx.society);
@@ -175,7 +221,7 @@ export async function showMeeting(ctx: StaffCtx, id: string) {
     agenda: (await itemsOf(ctx.env, m.id)).map((i, k) => viewItem(i, k + 1)),
     people: (await peopleOf(ctx.env, m.id)).map((p) => viewPerson(p, full)),
     notices: await noticesWithRecord(ctx, m.id, tz, full),
-    events: viewEvents(await eventsOf(ctx, m.id)), quorum,
+    events: viewEvents(await eventsOf(ctx, m.id)), quorum, changes: await changeLogOf(ctx.env, m, tz),
   };
 }
 
@@ -195,6 +241,7 @@ export async function patchMeeting(ctx: StaffCtx, id: string, raw: unknown) {
   if (input.visibility !== undefined) { sets.push("visibility = ?"); binds.push(oneOf(input.visibility, VISIBILITY, MSG.badVisibility)); fields.push("visibility"); }
   if (input.attendanceSessionId !== undefined) {
     if (m.status === "closed" || m.status === "cancelled") throw new HttpError(409, MSG.closedFixed, "closed");
+    if (typeof input.attendanceSessionId === "string" && input.attendanceSessionId !== "" && (await adjournTablesExist(ctx.env))) await freshForSitting(ctx.env, m, input.attendanceSessionId.slice(0, 60).trim()); // the database refuses it too
     sets.push("attendance_session_id = ?"); binds.push(input.attendanceSessionId === null || input.attendanceSessionId === "" ? null : await linkable(ctx.env, ctx.society, input.attendanceSessionId, ctx.now)); fields.push("attendanceSessionId");
   }
   if (!sets.length) throw new HttpError(400, MSG.noChange, "no_change");
@@ -346,12 +393,14 @@ export async function postponeMeeting(ctx: StaffCtx, meetingId: string, raw: unk
   const version = m.notice_version + 1;
   const snap = snapshotOf(m, items, rule, version, at, place, m.mode);
   const fp = await fingerprintOf(snap);
+  const ov = await endOpenVotes(ctx, m.id, await pseudonym(ctx.env, ctx.email)); // no vote can be open before a meeting opens; the statement is here, and the database says so too
   const seq = await commit(ctx.env, ctx.society.id, [
+    ...ov.stmts,
     ctx.env.DB.prepare("UPDATE mtg_meetings SET starts_at = ?, place = ?, notice_version = ? WHERE id = ? AND status = 'noticed' AND notice_version = ?").bind(at, place, version, m.id, m.notice_version), guardChanged(ctx.env, MSG.conflict),
     ctx.env.DB.prepare("INSERT INTO mtg_notices (id, society_id, meeting_id, version, kind, issued_at, issued_by, starts_at, required_days, required_max_days, day_type, clause, reason, snapshot_json, fingerprint, recipients) VALUES (?, ?, ?, ?, 'postponed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .bind(uid("ntc"), ctx.society.id, m.id, version, ctx.now, await pseudonym(ctx.env, ctx.email), at, rule.notice_days, rule.notice_days_max, rule.day_type, rule.clause, reason, JSON.stringify(snap), fp, recipients),
     ...recipientStmts(ctx, m.id, version, roll),
-  ], "meeting.postponed", await actorOf(ctx), { meeting: m.id, version, kind: "postponed", from: m.starts_at, startsAt: at, requiredDays: rule.notice_days, requiredMaxDays: rule.notice_days_max, dayType: rule.day_type, recipients, mail: "not_attempted", reason, fingerprint: fp }, ctx.now);
+  ], "meeting.postponed", await actorOf(ctx), { meeting: m.id, version, kind: "postponed", from: m.starts_at, startsAt: at, requiredDays: rule.notice_days, requiredMaxDays: rule.notice_days_max, dayType: rule.day_type, recipients, mail: "not_attempted", reason, fingerprint: fp, ...(ov.ended.length ? { votesEnded: ov.ended.length } : {}) }, ctx.now);
   return { notice: viewNotice((await noticesOf(ctx, m.id)).find((n) => n.version === version)!, ctx.society.tz_offset_min), meeting: viewMeeting(await meetingOf(ctx.env, ctx.society.id, m.id), ctx.society.tz_offset_min), audit: seq };
 }
 
@@ -361,7 +410,8 @@ export async function cancelMeeting(ctx: StaffCtx, meetingId: string, raw: unkno
   const reason = words(asInput(raw).reason, "the reason", 3, 200);
   const m = await meetingOf(ctx.env, ctx.society.id, meetingId);
   if (m.status !== "draft" && m.status !== "noticed") throw new HttpError(409, MSG.cannotCancel, "cannot_cancel");
-  const stmts: D1Stmt[] = [];
+  const ov = await endOpenVotes(ctx, m.id, await pseudonym(ctx.env, ctx.email));
+  const stmts: D1Stmt[] = [...ov.stmts];
   let version = m.notice_version, fp: string | null = null, recipients = 0, roll: string[] = [];
   if (m.status === "noticed") {
     const rule = await ruleOf(ctx.env, ctx.society.id, m.meeting_type);
@@ -378,7 +428,7 @@ export async function cancelMeeting(ctx: StaffCtx, meetingId: string, raw: unkno
   } else {
     stmts.push(ctx.env.DB.prepare("UPDATE mtg_meetings SET status = 'cancelled' WHERE id = ? AND status = 'draft'").bind(m.id), guardChanged(ctx.env, MSG.conflict));
   }
-  const seq = await commit(ctx.env, ctx.society.id, stmts, "meeting.cancelled", await actorOf(ctx), { meeting: m.id, from: m.status, version, recipients, reason, fingerprint: fp }, ctx.now);
+  const seq = await commit(ctx.env, ctx.society.id, stmts, "meeting.cancelled", await actorOf(ctx), { meeting: m.id, from: m.status, version, recipients, reason, fingerprint: fp, ...(ov.ended.length ? { votesEnded: ov.ended.length } : {}) }, ctx.now);
   return { meeting: viewMeeting(await meetingOf(ctx.env, ctx.society.id, m.id), ctx.society.tz_offset_min), audit: seq };
 }
 
@@ -445,27 +495,96 @@ export async function startMeeting(ctx: StaffCtx, meetingId: string) {
   return { meeting: viewMeeting(fresh, ctx.society.tz_offset_min), quorum: await quorumOf(ctx.env, ctx.society, fresh, rule, ctx.now), audit: seq };
 }
 
+/** The new date of an adjourned sitting, checked against the Organizer's own rule days (if any) with the same day logic as the notice window. Nothing is assumed: with no rule days the date only has to be in the future. */
+function checkAdjournDate(ctx: StaffCtx, rule: RuleRow | null, at: number) {
+  const tz = ctx.society.tz_offset_min;
+  if (at <= ctx.now) throw new HttpError(400, MSG.newDateFuture, "bad_time");
+  const w = (minDays: number) => ({ minDays, maxDays: null, dayType: (rule?.day_type ?? null) as DayType | null });
+  if (rule?.renotice_days != null) {
+    const v = checkWindow(w(rule.renotice_days), ctx.now, at, tz);
+    if (!v.ok) throw new HttpError(409, `The new date is too soon after the adjournment. The rule for this kind of meeting needs at least ${rule.renotice_days} day${rule.renotice_days === 1 ? "" : "s"} of notice of the new date after an adjournment (${rule.day_type === "clear" ? "clear days" : rule.day_type === "calendar" ? "calendar days" : "whole 24-hour days"}). The earliest allowed date is ${v.earliest.replace("T", " ")} (${tzText(tz)}). Please pick a later date.`, "short_notice");
+  }
+  if (rule?.reconvene_days != null) {
+    const v = checkWindow(w(rule.reconvene_days), ctx.now, at, tz);
+    if (!v.ok) throw new HttpError(409, `The new date is too soon for holding the meeting again. The rule for this kind of meeting needs at least ${rule.reconvene_days} day${rule.reconvene_days === 1 ? "" : "s"} between the adjournment and the next sitting. The earliest allowed date is ${v.earliest.replace("T", " ")} (${tzText(tz)}). Please pick a later date.`, "short_notice");
+  }
+}
+
+/** Adjourn an open meeting. The reason is written down. A new date may be given: it is checked against the rule days the Organizer typed (if any), and it goes into the public change log.
+ *  A vote that is open at that moment is ended with no count and the motion is withdrawn, and the answer, the signed log and the change log say so. */
 export async function adjournMeeting(ctx: StaffCtx, meetingId: string, raw: unknown) {
+  needMeet(ctx, "meetRun"); notErased(ctx.society);
+  const input = asInput(raw);
+  const reason = words(input.reason, "the reason", 3, 200);
+  const m = await meetingOf(ctx.env, ctx.society.id, meetingId);
+  if (m.status !== "open") throw new HttpError(409, MSG.notOpen, "not_open");
+  const ready = await adjournTablesExist(ctx.env);
+  let to: number | null = null;
+  if (input.startsAt !== undefined && input.startsAt !== null && input.startsAt !== "") {
+    if (!ready) throw new HttpError(409, MSG.adjournNotReady, "not_ready");
+    to = localToMs(String(input.startsAt), ctx.society.tz_offset_min); if (to === null) throw new HttpError(400, MSG.badTime, "bad_time");
+    checkAdjournDate(ctx, await ruleOf(ctx.env, ctx.society.id, m.meeting_type), to);
+  }
+  const pid = await pseudonym(ctx.env, ctx.email);
+  const ov = await endOpenVotes(ctx, m.id, pid);
+  const sitting = m.sitting ?? 1;
+  const seq = await commit(ctx.env, ctx.society.id, [
+    ...ov.stmts,
+    ctx.env.DB.prepare(ready ? "UPDATE mtg_meetings SET status = 'adjourned', adjourned_to = ? WHERE id = ? AND status = 'open'" : "UPDATE mtg_meetings SET status = 'adjourned' WHERE id = ? AND status = 'open'").bind(...(ready ? [to, m.id] : [m.id])), guardChanged(ctx.env, MSG.conflict), eventStmt(ctx, m.id, "adjourned", reason, pid),
+    ...(ready ? [ctx.env.DB.prepare("INSERT INTO mtg_changes (society_id, meeting_id, kind, old_at, new_at, reason, sitting, votes_voided, at, by_pid) VALUES (?, ?, 'adjourned', ?, ?, ?, ?, ?, ?, ?)").bind(ctx.society.id, m.id, m.starts_at, to, reason, sitting, ov.ended.length, ctx.now, pid)] : []),
+  ], "meeting.adjourned", await actorOf(ctx), { meeting: m.id, reason, ...(ready ? { sitting, newDate: to } : {}), ...(ov.ended.length ? { votesEnded: ov.ended.map((e) => ({ motion: e.motion, n: e.n, cast: e.cast })), voteCounted: false } : {}) }, ctx.now);
+  return {
+    meeting: viewMeeting(await meetingOf(ctx.env, ctx.society.id, m.id), ctx.society.tz_offset_min), audit: seq,
+    ...(ov.ended.length ? { voteEnded: { motions: ov.ended.map((e) => e.n), counted: false, notice: MSG.voteVoided } } : {}),
+  };
+}
+
+/** For a sitting after the first, only an attendance session that never belonged to this meeting at an earlier sitting and was created after the latest resume may be linked.
+ *  The creation time is read from this database's own session row (the signed counts of the separate Attendance service carry no creation time, so for a later sitting such a session cannot be checked and is refused).
+ *  A session created in the same millisecond as the resume counts as new only if its row came after every session that existed at the resume. Sitting 1 is not touched. */
+async function freshForSitting(env: Env, m: MeetingRow, sid: string) {
+  if ((m.sitting ?? 1) <= 1) return;
+  if ((await env.DB.prepare("SELECT 1 AS x FROM mtg_session_links WHERE meeting_id = ? AND attendance_session_id = ? AND sitting < ?").bind(m.id, sid, m.sitting).first())
+    || (await env.DB.prepare("SELECT 1 AS x FROM mtg_sittings WHERE meeting_id = ? AND attendance_session_id = ? AND sitting < ?").bind(m.id, sid, m.sitting).first())) throw new HttpError(409, MSG.sessionUsedEarlier, "session_used");
+  const s = serviceTouched(env) ? null : await attendance.sessionBirth(env, m.society_id, sid);
+  if (!s) { if (serviceTouched(env)) throw new HttpError(409, MSG.sessionNotCheckable, "session_not_checkable"); return; } // an unknown session is refused by linkable() with its own answer
+  if (m.sessions_from_at == null || m.sessions_from_rowid == null || s.createdAt < m.sessions_from_at || s.row <= m.sessions_from_rowid) throw new HttpError(409, MSG.sessionNotNew, "session_not_new");
+}
+
+/** Resume an adjourned meeting as the next sitting. The reason is written down and goes into the public change log. If the Organizer typed a rule for holding a meeting again, the day must be on or after the earliest allowed date;
+ *  a meeting adjourned to a date cannot resume before that date. The attendance of the earlier sitting is set aside: the next sitting needs its own attendance session, and the earlier one can never be linked again. */
+export async function resumeMeeting(ctx: StaffCtx, meetingId: string, raw: unknown) {
   needMeet(ctx, "meetRun"); notErased(ctx.society);
   const reason = words(asInput(raw).reason, "the reason", 3, 200);
   const m = await meetingOf(ctx.env, ctx.society.id, meetingId);
-  if (m.status !== "open") throw new HttpError(409, MSG.notOpen, "not_open");
-  const pid = await pseudonym(ctx.env, ctx.email);
-  const seq = await commit(ctx.env, ctx.society.id, [
-    ctx.env.DB.prepare("UPDATE mtg_meetings SET status = 'adjourned' WHERE id = ? AND status = 'open'").bind(m.id), guardChanged(ctx.env, MSG.conflict), eventStmt(ctx, m.id, "adjourned", reason, pid),
-  ], "meeting.adjourned", await actorOf(ctx), { meeting: m.id, reason }, ctx.now);
-  return { meeting: viewMeeting(await meetingOf(ctx.env, ctx.society.id, m.id), ctx.society.tz_offset_min), audit: seq };
-}
-
-export async function resumeMeeting(ctx: StaffCtx, meetingId: string) {
-  needMeet(ctx, "meetRun"); notErased(ctx.society);
-  const m = await meetingOf(ctx.env, ctx.society.id, meetingId);
   if (m.status !== "adjourned") throw new HttpError(409, MSG.notAdjourned, "not_adjourned");
+  const ready = await adjournTablesExist(ctx.env);
+  const tz = ctx.society.tz_offset_min;
+  if (ready) {
+    if (m.adjourned_to != null && dayNumber(ctx.now, tz) < dayNumber(m.adjourned_to, tz)) throw new HttpError(409, `${MSG.tooEarlyToResume} The date is ${msToLocal(m.adjourned_to, tz).replace("T", " ")} (${tzText(tz)}).`, "too_early");
+    const rule = await ruleOf(ctx.env, ctx.society.id, m.meeting_type);
+    const when = (await ctx.env.DB.prepare("SELECT ts FROM mtg_events WHERE meeting_id = ? AND kind = 'adjourned' ORDER BY id DESC LIMIT 1").bind(m.id).first<{ ts: number }>())?.ts ?? null;
+    if (rule?.reconvene_days != null && when !== null) {
+      const v = checkWindow({ minDays: rule.reconvene_days, maxDays: null, dayType: rule.day_type as DayType | null }, when, ctx.now, tz);
+      if (!v.ok) throw new HttpError(409, `It is too soon to hold the meeting again. The rule for this kind of meeting needs at least ${rule.reconvene_days} day${rule.reconvene_days === 1 ? "" : "s"} between the adjournment and the next sitting. The earliest allowed date is ${v.earliest.replace("T", " ")} (${tzText(tz)}).`, "short_notice");
+    }
+  }
   const pid = await pseudonym(ctx.env, ctx.email);
-  const seq = await commit(ctx.env, ctx.society.id, [
-    ctx.env.DB.prepare("UPDATE mtg_meetings SET status = 'open' WHERE id = ? AND status = 'adjourned'").bind(m.id), guardChanged(ctx.env, MSG.conflict), eventStmt(ctx, m.id, "resumed", "", pid),
-  ], "meeting.resumed", await actorOf(ctx), { meeting: m.id }, ctx.now);
-  return { meeting: viewMeeting(await meetingOf(ctx.env, ctx.society.id, m.id), ctx.society.tz_offset_min), audit: seq };
+  const sitting = m.sitting ?? 1;
+  const seq = await commit(ctx.env, ctx.society.id, ready ? [
+    guardExists(ctx.env, MSG.conflict, "SELECT 1 FROM mtg_meetings WHERE id = ? AND status = 'adjourned' AND sitting = ?", m.id, sitting),
+    ctx.env.DB.prepare("INSERT OR IGNORE INTO mtg_sittings (meeting_id, society_id, sitting, attendance_session_id, recorded_at) SELECT id, society_id, sitting, attendance_session_id, ? FROM mtg_meetings WHERE id = ? AND status = 'adjourned' AND attendance_session_id IS NOT NULL").bind(ctx.now, m.id),
+    ctx.env.DB.prepare("INSERT OR IGNORE INTO mtg_session_links (meeting_id, society_id, attendance_session_id, sitting) SELECT id, society_id, attendance_session_id, sitting FROM mtg_meetings WHERE id = ? AND status = 'adjourned' AND attendance_session_id IS NOT NULL").bind(m.id),
+    ctx.env.DB.prepare(`UPDATE mtg_meetings SET status = 'open', sitting = sitting + 1, attendance_session_id = NULL, adjourned_to = NULL, sessions_from_at = ?, sessions_from_rowid = ${attendance.NEWEST_SESSION_ROW_SQL} WHERE id = ? AND status = 'adjourned' AND sitting = ?`).bind(ctx.now, m.id, sitting), guardChanged(ctx.env, MSG.conflict),
+    eventStmt(ctx, m.id, "resumed", reason, pid),
+    ctx.env.DB.prepare("INSERT INTO mtg_changes (society_id, meeting_id, kind, old_at, new_at, reason, sitting, votes_voided, at, by_pid) VALUES (?, ?, 'resumed', ?, ?, ?, ?, 0, ?, ?)").bind(ctx.society.id, m.id, m.adjourned_to ?? m.starts_at, ctx.now, reason, sitting + 1, ctx.now, pid),
+  ] : [
+    ctx.env.DB.prepare("UPDATE mtg_meetings SET status = 'open' WHERE id = ? AND status = 'adjourned'").bind(m.id), guardChanged(ctx.env, MSG.conflict), eventStmt(ctx, m.id, "resumed", reason, pid),
+  ], "meeting.resumed", await actorOf(ctx), { meeting: m.id, reason, ...(ready ? { sitting: sitting + 1 } : {}) }, ctx.now);
+  return {
+    meeting: viewMeeting(await meetingOf(ctx.env, ctx.society.id, m.id), tz), audit: seq,
+    ...(ready ? { attendance: { fresh: true, notice: MSG.attendanceFresh } } : {}),
+  };
 }
 
 /** Close the meeting. Every motion must have its result or its withdrawal first, so nothing is left hanging. */
