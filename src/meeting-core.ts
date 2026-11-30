@@ -179,7 +179,15 @@ export async function quorumOf(env: Env, society: SocietyRow, m: MeetingRow, rul
     ...q, basis, unit: basis === "weight" ? "thousandths" : "people", sitting, source, heads, fallbackMin: fb, failureAction: rule.failure_action ?? null, mayProceedWithoutQuorum: rule.proceed_without_quorum === 1, ...(doubt ? { doubt: true } : {}),
   };
   if (!m.attendance_session_id) return dress({ ruleSet: true, percent: p, linked: false, eligible: 0, present: 0, required: 0, met: p === 0, words: p === 0 ? MSG.quorumNone : MSG.needAttendance }, undefined, 0);
-  if (p === 0 && basis === "weight") return dress({ ruleSet: true, percent: p, linked: true, eligible: 0, present: 0, required: 0, met: true, words: MSG.quorumNone }, undefined, 0);
+  if (p === 0 && basis === "weight") { // no quorum is asked, so no weight is read and none is made up (the weight figures stay 0); the people present are still counted, because the typed counts are held to them
+    let here: number;
+    if (serviceTouched(env)) {
+      const v = await readCounts(env, m.attendance_session_id, now);
+      if (!v.ok) return dress({ ruleSet: true, percent: p, linked: true, eligible: 0, present: 0, required: 0, met: false, words: v.text }, undefined, 0, true); // as for a head rule: the link cannot be checked, so no figure and no quorum
+      here = v.value.counts.present;
+    } else here = (await attendance.publicSession(env, society, m.attendance_session_id)).body.session.counts.present;
+    return dress({ ruleSet: true, percent: p, linked: true, eligible: 0, present: 0, required: 0, met: true, words: MSG.quorumNone }, undefined, here);
+  }
   let c: { eligible: number; present: number }, heads: number;
   if (serviceTouched(env)) { // signed counts from the separate service; any doubt = no figure and no quorum (met stays false, even for a rule that asks for 0 percent, because the link cannot be checked)
     const v = await readCounts(env, m.attendance_session_id, now);

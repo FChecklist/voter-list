@@ -406,3 +406,37 @@ describe("the words and the files", () => {
     expect(readFileSync("src/meeting-messages.ts", "utf8")).toContain("Verify with a local lawyer");
   });
 });
+
+describe("F1: a weight rule that asks for 0 percent still holds the typed count to the people present", () => {
+  const typed = (w: World, x: string, n: number) => w.h.call("POST", url(w, `/motions/${x}/result`), { method: "show_of_hands", for: n, against: 0, abstain: 0, countedBy: [{ name: "Ms Counter Person", email: "counter@sample.example" }] }, w.jar);
+  test("0 percent by weight: 2 present, 2 typed is taken, 3 typed is refused, and no weight is made up", async () => {
+    const w = await world({ n: 4, present: ["asha", "bharat"], rule: { quorumBasis: "weight", quorumPercent: 0 } });
+    expect((await quorum(w)).quorum).toMatchObject({ basis: "weight", met: true, eligible: 0, present: 0, required: 0, heads: 2 });
+    const x = await motionId(w);
+    expect((await typed(w, x, 3)).json.code).toBe("too_many_votes");
+    need(await typed(w, x, 2), 201);
+  });
+  test("a vote opens and closes on it, and the same steps by head give the same answers", async () => {
+    const w = await world({ n: 4, present: ["asha"], rule: { quorumBasis: "weight", quorumPercent: 0 } });
+    const x = await motionId(w);
+    need(await openV(w, x), 201); need(await closeV(w, x), 200);
+    const h = await world({ n: 4, present: ["asha", "bharat"], rule: { quorumBasis: "head", quorumPercent: 0 } });
+    const y = await motionId(h);
+    expect((await typed(h, y, 3)).json.code).toBe("too_many_votes"); need(await typed(h, y, 2), 201);
+  });
+  test("the repeat sitting with 0 percent is held to that sitting's own attendance", async () => {
+    const w = await world({ n: 4, present: ["asha", "bharat", "chitra"], rule: { quorumBasis: "weight", quorumPercent: 50, repeatQuorumPercent: 0 } });
+    await secondSitting(w, ["asha"]);
+    const x = await motionId(w);
+    expect((await quorum(w)).quorum).toMatchObject({ source: "repeat_percent", heads: 1, met: true });
+    expect((await typed(w, x, 2)).json.code).toBe("too_many_votes"); need(await typed(w, x, 1), 201);
+  });
+  test("nobody present: nothing typed is taken, not an unlimited count; a half-set Attendance service gives no figure", async () => {
+    const w = await world({ n: 4, present: [], rule: { quorumBasis: "weight", quorumPercent: 0 } });
+    const x = await motionId(w);
+    expect((await typed(w, x, 1)).json.code).toBe("too_many_votes");
+    w.h.env.ATTENDANCE_URL = "https://attendance.sample.example";
+    const q = (await quorum(w)).quorum; expect(q.met).toBe(false); expect(q.doubt).toBe(true);
+    expect((await typed(w, x, 1)).status).toBe(409);
+  });
+});

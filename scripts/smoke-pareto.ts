@@ -27,8 +27,6 @@ const SEED = Number(flag("seed") ?? 20261129);
 const E2E_MEETINGS = Number(flag("e2e") ?? 1500);
 const E2E_ELECTIONS = Number(flag("elections") ?? 150);
 const ONLY = flag("only");
-const STRICT = argv.includes("--strict"); // count the known product findings as mismatches too
-const KNOWN = { F1: 0 };
 const REPLAY = flag("replay");
 if (!Number.isInteger(TOTAL) || TOTAL < 0 || !Number.isInteger(SEED)) { console.error("N and --seed must be whole numbers"); process.exit(2); }
 
@@ -529,7 +527,6 @@ async function meetingSequence(h: Harness, idx: number): Promise<{ fails: string
       const people = marked.size, f = int(r, 0, people), a = int(r, 0, people - f), ab = int(r, 0, people - f - a);
       const q = qExpect(), body = { method: "show_of_hands", for: f, against: a, abstain: ab, countedBy: [{ name: "Counter Person", email: "counter@sample.example" }] };
       const effPercent = sitting > 1 && curRule!.repeat !== null ? curRule!.repeat : curRule!.percent;
-      if (curRule!.basis === "weight" && effPercent === 0 && f + a + ab > 0 && !STRICT) { KNOWN.F1++; return; } // known finding F1 (docs/SMOKE-PARETO.md): the typed counts are held to 0 people on a weight rule with 0 percent; run with --strict to count it
       const res = await h.call("POST", url(`/motions/${x}/result`), body, jar);
       tag("e2e-meeting", `typed-result:${q.met ? "quorum" : q.mayGo ? "without-quorum" : "refused"}`);
       if (q.met || q.mayGo) {
@@ -782,7 +779,6 @@ async function main() {
   console.log(`\nTotal ${cases} cases and runs, ${bad} mismatches, ${((Date.now() - t0) / 1000).toFixed(1)} s, peak memory ${peakRss} MB, seed ${SEED}`);
   console.log("\nCoverage by kind of case:");
   for (const [k, m] of tags) console.log("  " + k.padEnd(24) + [...m.entries()].sort().map(([n, c]) => `${n}=${c}`).join("  "));
-  if (KNOWN.F1) console.log(`\nKnown product finding F1: skipped in ${KNOWN.F1} meeting steps (see docs/SMOKE-PARETO.md); --strict counts it as a mismatch.`);
   process.exit(bad ? 1 : 0);
 }
 void main();
