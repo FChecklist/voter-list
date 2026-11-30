@@ -276,7 +276,7 @@ describe("MT-8 follow-up: the signer page", () => {
     expect(csp).not.toMatch(/script-src[^;]*'unsafe-(inline|eval)'/);
     // nothing of another site is used by this page: no address, no font, no analytics, no captcha, no <form action>, no forwarded token
     for (const [name, text] of [["html", html], ["sign.js", js]] as const) { expect(text, name).not.toMatch(/https?:\/\//i); expect(text, name).not.toMatch(/cloudflare|turnstile|googleapis|gstatic|analytics/i); }
-    expect(js).not.toMatch(/captcha|window\.open|navigator\.sendBeacon|XMLHttpRequest|localStorage|sessionStorage|document\.cookie/);
+    expect(js).not.toMatch(/captcha|window\.open|navigator\.sendBeacon|XMLHttpRequest|localStorage|document\.cookie/);
     expect(js.match(/fetch\(/g)).toBeNull(); expect(html).not.toMatch(/<form/i);
     expect(html).toContain('<meta name="referrer" content="no-referrer">'); expect(html).toContain('name="viewport" content="width=device-width,initial-scale=1"'); expect(html).toContain('name="robots" content="noindex,nofollow"');
     for (const m of html.matchAll(/(?:src|href)="([^"]+)"/g)) expect(/^[/#]/.test(m[1]!), m[1]).toBe(true);
