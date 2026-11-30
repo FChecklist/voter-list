@@ -2,6 +2,21 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.18.0 - not deployed yet (IST)
+
+The commit field names `93a33be`, the parent of the commit that bumped the version. Release date: blank until it is deployed.
+
+Meetings (MT-3, still dark): weighted quorum, a repeat quorum and a fallback minimum for an adjourned sitting, a failure action, and business without a quorum marked everywhere. Migration `0026_meeting_quorum_rules.sql`, additive (columns only); apply it before the code. Until it is applied nothing new is read or written, the new values answer "not ready", and erasing a list still works.
+
+- **Five optional rule values typed by the Organizer** (`PUT /rules/:type`): `quorumBasis` (`head` or `weight`), `repeatQuorumPercent`, `fallbackMinPersons`, `failureAction`, `proceedWithoutQuorum`. No law number is in the code. Nothing typed = exactly the old behaviour.
+- **Quorum by weight** reads the final voter list pinned when the meeting opens; the present weight is the weight of the lines of the people marked present in this sitting's session. A figure that cannot be worked out (no pinned list, the separate Attendance service, an unreadable session) means no quorum.
+- **Repeat percent and fallback minimum** apply from the second sitting only, from that sitting's own attendance only; the fallback counts people and meets the quorum.
+- **As of now, in whole numbers.** The quorum is worked out again before each vote opens, when it closes and before a typed result; the needed number is the percent rounded up in integers, so the boundary is exact. A refusal shows the Organizer's failure action and "Verify with a local lawyer."
+- **Business without a quorum** only when the Organizer wrote it expressly (and a next step with it); the database refuses the mark otherwise. The motion, the report, the public page, the vote, the answer and the signed log all say it was taken without a quorum.
+- **Not built (open item):** proxy in the quorum and in meeting votes. Attendance data cannot carry it safely yet (no link from a proxy to a voter or list line; the separate service has counts only; a vote is one row per list line); written in `docs/MEETINGS.md`. Verify with a local lawyer.
+- **Audit fix (second):** a vote opened without a quorum keeps its mark when the rule is saved plain (all five settings cleared) before the close: the result, the signed `vote.closed` entry, the decisions, the report and the public page all carry it, and the vote can still be closed. What is marked now depends on what happened, not on the rule at the time of the close. `0026` (not yet applied anywhere) lets a result carry the mark when its vote does. A rule change while a vote is open is deliberately not blocked.
+- Tests: `test/meeting-quorum.test.ts` (30 tests, with falsifiability checks); a new public Attendance function `presentPeople` gives Meetings the unit key and e-mail ID of the people marked present.
+
 ## 0.17.0 - not deployed yet (IST)
 
 The commit field names `1d53e0d`, the parent of the commit that bumped the version. Release date: blank until it is deployed.

@@ -28,7 +28,7 @@ When the help page is built, the link to this list of steps will sit beside the 
 
 Every call needs the signed-in staff session. Every change also needs the header `x-vl: 1`. Answers are JSON. A refusal has `error` (plain words) and `code`. **[HUMAN]** marks a step a person must do or tick; an AI helper must stop and ask, and must never invent the answer. Paths start with `/api/lists/:sid/meetings`.
 
-1. **[HUMAN]** Read the rules in the bye-laws and set them for the kind of meeting: `PUT /rules/annual` with `noticeDays`, `quorumPercent` (0 means "no quorum needed", on purpose), `clause` (the bye-law), `adjournClause` (what the bye-laws say when there is no quorum). Optional since 0.15.0: `dayType` (`calendar` or `clear`) and `noticeDaysMax` (the most days; needs a day type). See "The notice window" below.
+1. **[HUMAN]** Read the rules in the bye-laws and set them for the kind of meeting: `PUT /rules/annual` with `noticeDays`, `quorumPercent` (0 means "no quorum needed", on purpose), `clause` (the bye-law), `adjournClause` (what the bye-laws say when there is no quorum). Optional since 0.18.0: `quorumBasis`, `repeatQuorumPercent`, `fallbackMinPersons`, `failureAction`, `proceedWithoutQuorum` (see MT-3 below). Optional since 0.15.0: `dayType` (`calendar` or `clear`) and `noticeDaysMax` (the most days; needs a day type). See "The notice window" below.
 2. Create the meeting: `POST /` with `title`, `type`, `startsAt` (local time, for example `2026-12-05T18:00`), `place`, `mode`, and, for a quorum, `attendanceSessionId` of an Attendance session of the same list. `visibility` stays `private` until the Organizer chooses.
 3. Add the agenda: `POST /:mid/agenda` for each item with `title`, `kind` (`information` or `decision`), `minutes` and `note`.
 4. **[HUMAN]** Check the agenda, then send the notice: `POST /:mid/notice`. A short notice is refused with the earliest allowed date.
@@ -104,7 +104,7 @@ Migration `0024_meeting_votes.sql` (additive; apply it before the code). Until i
 3. **Offline sealed ballots** (paper, in the hall). Not built.
 4. **Recorded vote on request** (a member asks that the name of each person be recorded on a show of hands). Not built.
 5. **Who marks a motion as needing a secret ballot** is the person who moves it (`secretBallot: true`); a rule that marks a whole kind of meeting is not built. Verify with a local lawyer which motions need a secret ballot.
-6. **Quorum is counted in people** (as before), not by weight; a weighted quorum is not built.
+6. **Quorum** is counted in people unless the Organizer types a weight basis for the kind of meeting (since 0.18.0, see MT-3 below).
 7. The vote has no closing time of its own; the Organizer closes it. Since 0.17.0 a vote that is open when the meeting is adjourned is ended with no count (see MT-5 below).
 8. No screen for members yet (API only, like the rest of Meetings).
 
@@ -137,6 +137,34 @@ Migration `0025_meeting_adjourn_days.sql`, additive; apply it before the code. U
 3. **Business at a resumed sitting limited to the unfinished business.** Not built. Verify with a local lawyer.
 4. A draft that is cancelled has no notice, so it has no line in the public change log (nothing was announced); the signed log has it.
 
+## Quorum rules, weight, an adjourned sitting and business without a quorum (MT-3, version 0.18.0)
+
+Migration `0026_meeting_quorum_rules.sql`, additive (columns only, no new table); apply it before the code. Until it is applied nothing new is read or written, the five new values are refused with "not ready", and erasing a list still works. No law number or law claim is in the code or the messages. Every value below is typed by the Organizer in `PUT /rules/:type`, is optional, and **absent means the rule behaves exactly as before** (people counted, one percent, no next step shown, no business without a quorum). Saving the rule again without a value puts it back to nothing.
+
+**What already existed (not rebuilt):** the quorum gate before a typed result and before a vote opens and closes; the quorum as people counted from Attendance's public counts; the adjourn clause shown as the next step; the sitting counter and the rule that attendance of an earlier sitting cannot count for a later one (MT-5); the open vote, its pinned final list and its weights (MT-2); the proxy register (VL-3) and proxy ballots in Elections (EL-3).
+
+**The new rule values** (all optional):
+
+- `quorumBasis`: `head` (people, the same as no value) or `weight`: the weight of the people present out of the total weight of the final (frozen) voter list. The newest final list is **pinned when the meeting opens** (`quorum_pub_id`); a meeting cannot be opened on a weight rule when there is no final list. The total is the weight of every line of that list that may vote (the list's own weight when the list gives unequal weight, otherwise one whole vote each). A person marked present is matched to a line of the pinned list by flat key and e-mail ID; a line counts once, and a person who matches no line adds nothing, so the figure can only be too low, never too high. Figures are in thousandths (`unit: "thousandths"`). If the figure cannot be worked out (no pinned list because the rule was changed to weight after the meeting opened, the separate Attendance service in use or set up wrongly, an unreadable session) there is **no quorum** and nothing can go on, whatever else is set.
+- `repeatQuorumPercent` (0 to 100): the percent for a sitting after the first (sitting counter above 1). The first sitting keeps `quorumPercent`.
+- `fallbackMinPersons` (1 to 100000): for a sitting after the first, this many **people** present (not weight) meet the quorum even when the percent is not reached. The quorum then says it was met on the fallback (`source: "fallback"`). It is not "without quorum": the Organizer wrote it as a quorum.
+- `failureAction`: the next step the Organizer wrote for a meeting without a quorum. It is shown with every refusal, in `GET /:mid/quorum` (`next`), and ends with "Verify with a local lawyer." The signed log holds only that a text exists, not the text.
+- `proceedWithoutQuorum` (true or false): the Organizer says expressly that business may go on without a quorum. It needs a `failureAction` text as well.
+
+**Computed as of now, from this sitting only.** The quorum is worked out again at each use: before a vote opens, when it closes, and before a typed result. It reads the one attendance session linked to the sitting (a later sitting accepts only a new session, MT-5). Arithmetic is whole numbers only: needed = the percent of the total rounded up, at least 1 (so the boundary is exact, also in thousandths). A quorum that was met and is not any more (for example the Organizer raises the percent, or people are added to the list) refuses the next vote and the close of an open vote with the failure action.
+
+**Business without a quorum.** Only when `proceedWithoutQuorum` is true, and only when the figure is known (a doubt never allows it), a typed result can be recorded and a vote opened and closed although the quorum is not met. The result is stored with `without_quorum = 1` (the database refuses that mark unless the rule says so), and **every surface says it**: the motion in `/decisions`, the report (with a summary of the motion numbers), the public page, the vote, the signed entries (`withoutQuorum`), and the answer to the Organizer, with "Verify with a local lawyer whether this decision stands." A decision taken with a quorum carries no mark. The quorum is read again when a vote closes, and the closed vote carries those close-time figures. A vote opened or closed without a quorum is marked (`without_quorum = 1`) on the vote, its result, the report, the public page and the signed log, even if the quorum was met at the other moment; the open-time figures stay in the `vote.opened` entry. The database refuses to add the mark at the close unless the rule says so, and refuses to take a mark off. **What is marked depends on what happened, never on the rule as it stands later**: a vote opened without a quorum keeps the mark and its result carries it (with the basis `head` when the rule has no settings any more) even if the Organizer saves the rule plain before the close, and such a vote can still be closed then, because it was opened under an express rule; a vote that was never marked is still refused when the quorum is missing and the rule does not allow going on. A result is append-only, so a rule edited after the close cannot take the mark off the decision, the report, the public page or the vote; the database accepts the mark on a result when the rule says so or when the vote of that motion already carries it. A change of the quorum values while a vote is open is not blocked (the Organizer must be able to correct a rule at the meeting); the mark rule does not depend on such a block.
+
+**Typed counts on a weighted meeting** are still held to the number of people present (not their weight).
+
+### Open items of MT-3 (not built; each is for the owner to decide)
+
+1. **Proxy in the quorum and in meeting votes: not built, on purpose, not half-built.** The proxy register (0020) and Elections' proxy ballots (0022) exist, but Attendance data cannot carry a proxy safely today: (a) a mark is a person (`voter_id`) and nothing links a proxy (principal by e-mail ID and a display unit, holder by e-mail ID) to a voter, an attendance mark or a line of the pinned list, so "a person who is present cancels their own proxy" and "one holder cannot count one person twice" cannot be checked across sources; (b) when the separate Attendance service is used only counts exist, never who; (c) a vote is one row for each line of the list and motion, so a holder casting for another person needs a new table, a new rule for the second vote and for a holder who is also present, and a new surface for the open vote's secrecy rules. Doing it needs an agreed link from a proxy to a list line (for example a line id stored with the proxy) and the owner's decision on whether a proxy counts in the quorum at all (the proxy rules already carry `count_in_quorum`, which Meetings does not read). Verify with a local lawyer.
+2. **A weighted quorum with the separate Attendance service.** Not built: the signed counts hold numbers only, so no weight can be worked out. The meeting has no quorum figure while that service is set (also half set).
+3. **Matching a present person to a line of the pinned list** is by flat key and e-mail ID. A person whose flat key or e-mail ID changed after the list was frozen adds no weight (never too much). A list line with no e-mail ID cannot be matched to a person with an e-mail ID.
+4. **Changing the basis after the meeting opened.** The pin is made at opening only; a rule changed to weight afterwards leaves the meeting with no quorum figure. The Organizer should set the rule before opening.
+5. **What the law allows for a meeting without a quorum, a repeat quorum or a fallback** differs by law and bye-laws; the system holds the Organizer's numbers and words and checks nothing against any law. Verify with a local lawyer.
+
 ## What cannot be changed (the database enforces it, not only the code)
 
 - Agenda items once the meeting is no longer a draft.
@@ -144,13 +172,14 @@ Migration `0025_meeting_adjourn_days.sql`, additive; apply it before the code. U
 - Notices, meeting events, counted results and declared interests: append-only.
 - A motion is never deleted; its text is fixed; a withdrawal stays visible.
 - Approved minutes.
+- A result or a vote marked "without a quorum" when the rule for that kind of meeting does not say that business may go on without one.
 - The change log of adjourning and resuming and the record of each ended sitting's attendance session (append-only); a meeting that stops being open or moves its date while a vote is open; an earlier sitting's attendance session, or one created before the latest resume, being linked to a later sitting.
 - Erasing a list removes every meeting record in the same step, as for Attendance. The signed log stays and still verifies; it holds counts, fingerprints and private codes, never a name or an e-mail ID.
 
 ## Limits and choices (accepted, written down)
 
 - "Days of notice" are 24-hour days unless the rule has a day type (since 0.15.0). A notice sent exactly on the line is allowed.
-- Quorum counts people, not weighted votes. The required number is the percent of the people who may attend, rounded up, and at least 1.
+- Quorum counts people unless the Organizer typed a weight basis (MT-3). The required number is the percent of the total, rounded up in whole numbers, and at least 1.
 - The vote cannot be larger than the people present minus those with a declared interest, when an Attendance session is linked.
 - The meeting cannot be opened before the time in the notice, and not without a chair and a secretary.
 - At most 100 agenda items and 200 actions for a meeting, and 5 named counters for a result.

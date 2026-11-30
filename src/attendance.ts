@@ -269,3 +269,12 @@ export async function sessionBirth(env: Env, societyId: string, sessionId: strin
 }
 /** SQL for the row number of the newest session, so a resume can take it in the same statement that raises the sitting (nothing can slip in between). */
 export const NEWEST_SESSION_ROW_SQL = "(SELECT COALESCE(MAX(rowid), 0) FROM att_sessions)";
+
+/** Who is marked present in one session of this list, for Meetings' weighted quorum: the unit key and e-mail ID (lower case) of each marked person, in a fixed order (by voter id), and nothing else (no name, no phone number).
+ *  A person marked once is listed once (the database keeps one mark per person per session). Null when this database has no such session of the list (a session kept in the separate Attendance service). */
+export async function presentPeople(env: Env, societyId: string, sessionId: string): Promise<Array<{ unitKey: string; email: string }> | null> {
+  const s = await env.DB.prepare("SELECT 1 AS x FROM att_sessions WHERE id = ? AND society_id = ?").bind(sessionId, societyId).first();
+  if (!s) return null;
+  const rs = (await env.DB.prepare("SELECT v.unit_key AS unitKey, lower(v.email) AS email FROM att_marks a JOIN voters v ON v.society_id = a.society_id AND v.id = a.voter_id WHERE a.session_id = ? AND a.society_id = ? ORDER BY v.id").bind(sessionId, societyId).all<{ unitKey: string; email: string }>()).results;
+  return rs;
+}

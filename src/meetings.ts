@@ -9,7 +9,7 @@ import { serviceTouched } from "./attendance-service";
 import { localToMs, msToLocal } from "./lists";
 import { MSG } from "./meeting-messages";
 import {
-  DAY, ITEM_KINDS, adjournTablesExist, voteTablesExist, MODES, TYPES, TYPE_WORDS, VISIBILITY, fingerprintOf, itemsOf, linkable, meetingOf, needMeet, notErased, oneOf, peopleOf, person, quorumOf, ruleOf, tzText, viewItem, viewMeeting, viewPerson, whole, words,
+  DAY, ITEM_KINDS, adjournTablesExist, voteTablesExist, MODES, TYPES, TYPE_WORDS, VISIBILITY, fingerprintOf, itemsOf, linkable, meetingOf, needMeet, notErased, oneOf, peopleOf, person, quorumColsExist, quorumOf, ruleOf, tzText, viewItem, viewMeeting, viewPerson, whole, words,
   type ItemRow, type MeetingRow, type NoticeRow, type RuleRow,
 } from "./meeting-core";
 import { DAY_TYPES, checkWindow, dayNumber, type DayType } from "./meeting-window";
@@ -24,6 +24,7 @@ const asInput = (v: unknown): Input => (v && typeof v === "object" && !Array.isA
 const DAY_TYPE_WORDS = { none: "Whole 24-hour days from the moment the notice is sent", calendar: "Calendar days", clear: "Clear days: the day the notice is sent and the day of the meeting do not count" } as const;
 const viewRule = (r: RuleRow) => ({
   type: r.meeting_type, typeText: TYPE_WORDS[r.meeting_type], set: true, noticeDays: r.notice_days, noticeDaysMax: r.notice_days_max, dayType: r.day_type, dayTypeText: r.day_type === null ? DAY_TYPE_WORDS.none : DAY_TYPE_WORDS[r.day_type], quorumPercent: r.quorum_percent, clause: r.clause, adjournClause: r.adjourn_clause, renoticeDays: r.renotice_days ?? null, reconveneDays: r.reconvene_days ?? null, setAt: r.set_at,
+  ...(r.quorum_basis !== undefined ? { quorumBasis: r.quorum_basis, repeatQuorumPercent: r.repeat_quorum_percent ?? null, fallbackMinPersons: r.fallback_min_persons ?? null, failureAction: r.failure_action ?? null, proceedWithoutQuorum: r.proceed_without_quorum === null || r.proceed_without_quorum === undefined ? null : r.proceed_without_quorum === 1 } : {}),
   quorumText: r.quorum_percent === 0 ? MSG.quorumNone : `${r.quorum_percent} percent of the people who may attend`,
 });
 export const viewRuleOrNone = (r: RuleRow | null, type: string) => (r ? viewRule(r) : { type, typeText: TYPE_WORDS[type as keyof typeof TYPE_WORDS] ?? type, set: false });
@@ -51,16 +52,29 @@ export async function setRule(ctx: StaffCtx, type: string, raw: unknown) {
   // MT-5: two more optional days, typed by the Organizer; absent = null = nothing is checked (as before). No number is written in the code.
   const renotice = input.renoticeDays === undefined || input.renoticeDays === null ? null : whole(input.renoticeDays, 0, 3650, MSG.badRenotice);
   const reconvene = input.reconveneDays === undefined || input.reconveneDays === null ? null : whole(input.reconveneDays, 0, 3650, MSG.badReconvene);
+  // MT-3: five more optional values, typed by the Organizer; absent = null = nothing changes (as before). No law number is in the code.
+  const basis = input.quorumBasis === undefined || input.quorumBasis === null ? null : oneOf(input.quorumBasis, ["head", "weight"] as const, MSG.badQuorumBasis);
+  const repeatPct = input.repeatQuorumPercent === undefined || input.repeatQuorumPercent === null ? null : whole(input.repeatQuorumPercent, 0, 100, MSG.badRepeatQuorum);
+  const fallbackMin = input.fallbackMinPersons === undefined || input.fallbackMinPersons === null ? null : whole(input.fallbackMinPersons, 1, 100000, MSG.badFallbackMin);
+  const failureAction = input.failureAction === undefined || input.failureAction === null ? null : (words(input.failureAction, "the next step for a meeting without a quorum", 2, 300, true) || null);
+  if (input.proceedWithoutQuorum !== undefined && input.proceedWithoutQuorum !== null && typeof input.proceedWithoutQuorum !== "boolean") throw new HttpError(400, MSG.badProceed, "bad_value");
+  const proceed = typeof input.proceedWithoutQuorum === "boolean" ? (input.proceedWithoutQuorum ? 1 : 0) : null;
+  if (proceed === 1 && failureAction === null) throw new HttpError(400, MSG.proceedNeedsAction, "bad_value");
+  const newQuorum = basis !== null || repeatPct !== null || fallbackMin !== null || failureAction !== null || proceed !== null;
   const ready = await adjournTablesExist(ctx.env);
+  const qReady = await quorumColsExist(ctx.env);
   if ((renotice !== null || reconvene !== null) && !ready) throw new HttpError(409, MSG.adjournNotReady, "not_ready");
+  if (newQuorum && !qReady) throw new HttpError(409, MSG.quorumRulesNotReady, "not_ready");
   const owner = await pseudonym(ctx.env, ctx.email);
-  const upsert = ready
-    ? ctx.env.DB.prepare("INSERT INTO mtg_rules (society_id, meeting_type, notice_days, notice_days_max, day_type, quorum_percent, clause, adjourn_clause, renotice_days, reconvene_days, set_by, set_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (society_id, meeting_type) DO UPDATE SET notice_days = excluded.notice_days, notice_days_max = excluded.notice_days_max, day_type = excluded.day_type, quorum_percent = excluded.quorum_percent, clause = excluded.clause, adjourn_clause = excluded.adjourn_clause, renotice_days = excluded.renotice_days, reconvene_days = excluded.reconvene_days, set_by = excluded.set_by, set_at = excluded.set_at")
-      .bind(ctx.society.id, t, days, maxDays, dayType, pct, clause, adjourn, renotice, reconvene, owner, ctx.now)
-    : ctx.env.DB.prepare("INSERT INTO mtg_rules (society_id, meeting_type, notice_days, notice_days_max, day_type, quorum_percent, clause, adjourn_clause, set_by, set_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (society_id, meeting_type) DO UPDATE SET notice_days = excluded.notice_days, notice_days_max = excluded.notice_days_max, day_type = excluded.day_type, quorum_percent = excluded.quorum_percent, clause = excluded.clause, adjourn_clause = excluded.adjourn_clause, set_by = excluded.set_by, set_at = excluded.set_at")
-      .bind(ctx.society.id, t, days, maxDays, dayType, pct, clause, adjourn, owner, ctx.now);
+  // one upsert that names only the columns this database has (before migration 0025 or 0026 the older shape is used, as before)
+  const cols: Array<[string, unknown]> = [["society_id", ctx.society.id], ["meeting_type", t], ["notice_days", days], ["notice_days_max", maxDays], ["day_type", dayType], ["quorum_percent", pct], ["clause", clause], ["adjourn_clause", adjourn]];
+  if (ready) cols.push(["renotice_days", renotice], ["reconvene_days", reconvene]);
+  if (qReady) cols.push(["quorum_basis", basis], ["repeat_quorum_percent", repeatPct], ["fallback_min_persons", fallbackMin], ["failure_action", failureAction], ["proceed_without_quorum", proceed]);
+  cols.push(["set_by", owner], ["set_at", ctx.now]);
+  const names = cols.map((c) => c[0]);
+  const upsert = ctx.env.DB.prepare(`INSERT INTO mtg_rules (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")}) ON CONFLICT (society_id, meeting_type) DO UPDATE SET ${names.slice(2).map((n) => `${n} = excluded.${n}`).join(", ")}`).bind(...cols.map((c) => c[1]));
   const seq = await commit(ctx.env, ctx.society.id, [upsert],
-    "meeting.rules_set", await actorOf(ctx), { type: t, noticeDays: days, noticeDaysMax: maxDays, dayType, quorumPercent: pct, ...(renotice !== null || reconvene !== null ? { renoticeDays: renotice, reconveneDays: reconvene } : {}) }, ctx.now);
+    "meeting.rules_set", await actorOf(ctx), { type: t, noticeDays: days, noticeDaysMax: maxDays, dayType, quorumPercent: pct, ...(renotice !== null || reconvene !== null ? { renoticeDays: renotice, reconveneDays: reconvene } : {}), ...(newQuorum ? { quorumBasis: basis, repeatQuorumPercent: repeatPct, fallbackMinPersons: fallbackMin, failureAction: failureAction !== null, proceedWithoutQuorum: proceed === null ? null : proceed === 1 } : {}) }, ctx.now);
   return { rule: viewRule((await ruleOf(ctx.env, ctx.society.id, t))!), audit: seq };
 }
 
@@ -486,11 +500,18 @@ export async function startMeeting(ctx: StaffCtx, meetingId: string) {
   if (ctx.now < m.starts_at) throw new HttpError(409, MSG.tooEarlyToOpen, "too_early");
   if (!(await haveRole(ctx, m.id, "chair")) || !(await haveRole(ctx, m.id, "secretary"))) throw new HttpError(409, MSG.needOfficers, "need_officers");
   const pid = await pseudonym(ctx.env, ctx.email);
+  const rule = await ruleOf(ctx.env, ctx.society.id, m.meeting_type);
+  // MT-3: a quorum by weight reads the newest final voter list, pinned now so it cannot change under the meeting. No final list = the meeting is not opened on that rule.
+  let pin: string | null = null;
+  if (rule?.quorum_basis === "weight" && (await quorumColsExist(ctx.env))) {
+    pin = (await ctx.env.DB.prepare("SELECT id FROM publications WHERE society_id = ? AND kind = 'frozen' ORDER BY seq DESC LIMIT 1").bind(ctx.society.id).first<{ id: string }>())?.id ?? null;
+    if (!pin) throw new HttpError(409, MSG.weightNoList, "no_final_list");
+  }
   const seq = await commit(ctx.env, ctx.society.id, [
     ctx.env.DB.prepare("UPDATE mtg_meetings SET status = 'open', opened_at = ? WHERE id = ? AND status = 'noticed'").bind(ctx.now, m.id), guardChanged(ctx.env, MSG.conflict),
+    ...(pin ? [ctx.env.DB.prepare("UPDATE mtg_meetings SET quorum_pub_id = ? WHERE id = ? AND quorum_pub_id IS NULL").bind(pin, m.id)] : []),
     eventStmt(ctx, m.id, "opened", "", pid),
-  ], "meeting.opened", await actorOf(ctx), { meeting: m.id, version: m.notice_version }, ctx.now);
-  const rule = await ruleOf(ctx.env, ctx.society.id, m.meeting_type);
+  ], "meeting.opened", await actorOf(ctx), { meeting: m.id, version: m.notice_version, ...(pin ? { quorumList: pin } : {}) }, ctx.now);
   const fresh = await meetingOf(ctx.env, ctx.society.id, m.id);
   return { meeting: viewMeeting(fresh, ctx.society.tz_offset_min), quorum: await quorumOf(ctx.env, ctx.society, fresh, rule, ctx.now), audit: seq };
 }
