@@ -12,6 +12,7 @@ import {
 import { actionsOfMeeting, minutesOfMeeting, viewAction, viewMinutes } from "./meeting-minutes";
 import { motionsOf } from "./meeting-motions";
 import { changeLogOf, deliveryOf, eventsOf, noDelivery, noticesOf, viewEvents, viewNotice, viewRuleOrNone } from "./meetings";
+import { signingPart } from "./meeting-signing";
 import { need, seesFull, type SocietyRow, type StaffCtx } from "./store";
 
 const shownTo = (m: Pick<MeetingRow, "visibility" | "notice_version" | "status">) => m.visibility !== "private" && m.notice_version >= 1 && m.status !== "draft";
@@ -107,7 +108,7 @@ export async function reportOf(ctx: StaffCtx, id: string) {
     notices: (await noticesOf(ctx, m.id)).map((n: NoticeRow) => viewNotice(n, tz)), agenda: (await itemsOf(ctx.env, m.id)).map((i, k) => viewItem(i, k + 1)),
     people: (await peopleOf(ctx.env, m.id)).map((p) => viewPerson(p, full)), events: viewEvents(await eventsOf(ctx, m.id)), changes: await changeLogOf(ctx.env, m, tz), motions, ...(motions.some((x) => x.result && (x.result as { withoutQuorum?: boolean }).withoutQuorum) ? { withoutQuorum: { motions: motions.filter((x) => x.result && (x.result as { withoutQuorum?: boolean }).withoutQuorum).map((x) => x.n), text: MSG.withoutQuorumWords } } : {}),
     minutes: { versions: minutes.map((r) => viewMinutes(r, false)), approved: approved ? viewMinutes(approved) : null },
-    actions: (await actionsOfMeeting(ctx, m.id)).map((a) => viewAction(a, full)), trail: head ? { seq: head.seq, hash: head.hash } : null, generatedAt: ctx.now,
+    actions: (await actionsOfMeeting(ctx, m.id)).map((a) => viewAction(a, full)), ...(await signingPart(ctx, m)), trail: head ? { seq: head.seq, hash: head.hash } : null, generatedAt: ctx.now,
   }));
   const fingerprint = await fingerprintOf(body);
   await commit(ctx.env, ctx.society.id, [], "meeting.report_taken", await staffActor(ctx.env, ctx.email, ctx.role), { meeting: m.id, full, fingerprint }, ctx.now);

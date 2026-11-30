@@ -12,6 +12,7 @@ import {
   DAY, ITEM_KINDS, adjournTablesExist, voteTablesExist, MODES, TYPES, TYPE_WORDS, VISIBILITY, fingerprintOf, itemsOf, linkable, meetingOf, needMeet, notErased, oneOf, peopleOf, person, quorumColsExist, quorumOf, ruleOf, tzText, viewItem, viewMeeting, viewPerson, whole, words,
   type ItemRow, type MeetingRow, type NoticeRow, type RuleRow,
 } from "./meeting-core";
+import { signingPart } from "./meeting-signing";
 import { DAY_TYPES, checkWindow, dayNumber, type DayType } from "./meeting-window";
 import { buildRoll, localToday, need, seesFull, type StaffCtx } from "./store";
 import { maskEmail, maskName } from "./vendor/masking";
@@ -236,6 +237,7 @@ export async function showMeeting(ctx: StaffCtx, id: string) {
     people: (await peopleOf(ctx.env, m.id)).map((p) => viewPerson(p, full)),
     notices: await noticesWithRecord(ctx, m.id, tz, full),
     events: viewEvents(await eventsOf(ctx, m.id)), quorum, changes: await changeLogOf(ctx.env, m, tz),
+    ...await signingPart(ctx, m),
   };
 }
 

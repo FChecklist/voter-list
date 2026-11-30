@@ -56,8 +56,13 @@ export async function purgeStale(env: Env, now: number): Promise<void> {
 
 const codeHash = (env: Env, email: string, purpose: string, society: string | null, code: string) => hmacHex(env.PEPPER, `otp|${email}|${purpose}|${society ?? ""}|${code}`);
 
-/** What is kept in the outbox for a message. A sign-in code is a password for ten minutes: it is mailed, never stored (only on a developer machine, TEST_MODE, where nothing is mailed and the tests must read it). */
-const outboxText = (env: Env, kind: string, text: string) => (kind.startsWith("otp-") && env.TEST_MODE !== "1" ? text.replace(/\b\d{6}\b/g, "[code not stored]") : text);
+/** What is kept in the outbox for a message. A sign-in code is a password for ten minutes, and a signing link with its code is the proof of one person: each is mailed, never stored (only on a developer machine, TEST_MODE, where nothing is mailed and the tests must read it). */
+export const outboxText = (env: Env, kind: string, text: string) => {
+  if (env.TEST_MODE === "1") return text;
+  if (kind.startsWith("otp-")) return text.replace(/\b\d{6}\b/g, "[code not stored]");
+  if (kind.startsWith("sign-")) return text.replace(/\b\d{6}\b/g, "[code not stored]").replace(/([?&]t=)[A-Za-z0-9_-]+/g, "$1[link not stored]"); // a signing link and its code are the proof of one person: mailed, never stored
+  return text;
+};
 
 export const signupOpen = (env: Env) => env.TEST_MODE === "1" || env.OPEN_SIGNUP === "1";
 export const isListedOrganizer = (env: Env, email: string) => (env.ORGANIZERS ?? "").toLowerCase().split(/[\s,;]+/).filter(Boolean).includes(email.toLowerCase());

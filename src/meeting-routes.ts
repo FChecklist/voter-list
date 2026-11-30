@@ -10,6 +10,7 @@ import * as minutes from "./meeting-minutes";
 import * as motions from "./meeting-motions";
 import * as report from "./meeting-report";
 import * as meetings from "./meetings";
+import * as signing from "./meeting-signing";
 import * as votes from "./meeting-votes";
 import type { SocietyRow, StaffCtx } from "./store";
 
@@ -77,6 +78,11 @@ export function mountMeetings(M: Mount): void {
   route("GET", "/api/lists/:sid/meetings/:mid/motions/:xid/vote", async (r) => json(await votes.showVote(await staff(r), mid(r), r.params.xid!)));
   route("GET", "/api/v/:slug/meetings/:mid/motions/:xid/vote", async (r) => json(await votes.memberVoteView(await member(r), mid(r), r.params.xid!), 200, { "cache-control": "no-store", "x-robots-tag": "noindex" }));
   route("POST", "/api/v/:slug/meetings/:mid/motions/:xid/vote", async (r) => { const m = await member(r); return json(await votes.castVote(m, mid(r), r.params.xid!, await r.body()), 201, { "cache-control": "no-store" }); });
+
+  // signing of the result (MT-8): the Organizer asks named people; each signer answers with their own link, code and e-mail ID (no sign-in)
+  route("POST", "/api/lists/:sid/meetings/:mid/signing", async (r) => { const c = await staff(r); return json(await signing.askSigners(c, mid(r), await r.body(), r.url.origin), 201); });
+  route("GET", "/api/lists/:sid/meetings/:mid/signing", async (r) => json(await signing.showSigning(await staff(r), mid(r))));
+  for (const action of ["sign", "decline"] as const) route("POST", `/api/v/:slug/meetings/:mid/signing/${action}`, async (r) => { const s = await slug(r); const x = await signing.answer(r.env, s, mid(r), action, await r.body(), r.ip, r.now); return json(x.body, x.status, x.headers); });
 
   // the minutes and the follow-up actions
   route("GET", "/api/lists/:sid/meetings/:mid/minutes", async (r) => json(await minutes.listMinutes(await staff(r), mid(r))));
