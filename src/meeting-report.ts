@@ -11,7 +11,7 @@ import {
 } from "./meeting-core";
 import { actionsOfMeeting, minutesOfMeeting, viewAction, viewMinutes } from "./meeting-minutes";
 import { motionsOf } from "./meeting-motions";
-import { eventsOf, noticesOf, viewEvents, viewNotice, viewRuleOrNone } from "./meetings";
+import { deliveryOf, eventsOf, noDelivery, noticesOf, viewEvents, viewNotice, viewRuleOrNone } from "./meetings";
 import { need, seesFull, type SocietyRow, type StaffCtx } from "./store";
 
 const shownTo = (m: Pick<MeetingRow, "visibility" | "notice_version" | "status">) => m.visibility !== "private" && m.notice_version >= 1 && m.status !== "draft";
@@ -33,7 +33,7 @@ export async function publicMeeting(env: Env, society: SocietyRow, id: string) {
   const last = notices[notices.length - 1];
   const out: Record<string, unknown> = {
     list: society.name, meeting: publicFacts(m, tz),
-    notice: last ? { version: last.version, kind: last.kind, issuedAt: last.issued_at, startsAt: msToLocal(last.starts_at, tz), requiredDays: last.required_days, reason: last.reason, fingerprint: last.fingerprint } : null,
+    notice: last ? { version: last.version, kind: last.kind, issuedAt: last.issued_at, startsAt: msToLocal(last.starts_at, tz), requiredDays: last.required_days, reason: last.reason, fingerprint: last.fingerprint, delivery: (await deliveryOf(env, m.id)).get(last.version) ?? noDelivery() } : null,
     agenda: (await itemsOf(env, m.id)).map((i, k) => ({ n: k + 1, title: i.title, note: i.note, kindText: i.kind === "decision" ? "For decision" : "For information", minutes: i.minutes })),
   };
   if (m.visibility === "all") {
