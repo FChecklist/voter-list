@@ -5,7 +5,7 @@ import type { Harness } from "./harness";
 export const PAGE_JS = readFileSync("public/assets/meeting.js", "utf8");
 const ui = readFileSync("public/assets/ui.js", "utf8"), steps = readFileSync("public/assets/steps.js", "utf8");
 type Reply = { status: number; json: any };
-export async function runMeeting(h: Harness, jar: any, o: { hash?: string; src?: string; wrap?: (method: string, url: string, r: Reply) => Reply; httpCache?: boolean; onKey?: never } = {}) {
+export async function runMeeting(h: Harness, jar: any, o: { hash?: string; src?: string; wrap?: (method: string, url: string, r: Reply) => Reply; httpCache?: boolean; onKey?: never; gate?: (method: string, url: string) => Promise<void> | void } = {}) {
   const focusLog: string[] = [];
   class N { parent: any = null; }
   class T extends N { constructor(public data: string) { super(); } get textContent() { return this.data; } }
@@ -31,6 +31,7 @@ export async function runMeeting(h: Harness, jar: any, o: { hash?: string; src?:
   const fetchStub = async (url: string, init: any) => {
     const b = init?.body ? JSON.parse(init.body) : undefined; calls.push({ method: init?.method ?? "GET", url, body: b, cache: init?.cache }); pending++;
     const method = init?.method ?? "GET";
+    if (o.gate) { try { await o.gate(method, url); } catch (e) { pending--; throw e; } } // a test may hold a request open here (or throw to drop the connection); nothing has reached the handler yet
     // A small HTTP cache like the browser's: a GET answered with "Cache-Control: public, max-age=N" is kept for N seconds of the harness clock and served again, unless the request says cache: "no-store".
     // (A write clears nothing: the browser does not know that a POST changed what a GET shows.) Turn it off with httpCache: false.
     const key = method === "GET" && o.httpCache !== false && init?.cache !== "no-store" ? url : null, hit = key ? httpCache.get(key) : undefined;

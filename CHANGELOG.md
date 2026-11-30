@@ -2,6 +2,17 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.25.0 - not deployed yet (IST)
+
+The commit field names `1442cb3`, the parent of the commit that bumped the version. Release date: blank until it is deployed.
+
+Meetings page (MT-13 follow-up, still dark): one change at a time for the whole page. Page change only: no server change, no migration, no new dependency.
+
+- **The guard**: while any change (POST, PUT, PATCH, DELETE) from `/meeting/` is running, no second one is sent by any other button, form, Enter key or redrawn copy. The person reads "Please wait a moment. The last change is still being saved. Nothing you typed is lost." (shown and announced to screen readers as other messages are). What was typed stays. Reading (GET) is never held, and an action that makes several writes one after another still works.
+- **Always released**: after a success, a server refusal, a lost connection, a failed refresh after saving or an error (a `finally`).
+- **Covered**: every `act()` (all forms and buttons of the steps, including the confirm-panel Yes buttons), the sign-in forms (send a code, continue), Sign out, and as a last line of defence every write through the page's `api()`.
+- Tests: `test/meeting-double-post.test.ts` (8 tests). Falsified by hand: with the guard removed 5 of the 8 fail (3 pass, as they only prove release and reads); with it all 8 pass.
+
 ## 0.24.0 - not deployed yet (IST)
 
 The commit field names `865840d`, the parent of the commit that bumped the version. Release date: blank until it is deployed.
