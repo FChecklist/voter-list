@@ -1,0 +1,104 @@
+// The signer's page: /sign/<list link>/<meeting>?t=<token>. The mailed link opens this page; it shows the result to be confirmed, and takes the e-mail ID, the 6-digit code and the choice.
+// Plain page, no framework. Every value goes in as text (no innerHTML). The server decides everything; this page only shows its answer.
+// The link token is read from the address and sent only to this site's own API (in the body, never in an address of the API); no resource of another site is loaded.
+(function () {
+  const { el, api } = window.VL;
+  const parts = location.pathname.split("/").filter(Boolean); // ["sign", slug, meetingId]
+  const slug = parts[1] || "", mid = parts[2] || "";
+  // The token is taken out of the address bar once read; a reload in the same tab still works because it is kept in this tab's sessionStorage. If storage fails, the address is left as it is.
+  const tokenKey = "vl-sign-token:" + location.pathname;
+  let token = new URLSearchParams(location.search).get("t") || "";
+  if (token) {
+    try { sessionStorage.setItem(tokenKey, token); history.replaceState(null, "", location.pathname); } catch (e) { /* storage or history not available: leave the address as it is */ }
+  } else {
+    try { token = sessionStorage.getItem(tokenKey) || ""; } catch (e) { token = ""; }
+  }
+  const url = (p) => `/api/v/${encodeURIComponent(slug)}/meetings/${encodeURIComponent(mid)}/signing${p}`;
+  const root = document.getElementById("app");
+  const WORDS = { simple: "an ordinary majority", two_thirds: "two thirds", three_quarters: "three quarters" };
+  const KINDS = { annual: "Annual meeting", special: "Special meeting", committee: "Committee meeting", emergency: "Emergency meeting" };
+  const OUTCOME = { passed: "Passed", not_passed: "Not passed" };
+  const STATUS = { moved: "Waiting for a result", withdrawn: "Withdrawn", decided: "Decided" };
+  const shell = (...kids) => root.replaceChildren(el("div", { class: "page signpage" }, el("div", { class: "hero" }, el("h1", {}, "Confirm the result of a meeting")), ...kids));
+  const wordsLine = (w) => (w ? el("p", { class: "note warn", id: "confirm-words" }, w) : null);
+  const place = (s) => { // "2026-12-05T18:00" is already in the list's own time: show it as written
+    const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d:\d\d)$/.exec(s || ""); return m ? `${m[3]}-${m[2]}-${m[1]} ${m[4]}` : "";
+  };
+
+  function drawMessage(text, words, bad) {
+    shell(el("section", { class: "card" }, el("p", { class: bad ? "note bad" : "note", role: bad ? "alert" : "status" }, text)), wordsLine(words));
+  }
+
+  function decisionCard(d) {
+    const r = d.result;
+    const bits = [];
+    if (r) {
+      bits.push(el("p", {}, `For ${r.for}, against ${r.against}, abstain ${r.abstain}. ${OUTCOME[r.outcome] || ""}.`));
+      if (r.forWeight !== null && r.forWeight !== undefined) bits.push(el("p", { class: "small" }, `By weight (thousandths): for ${r.forWeight}, against ${r.againstWeight}, abstain ${r.abstainWeight}.`));
+      if (r.quorum) bits.push(el("p", { class: "small muted" }, `Present ${r.quorum.present} of ${r.quorum.eligible}; needed for a quorum ${r.quorum.required}.${r.withoutQuorum ? " Taken without a quorum." : ""}`));
+      bits.push(el("p", { class: "small muted" }, `Counted by ${r.method === "show_of_hands" ? "show of hands" : String(r.method).replace(/_/g, " ")}.`));
+    }
+    return el("li", { class: "card" },
+      el("h3", {}, `Motion ${d.n}`), el("p", {}, d.text),
+      el("p", { class: "small muted" }, `${STATUS[d.status] || d.status}. Needs ${WORDS[d.majority] || d.majority}.${d.amends ? ` Amends motion ${d.amends}.` : ""}${d.withdrawnReason ? ` Reason for withdrawing: ${d.withdrawnReason}` : ""}`),
+      ...bits);
+  }
+
+  function drawOpen(v) {
+    const m = v.result.meeting;
+    const email = el("input", { id: "em", type: "email", autocomplete: "email", inputmode: "email", autocapitalize: "off", spellcheck: "false", required: true, maxlength: "254", placeholder: "name@example.com" });
+    const code = el("input", { id: "cd", class: "codebox", type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "6", pattern: "[0-9]{6}", required: true, placeholder: "000000" });
+    const reason = el("textarea", { id: "rs", maxlength: "300", rows: "4", placeholder: "Why is it declined? (3 to 300 letters)" });
+    const reasonBox = el("div", { class: "hidden", id: "reasonbox" }, el("label", { for: "rs" }, "The reason for declining"), reason);
+    const err = window.VL.err(); const done = el("p", { class: "note ok hidden", role: "status" });
+    const signBtn = el("button", { class: "btn brass big", type: "submit", id: "do-sign" }, "Sign with this code");
+    const declineBtn = el("button", { class: "btn ghost big", type: "button", id: "do-decline" }, "Decline instead");
+    let declining = false;
+    const send = async (kind) => {
+      err.clear();
+      const body = { token, email: email.value.trim(), code: code.value.trim() };
+      if (kind === "decline") body.reason = reason.value.trim();
+      const btn = kind === "sign" ? signBtn : declineBtn;
+      await window.VL.busy(btn, async () => {
+        try {
+          const j = await api("POST", url("/" + kind), body);
+          form.classList.add("hidden"); done.textContent = j.text; done.classList.remove("hidden"); done.scrollIntoView({ block: "nearest" });
+        } catch (e) {
+          const left = e.body && e.body.attemptsLeft;
+          err.show(e.message + (typeof left === "number" ? ` Tries left on this link: ${left}.` : ""));
+        }
+      });
+    };
+    declineBtn.addEventListener("click", () => {
+      if (!declining) { declining = true; reasonBox.classList.remove("hidden"); declineBtn.textContent = "Send the decline"; reason.focus(); return; }
+      send("decline");
+    });
+    const form = el("form", { novalidate: true, on: { submit: (e) => { e.preventDefault(); send("sign"); } } },
+      el("label", { for: "em" }, "E-mail ID this message came to"), email,
+      el("label", { for: "cd" }, "The 6-digit code from the message"), code,
+      reasonBox, err, el("div", { class: "row" }, signBtn, declineBtn));
+    shell(
+      el("p", { class: "muted" }, v.text),
+      el("section", { class: "card" },
+        el("h2", {}, m.title), el("p", {}, `Meeting number ${m.number}. ${KINDS[m.type] || m.type}. Starts ${place(m.startsAtLocal)}.`),
+        el("p", { class: "small muted" }, `Answer before ${place(v.deadline)}.`)),
+      el("h2", {}, "The result"), el("ol", { style: "list-style:none;padding:0" }, v.result.decisions.map(decisionCard)),
+      el("section", { class: "card" }, el("h3", {}, "What is confirmed"),
+        el("p", { class: "small" }, "The confirmation is on exactly this result, shown by this code. If the result changes, an earlier confirmation no longer counts."),
+        el("p", { class: "mono tiny", id: "fingerprint", style: "word-break:break-all" }, v.fingerprint)),
+      wordsLine(v.words),
+      el("section", { class: "card" }, el("h2", {}, "Confirm by e-mail code"), form, done));
+  }
+
+  async function load() {
+    if (!slug || !mid || !token) return drawMessage("This link is not complete. Please open the whole link from the message.", "", true);
+    try {
+      const v = await api("POST", url("/view"), { token });
+      if (v.state === "open") drawOpen(v); else drawMessage(v.text, v.words, false);
+    } catch (e) {
+      if (e.status === 404 || e.status === 400) return drawMessage(e.message, "", true);
+      shell(el("section", { class: "card" }, el("p", { class: "note bad", role: "alert" }, "This page could not be opened just now. Nothing was changed. Please try again."), el("div", { class: "row" }, el("button", { class: "btn brass", type: "button", on: { click: load } }, "Try again"))));
+    }
+  }
+  load();
+})();

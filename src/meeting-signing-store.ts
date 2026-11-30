@@ -6,7 +6,7 @@
 //   appendRow          one batch with the signed-log entry: it checks that the request is open and still at the head the row follows, writes the row, moves the head and sets FINAL when the signatures reach the threshold
 // Only types are imported from the library here, so the library (which uses node:crypto) is loaded only when a signing request is really made.
 // The library never sees an e-mail ID in the log: the signed-log entry carries only hashes, counts and a private code of the person.
-import { commit, guardChanged, guardExists, pseudonym } from "./audit";
+import { commit, guardChanged, guardExists, guardMissing, pseudonym } from "./audit";
 import type { D1Stmt, Env } from "./db";
 import { HttpError } from "./errors";
 import type { AppendResult, AttemptClaim, Invitation, SignatureRow, SignoffRequest, SignoffStore } from "./vendor/signoff/types";
@@ -21,6 +21,9 @@ export class StaleResultError extends Error { constructor() { super("the result 
 export async function resultVersion(env: Env, meetingId: string): Promise<number> {
   return (await env.DB.prepare("SELECT COALESCE((SELECT v FROM mtg_result_versions WHERE meeting_id = ?), 0) AS v").bind(meetingId).first<{ v: number }>())?.v ?? 0;
 }
+/** A motion of the meeting is still open (status moved): a signature is refused, so a result never becomes final with a motion that could then never be decided. */
+export class OpenMotionError extends Error { constructor() { super("a motion is still open"); } }
+export const SIGN_OPEN_WHY = "a_motion_is_still_open";
 export const SIGN_STALE_WHY = "result_changed_since_request";
 export const signTablesSeen = new WeakSet<object>();
 /** Code may be deployed a moment before migration 0027 is applied. Until then nothing about signing is read or written, and the older Meetings features and the erasing of a list go on working.
@@ -92,6 +95,7 @@ export class D1SignStore implements SignoffStore {
     const stmts: D1Stmt[] = [
       // the result must be exactly as it was when the request was made, checked in this same batch (the trigger on the row insert says the same, for every other writer)
       ...(row.action === "sign" ? [guardExists(this.env, SIGN_STALE_WHY, "SELECT 1 FROM mtg_sign_requests r WHERE r.id = ? AND r.result_version = COALESCE((SELECT v FROM mtg_result_versions WHERE meeting_id = r.meeting_id), 0)", row.requestId)] : []),
+      ...(row.action === "sign" ? [guardMissing(this.env, SIGN_OPEN_WHY, "SELECT 1 FROM mtg_motions WHERE meeting_id = ? AND status = 'moved'", this.meetingId)] : []),
       guardExists(this.env, "This request changed at the same moment. Please try once more.", "SELECT 1 FROM mtg_sign_requests WHERE id = ? AND status = 'OPEN' AND superseded_at IS NULL AND head_hash = ? AND row_count = ?", row.requestId, row.prevHash, row.seq),
       db.prepare("INSERT INTO mtg_sign_rows (request_id, society_id, seq, action, person, at, doc_fingerprint, code_proof, prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .bind(row.requestId, this.societyId, row.seq, row.action, row.person, row.at, row.docFingerprint, row.codeProof, row.prevHash, row.hash),
@@ -105,6 +109,7 @@ export class D1SignStore implements SignoffStore {
         { meeting: this.meetingId, request: row.requestId, seq: row.seq, fingerprint: row.docFingerprint, rowHash: row.hash }, Date.parse(row.at));
     } catch (e) {
       if ((e instanceof HttpError && e.message === SIGN_STALE_WHY) || /the result changed since this request was made/.test(String((e as Error)?.message ?? e))) throw new StaleResultError();
+      if ((e instanceof HttpError && e.message === SIGN_OPEN_WHY) || /a motion is still open/.test(String((e as Error)?.message ?? e))) throw new OpenMotionError();
       if (e instanceof HttpError && e.code === "conflict") { const now = await this.req(row.requestId); return now?.status === "FINAL" ? { result: "final" } : { result: "conflict" }; }
       throw e;
     }
