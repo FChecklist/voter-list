@@ -17,7 +17,8 @@ import { maskEmail } from "./vendor/masking";
 
 export const MODES = ["in_person", "online", "offline", "mixed"] as const;
 export type ElMode = (typeof MODES)[number];
-export type ElStatus = "draft" | "notice" | "candidates_final" | "voting" | "closed" | "counted" | "declared";
+/** 'cancelled' is read from `cancelled_at` (see migration 0021 and `norm`); the database column `status` keeps the stage the election was in when it was cancelled. */
+export type ElStatus = "draft" | "notice" | "candidates_final" | "voting" | "closed" | "counted" | "declared" | "cancelled";
 export type OfficialRole = "returning_officer" | "counting_agent" | "observer";
 export const MIN_WEIGHT_GROUP = 5;
 export const HOUR = 3_600_000;
@@ -28,6 +29,7 @@ export interface ElectionRow {
   seal_salt: string; attendance_session_id: string | null; roll_pub_id: string | null; roll_fingerprint: string | null; roll_voters: number | null; roll_weight_milli: number | null;
   candidates_fingerprint: string | null; signoff_json: string | null; created_by: string; created_at: number;
   notice_at: number | null; final_at: number | null; opened_at: number | null; closed_at: number | null; counted_at: number | null; declared_at: number | null;
+  notice_version: number; cancelled_at: number | null; cancel_reason: string; cancelled_from: string | null; cancelled_by: string | null;
 }
 export interface PostRow { id: string; election_id: string; n: number; title: string; seats: number; max_votes: number; kind: "pending" | "contested" | "unopposed" | "vacant" }
 export interface NomRow {
@@ -50,19 +52,28 @@ export const clean = (v: unknown, max: number): string => squeeze(noControls(v))
 const tzLabel = (min: number) => `UTC${min < 0 ? "-" : "+"}${String(Math.floor(Math.abs(min) / 60)).padStart(2, "0")}:${String(Math.abs(min) % 60).padStart(2, "0")}`;
 export const confirmIs = (v: unknown, word: string) => String(v ?? "").trim().toUpperCase() === word;
 
+/** The one place that turns a stored row into what the rest of the code sees: a cancelled election (`cancelled_at` set) has the status 'cancelled', whatever stage it was cancelled in. */
+export const norm = (e: ElectionRow): ElectionRow => (e.cancelled_at !== null && e.cancelled_at !== undefined ? { ...e, status: "cancelled" } : e);
+/** A draft is never public, and neither is a draft that was cancelled before its notice. */
+export const hiddenDraft = (e: Pick<ElectionRow, "status" | "cancelled_from">): boolean => e.status === "draft" || (e.status === "cancelled" && e.cancelled_from === "draft");
+/** Every action that must not touch a cancelled election starts here. */
+export function assertNotCancelled(e: Pick<ElectionRow, "status">): void { if (e.status === "cancelled") throw new HttpError(409, EL.cancelled, "cancelled"); }
+
 /** Reads one election. Voting that has reached its stated closing time is closed here, by itself, before the row is returned (EL-5): see `settleClosing`. */
 export async function getElection(env: Env, societyId: string, eid: string, now: number): Promise<ElectionRow> {
   const read = () => env.DB.prepare("SELECT * FROM el_elections WHERE society_id = ? AND id = ?").bind(societyId, String(eid).slice(0, 60)).first<ElectionRow>();
-  let e = await read();
-  if (!e) throw new HttpError(404, EL.notFound, "not_found");
-  if (e.status === "voting" && now >= e.voting_close_at) { await settleClosing(env, societyId, e, now); e = (await read()) ?? e; }
+  const first = await read();
+  if (!first) throw new HttpError(404, EL.notFound, "not_found");
+  let e = norm(first);
+  if (e.status === "voting" && now >= e.voting_close_at) { await settleClosing(env, societyId, e, now); e = norm((await read()) ?? e); }
   return e;
 }
 
 /** The list screens: any election of the list that is past its closing time is closed first, so a list never shows 'voting' for a closed election. */
 async function settleAll(env: Env, societyId: string, rs: ElectionRow[], now: number): Promise<ElectionRow[]> {
   const out: ElectionRow[] = [];
-  for (const e of rs) {
+  for (const raw of rs) {
+    const e = norm(raw);
     if (e.status !== "voting" || now < e.voting_close_at) { out.push(e); continue; }
     try { out.push(await getElection(env, societyId, e.id, now)); } catch { out.push(e); } // one election that cannot be settled never affects the others
   }
@@ -116,9 +127,9 @@ export function weightGroupsOk(lines: Array<Pick<RollLine, "weight_milli">>): bo
 }
 
 /** One line of the public election trail, written in the same batch as the change it describes. `summary` carries no personal data. */
-export function eventStmt(env: Env, societyId: string, eid: string, now: number, type: string, role: string, summary: string): D1Stmt {
+export function eventStmt(env: Env, societyId: string, eid: string, now: number, type: string, role: string, summary: string, max = 300): D1Stmt {
   return env.DB.prepare("INSERT INTO el_events (election_id, n, ts, type, role, summary, audit_seq) VALUES (?, (SELECT IFNULL(MAX(n), 0) + 1 FROM el_events WHERE election_id = ?), ?, ?, ?, ?, (SELECT IFNULL(MAX(seq), 0) + 1 FROM audit_entries WHERE society_id = ?))")
-    .bind(eid, eid, now, type, role, summary.slice(0, 300), societyId);
+    .bind(eid, eid, now, type, role, summary.slice(0, max), societyId);
 }
 
 // ------------------------------------------------------------------------------------------------------------------ independence
@@ -169,6 +180,7 @@ export function rulesInWords(e: ElectionRow, posts: PostRow[], society: Pick<Soc
 }
 
 const NEXT: Record<ElStatus, string> = {
+  cancelled: "This election was cancelled. Nothing more can be done in it: no vote, count or result. The reason is on the public page.",
   draft: "Name the returning officer, check the rules, then issue the notice.",
   notice: "Voters send nominations. The returning officer accepts or rejects each one with a reason. Then publish the final candidate list.",
   candidates_final: "Open voting when ready. Voters can vote only between the voting open and close times.",
@@ -300,6 +312,15 @@ async function counts(env: Env, e: ElectionRow) {
   return { voted, eligible: e.roll_voters ?? 0 };
 }
 
+const SCHED_COLS = ["nominations_open_at", "nominations_close_at", "withdrawal_close_at", "voting_open_at", "voting_close_at"] as const;
+type Sched = Record<(typeof SCHED_COLS)[number], number>;
+/** Every postponement, oldest first: the notice version it made, the dates before and after (in the list's time zone) and the written reason. Nothing here is personal data. */
+export async function scheduleHistory(env: Env, eid: string, tz: number) {
+  const rs = (await env.DB.prepare("SELECT version, ts, reason, from_json, to_json, audit_seq FROM el_schedule WHERE election_id = ? ORDER BY version").bind(eid).all<{ version: number; ts: number; reason: string; from_json: string; to_json: string; audit_seq: number }>()).results;
+  const show = (j: string) => Object.fromEntries(Object.entries(JSON.parse(j) as Sched).map(([k, v]) => [SCHED.find((x) => x[1] === k)?.[0] ?? k, msToLocal(v, tz)]));
+  return rs.map((r) => ({ noticeVersion: r.version, at: msToLocal(r.ts, tz), reason: r.reason, from: show(r.from_json), to: show(r.to_json), auditSeq: r.audit_seq }));
+}
+
 const OVERDUE_PUBLIC = "The voting time is over and no vote is taken. The close is not recorded yet; it is tried again on the next visit.";
 /** True when anybody who can run the election (the Organizer or an active co-organizer) has a nomination that still stands: the rule that also stops a manual CLOSE. */
 const staffStands = async (env: Env, societyId: string, eid: string): Promise<boolean> => !!(await env.DB.prepare("SELECT 1 AS x FROM el_nominations n WHERE n.election_id = ? AND n.status IN ('submitted','accepted') AND lower(n.email) IN (SELECT lower(email) FROM memberships WHERE society_id = ? AND status = 'active') LIMIT 1").bind(eid, societyId).first());
@@ -316,7 +337,8 @@ export async function staffView(ctx: StaffCtx, eid: string) {
       : "The voting time is over and no vote is taken, but the close could not be recorded just now. It is tried again on every visit; if this stays, ask whoever looks after the system.") : NEXT[e.status],
     officials: officials.map((o) => ({ role: o.role, name: o.name, email: ctx.role === "organizer" ? o.email : maskEmail(o.email) })),
     nominations: noms.map((n) => nomView(n, true)),
-    turnout: e.status === "draft" || e.status === "notice" || e.status === "candidates_final" ? null : await counts(ctx.env, e),
+    turnout: e.status === "draft" || e.status === "notice" || e.status === "candidates_final" || e.status === "cancelled" ? null : await counts(ctx.env, e),
+    scheduleHistory: await scheduleHistory(ctx.env, e.id, ctx.society.tz_offset_min),
   };
 }
 
@@ -329,6 +351,8 @@ function baseView(e: ElectionRow, posts: PostRow[], society: Pick<SocietyRow, "t
     posts: posts.map((p) => ({ id: p.id, n: p.n, title: p.title, seats: p.seats, maxVotes: p.max_votes, kind: p.kind })),
     roll: e.roll_pub_id ? { fingerprint: e.roll_fingerprint, voters: e.roll_voters, weightMilli: e.roll_weight_milli, publication: e.roll_pub_id } : null,
     attendanceSessionId: e.attendance_session_id, candidatesFingerprint: e.candidates_fingerprint,
+    noticeVersion: e.notice_version,
+    cancelled: e.cancelled_at === null || e.cancelled_at === undefined ? null : { at: e.cancelled_at, reason: e.cancel_reason, from: e.cancelled_from },
     dates: { noticeAt: e.notice_at, finalAt: e.final_at, openedAt: e.opened_at, closedAt: e.closed_at, countedAt: e.counted_at, declaredAt: e.declared_at },
   };
 }
@@ -337,12 +361,12 @@ function baseView(e: ElectionRow, posts: PostRow[], society: Pick<SocietyRow, "t
 export async function publicElections(env: Env, now: number, society: SocietyRow) {
   gate(env);
   const rs = await settleAll(env, society.id, (await env.DB.prepare("SELECT * FROM el_elections WHERE society_id = ? AND status <> 'draft' ORDER BY created_at DESC, id LIMIT 50").bind(society.id).all<ElectionRow>()).results, now);
-  return { list: society.name, elections: rs.map((e) => ({ id: e.id, title: e.title, term: e.term, status: e.status, modeText: MODE_WORDS[e.mode], votingOpens: msToLocal(e.voting_open_at, society.tz_offset_min), votingCloses: msToLocal(e.voting_close_at, society.tz_offset_min), timeZone: tzLabel(society.tz_offset_min) })) };
+  return { list: society.name, elections: rs.map((e) => ({ id: e.id, title: e.title, term: e.term, status: e.status, modeText: MODE_WORDS[e.mode], votingOpens: msToLocal(e.voting_open_at, society.tz_offset_min), votingCloses: msToLocal(e.voting_close_at, society.tz_offset_min), timeZone: tzLabel(society.tz_offset_min), noticeVersion: e.notice_version, cancelReason: e.status === "cancelled" ? e.cancel_reason : null })) };
 }
 export async function publicElection(env: Env, now: number, society: SocietyRow, eid: string) {
   gate(env);
   const e = await getElection(env, society.id, eid, now);
-  if (e.status === "draft") throw new HttpError(404, EL.notFound, "not_found"); // a draft is not public
+  if (hiddenDraft(e)) throw new HttpError(404, EL.notFound, "not_found"); // a draft is not public, cancelled or not
   const [posts, officials, noms] = await Promise.all([postsOf(env, e.id), officialsOf(env, e.id), nominationsOf(env, e.id)]);
   const final = ["candidates_final", "voting", "closed", "counted", "declared"].includes(e.status);
   const accepted = noms.filter((n) => n.status === "accepted");
@@ -350,6 +374,7 @@ export async function publicElection(env: Env, now: number, society: SocietyRow,
     ...baseView(e, posts, society), next: e.status === "voting" && now >= e.voting_close_at ? OVERDUE_PUBLIC : NEXT[e.status],
     officials: officials.map((o) => ({ role: o.role, name: o.name })),
     nominationsReceived: noms.length,
+    scheduleHistory: await scheduleHistory(env, e.id, society.tz_offset_min),
     candidates: final ? accepted.map((n) => nomView(n, false)) : [],
     turnout: ["voting", "closed", "counted", "declared"].includes(e.status) ? await counts(env, e) : null,
     signoff: e.signoff_json ? JSON.parse(e.signoff_json) : null,
@@ -358,7 +383,7 @@ export async function publicElection(env: Env, now: number, society: SocietyRow,
 export async function publicTrail(env: Env, now: number, society: SocietyRow, eid: string) {
   gate(env);
   const e = await getElection(env, society.id, eid, now);
-  if (e.status === "draft") throw new HttpError(404, EL.notFound, "not_found");
+  if (hiddenDraft(e)) throw new HttpError(404, EL.notFound, "not_found");
   const rs = (await env.DB.prepare("SELECT n, ts, type, role, summary, audit_seq FROM el_events WHERE election_id = ? ORDER BY n").bind(e.id).all<{ n: number; ts: number; type: string; role: string; summary: string; audit_seq: number }>()).results;
   return { election: e.id, events: rs.map((x) => ({ n: x.n, at: msToLocal(x.ts, society.tz_offset_min), type: x.type, by: x.role, summary: x.summary, auditSeq: x.audit_seq })) };
 }
@@ -626,4 +651,77 @@ export async function extendVoting(ctx: StaffCtx, eid: string, input: { until?: 
     eventStmt(ctx.env, ctx.society.id, e.id, ctx.now, "election.voting_extended", "organizer", `The voting time was made longer, to ${whenWords(until, ctx.society.tz_offset_min)}. Reason: ${reason}`),
   ], "election.voting_extended", await staffActor(ctx.env, ctx.email, ctx.role), { election: e.id, until }, ctx.now);
   return { election: await staffView(ctx, e.id), audit: seq, mailed: false, note: "The new time is on the public page and in the election trail. E-mail to every voter is not part of this version." };
+}
+
+// ------------------------------------------------------------------------------------------------------------------ postpone (EL-2)
+const SCHED_KEYS: Array<[string, (typeof SCHED_COLS)[number]]> = [["nominationsOpen", "nominations_open_at"], ["nominationsClose", "nominations_close_at"], ["withdrawalClose", "withdrawal_close_at"], ["votingOpen", "voting_open_at"], ["votingClose", "voting_close_at"]];
+
+/** A new schedule, with a written reason. Allowed while the election is a draft, in the notice stage, with the final candidate list published, and while voting is on.
+ *  Before voting opens the dates move with the same checks as when the election was made (their order), every new date must be in the future, and nominations that have
+ *  opened cannot be un-opened. Once voting has opened (verify with a local lawyer): ballots already cast stay sealed and valid, nobody can vote twice (the register is
+ *  untouched), only the closing time may move, only later and by at most 48 hours, and never once the closing time has passed (the election then closes by itself).
+ *  It is one guarded batch: the new dates, a new notice version, the public record of the old and new dates, the trail line and the signed audit entry. */
+export async function postponeElection(ctx: StaffCtx, eid: string, input: { schedule?: unknown; reason?: unknown }) {
+  gate(ctx.env); need(ctx, "elections");
+  const e = await getElection(ctx.env, ctx.society.id, eid, ctx.now);
+  assertNotCancelled(e);
+  if (!["draft", "notice", "candidates_final", "voting"].includes(e.status) || (e.status === "voting" && ctx.now >= e.voting_close_at)) throw new HttpError(409, EL.cannotPostpone, "cannot_postpone");
+  const tz = ctx.society.tz_offset_min;
+  const reason = clean(input.reason, 400);
+  if (reason.length < 10 || reason.length > 300) throw new HttpError(400, EL.postponeNeedsReason, "need_reason");
+  noContactDetails(reason, "the reason");
+  const old = Object.fromEntries(SCHED_COLS.map((c) => [c, e[c]])) as Sched, next = { ...old };
+  const sch = (input.schedule && typeof input.schedule === "object" ? input.schedule : {}) as Record<string, unknown>;
+  for (const [k, col] of SCHED_KEYS) if (sch[k] !== undefined) { const ms = localToMs(String(sch[k]), tz); if (ms === null) throw new HttpError(400, EL.badTime, "bad_time"); next[col] = ms; }
+  const changed = SCHED_COLS.filter((c) => next[c] !== old[c]);
+  if (!changed.length) throw new HttpError(400, EL.postponeNothing, "same_schedule");
+  // the same order of dates as when the election was made
+  if (!(next.nominations_open_at < next.nominations_close_at && next.nominations_close_at <= next.withdrawal_close_at && next.withdrawal_close_at <= next.voting_open_at && next.voting_open_at < next.voting_close_at)) throw new HttpError(400, EL.badOrder, "bad_order");
+  if (e.status === "voting") {
+    // after voting has opened: only the closing time, only later, at most 48 hours, and the same rule as extending (nobody who runs the election may stand)
+    if (changed.some((c) => c !== "voting_close_at")) throw new HttpError(400, EL.postponeVotingFixed, "voting_dates_fixed");
+    if (next.voting_close_at <= old.voting_close_at || next.voting_close_at > old.voting_close_at + 48 * HOUR) throw new HttpError(400, EL.badUntil, "bad_until");
+    await assertNoStaffStands(ctx.env, ctx.society.id, e.id);
+  } else if (e.status !== "draft") {
+    if (e.status === "candidates_final" && changed.some((c) => c !== "voting_open_at" && c !== "voting_close_at")) throw new HttpError(400, EL.postponeCandidatesFixed, "candidates_fixed");
+    for (const c of changed) {
+      if (next[c] <= ctx.now) throw new HttpError(400, EL.postponePast, "date_in_past");
+      if (c === "nominations_open_at" && old[c] <= ctx.now) throw new HttpError(400, EL.postponeHistory, "date_passed");
+    }
+  }
+  const version = e.notice_version + 1;
+  const votingNow = e.status === "voting";
+  const sets = changed.map((c) => c + " = ?").join(", ");
+  const recipients = e.roll_voters ?? 0;
+  const seq = await commit(ctx.env, ctx.society.id, [
+    // the guard reads the stage, the notice version and the closing time this request saw: a postponement, an extension, a close or a cancel that landed first makes this one refuse
+    ctx.env.DB.prepare(`UPDATE el_elections SET ${sets}, notice_version = ? WHERE id = ? AND status = ? AND cancelled_at IS NULL AND notice_version = ? AND voting_close_at = ?${votingNow ? " AND voting_close_at > ?" : ""}`)
+      .bind(...changed.map((c) => next[c]), version, e.id, e.status, e.notice_version, old.voting_close_at, ...(votingNow ? [ctx.now] : [])), guardChanged(ctx.env, EL.cannotPostpone),
+    ctx.env.DB.prepare("INSERT INTO el_schedule (election_id, version, ts, reason, from_json, to_json, audit_seq) VALUES (?, ?, ?, ?, ?, ?, (SELECT IFNULL(MAX(seq), 0) + 1 FROM audit_entries WHERE society_id = ?))")
+      .bind(e.id, version, ctx.now, reason, JSON.stringify(old), JSON.stringify(next), ctx.society.id),
+    eventStmt(ctx.env, ctx.society.id, e.id, ctx.now, "election.postponed", "organizer",
+      `The election was postponed (notice version ${version}). ${changed.map((c) => `${SCHED_KEYS.find((k) => k[1] === c)![0]}: ${whenWords(old[c], tz)} to ${whenWords(next[c], tz)}`).join("; ")}. Reason: ${reason}`, 1000),
+  ], "election.postponed", await staffActor(ctx.env, ctx.email, ctx.role), { election: e.id, version, from: e.status, old, next, recipients, reason }, ctx.now);
+  return { election: await staffView(ctx, e.id), audit: seq, mailed: false, recipients, note: "The new dates are on the public page and in the election trail, as a new notice version. E-mail to every voter is not part of this version, as for the notice." };
+}
+
+// ------------------------------------------------------------------------------------------------------------------ cancel (EL-2)
+/** Cancel an election that has no counted result: from draft, notice, candidates_final, voting or closed. It needs a written reason and the typed word CANCEL, and it is final.
+ *  The ballots stay in the database sealed and are never tallied or shown; nobody can vote, count, declare or report a result afterwards (the application refuses, and the
+ *  database refuses too: migration 0021). */
+export async function cancelElection(ctx: StaffCtx, eid: string, input: { confirm?: unknown; reason?: unknown }) {
+  gate(ctx.env); need(ctx, "elections");
+  const e = await getElection(ctx.env, ctx.society.id, eid, ctx.now);
+  assertNotCancelled(e);
+  if (!["draft", "notice", "candidates_final", "voting", "closed"].includes(e.status)) throw new HttpError(409, EL.cannotCancel, "cannot_cancel");
+  if (!confirmIs(input.confirm, "CANCEL")) throw new HttpError(400, EL.confirmCancel, "confirm");
+  const reason = clean(input.reason, 400);
+  if (reason.length < 10 || reason.length > 300) throw new HttpError(400, EL.postponeNeedsReason, "need_reason");
+  noContactDetails(reason, "the reason");
+  const pid = await pseudonym(ctx.env, ctx.email);
+  const seq = await commit(ctx.env, ctx.society.id, [
+    ctx.env.DB.prepare("UPDATE el_elections SET cancelled_at = ?, cancel_reason = ?, cancelled_from = ?, cancelled_by = ? WHERE id = ? AND status = ? AND cancelled_at IS NULL").bind(ctx.now, reason, e.status, pid, e.id, e.status), guardChanged(ctx.env, EL.cannotCancel),
+    eventStmt(ctx.env, ctx.society.id, e.id, ctx.now, "election.cancelled", "organizer", `The election was cancelled. No vote will be counted and no result will be declared. Reason: ${reason}`),
+  ], "election.cancelled", await staffActor(ctx.env, ctx.email, ctx.role), { election: e.id, from: e.status, reason }, ctx.now);
+  return { election: await staffView(ctx, e.id), audit: seq, mailed: false, note: "The cancellation and its reason are on the public page and in the election trail. E-mail to every voter is not part of this version." };
 }

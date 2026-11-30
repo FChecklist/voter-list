@@ -208,6 +208,9 @@ describe("the election locks exist by name", () => {
     "trg_el_ballots_no_delete", "trg_el_ballots_no_update", "trg_el_challenges_no_delete", "trg_el_challenges_rewrite", "trg_el_counts_no_delete", "trg_el_counts_no_update", "trg_el_events_no_delete", "trg_el_events_no_update", "trg_el_no_delete", "trg_el_nominations_no_delete", "trg_el_officials_frozen_d", "trg_el_officials_frozen_i",
     "trg_el_officials_no_update", "trg_el_officials_not_candidates", "trg_el_posts_frozen_d", "trg_el_posts_frozen_i", "trg_el_posts_frozen_u", "trg_el_receipts_no_delete", "trg_el_receipts_no_update",
     "trg_el_rules_frozen", "trg_el_status_forward", "trg_el_voted_no_delete", "trg_el_voted_no_update", "trg_el_voting_end_later",
+    // 0021 (EL-2): postpone and cancel
+    "trg_el_schedule_no_update", "trg_el_schedule_no_delete", "trg_el_schedule_early", "trg_el_schedule_open", "trg_el_notice_version", "trg_el_cancel_from", "trg_el_cancelled_final",
+    "trg_el_cancelled_no_voted", "trg_el_cancelled_no_ballots", "trg_el_cancelled_no_receipts", "trg_el_cancelled_no_counts", "trg_el_cancelled_no_challenge", "trg_el_cancelled_no_codes", "trg_el_cancelled_no_tickets", "trg_el_cancelled_no_noms",
   ].sort();
 
   test("every trigger the migration makes is on the list, and none is missing (a rename fails here, with its name)", async () => {

@@ -7,7 +7,7 @@ import { HttpError, rateLimit } from "./auth";
 import { auditHead, commit, guardChanged, guardExists, pseudonym, pubUnit } from "./audit";
 import type { D1Stmt, Env } from "./db";
 import { EL } from "./election-messages";
-import { clean, confirmIs, eventStmt, gate, getElection, HOUR, nominationsOf, officialsOf, postsOf, publicElection, publicTrail, rollFor, type ActorRole, type ElectionRow, type MemberCtx, type NomRow, type PostRow } from "./elections";
+import { assertNotCancelled, clean, confirmIs, eventStmt, gate, getElection, HOUR, nominationsOf, officialsOf, postsOf, publicElection, publicTrail, rollFor, type ActorRole, type ElectionRow, type MemberCtx, type NomRow, type PostRow } from "./elections";
 import { openChoiceWith, sealKey } from "./elections-vote";
 import { msToLocal, noContactDetails } from "./lists";
 import type { SocietyRow } from "./store";
@@ -155,6 +155,7 @@ const teamOnly = (a: Actor) => { if (a.role !== "returning_officer" && a.role !=
 export async function runCount(env: Env, now: number, society: SocietyRow, actor: Actor, eid: string, input: { paper?: unknown; reason?: unknown }) {
   gate(env); teamOnly(actor);
   const e = await getElection(env, society.id, eid, now);
+  assertNotCancelled(e);
   if (e.status === "declared") throw new HttpError(409, EL.declared, "declared");
   if (e.status !== "closed" && e.status !== "counted") throw new HttpError(409, EL.notClosed, "not_closed");
   const recount = e.status === "counted", prev = await latestCount(env, e.id);
@@ -170,7 +171,7 @@ export async function runCount(env: Env, now: number, society: SocietyRow, actor
   const no = (prev?.count_no ?? 0) + 1, by = await pseudonym(env, actor.email), db = env.DB;
   const result = { ...core, reconciliation: rec, turnout: { online: rec.facts.onlineVoters, paper: rec.facts.paperVoters, eligible: rec.facts.rollVoters } };
   const stmts: D1Stmt[] = [
-    recount ? db.prepare("UPDATE el_elections SET counted_at = ? WHERE id = ? AND status = 'counted'").bind(now, e.id) : db.prepare("UPDATE el_elections SET status = 'counted', counted_at = ? WHERE id = ? AND status = 'closed'").bind(now, e.id),
+    recount ? db.prepare("UPDATE el_elections SET counted_at = ? WHERE id = ? AND status = 'counted' AND cancelled_at IS NULL").bind(now, e.id) : db.prepare("UPDATE el_elections SET status = 'counted', counted_at = ? WHERE id = ? AND status = 'closed' AND cancelled_at IS NULL").bind(now, e.id),
     guardChanged(env, EL.notStatus),
     db.prepare("INSERT INTO el_counts (election_id, count_no, kind, reason, paper_json, result_json, fingerprint, reconciled, counted_by, counted_at, audit_seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT IFNULL(MAX(seq), 0) + 1 FROM audit_entries WHERE society_id = ?))")
       .bind(e.id, no, recount ? "recount" : "first", reason, JSON.stringify(paper), JSON.stringify(result), fingerprint, rec.ok ? 1 : 0, by, now, society.id),
@@ -191,6 +192,7 @@ const viewResults = (results: PostResult[]) => results.map((r) => ({
 export async function countView(env: Env, now: number, society: SocietyRow, actor: Actor, eid: string) {
   gate(env);
   const e = await getElection(env, society.id, eid, now);
+  assertNotCancelled(e);
   if (e.status === "draft" || e.status === "notice" || e.status === "candidates_final" || e.status === "voting") throw new HttpError(409, EL.resultsLocked, "results_locked");
   const c = await latestCount(env, e.id);
   if (!c) throw new HttpError(409, EL.noCounts, "no_count");
@@ -205,6 +207,7 @@ export async function fileChallenge(m: MemberCtx, eid: string, input: { text?: u
   gate(m.env);
   if (m.society.erased_at) throw new HttpError(410, EL.erased, "erased");
   const e = await getElection(m.env, m.society.id, eid, m.now);
+  assertNotCancelled(e);
   if (e.status === "declared") throw new HttpError(409, EL.challengeClosed, "challenge_closed");
   if (e.status !== "counted") throw new HttpError(409, EL.notStatus, "bad_status");
   const c = await latestCount(m.env, e.id);
@@ -219,7 +222,7 @@ export async function fileChallenge(m: MemberCtx, eid: string, input: { text?: u
   const pid = await pseudonym(m.env, m.email);
   try {
     await commit(m.env, m.society.id, [
-      guardExists(m.env, EL.challengeClosed, "SELECT 1 FROM el_elections WHERE id = ? AND status = 'counted'", e.id),
+      guardExists(m.env, EL.challengeClosed, "SELECT 1 FROM el_elections WHERE id = ? AND status = 'counted' AND cancelled_at IS NULL", e.id),
       m.env.DB.prepare("INSERT INTO el_challenges (election_id, n, roll_row_id, text, filed_at) VALUES (?, (SELECT IFNULL(MAX(n), 0) + 1 FROM el_challenges WHERE election_id = ?), ?, ?, ?)").bind(e.id, e.id, rows[0]!.id, text, m.now),
       eventStmt(m.env, m.society.id, e.id, m.now, "election.challenge_filed", "voter", "A challenge was filed."),
     ], "election.challenge_filed", { pid, role: "voter" }, { election: e.id }, m.now);
@@ -230,6 +233,7 @@ export async function fileChallenge(m: MemberCtx, eid: string, input: { text?: u
 export async function listChallenges(env: Env, now: number, society: SocietyRow, eid: string) {
   gate(env);
   const e = await getElection(env, society.id, eid, now);
+  assertNotCancelled(e);
   if (e.status !== "counted" && e.status !== "declared") throw new HttpError(409, EL.resultsLocked, "results_locked");
   const rs = (await env.DB.prepare("SELECT n, text, filed_at, status, answer, answered_at FROM el_challenges WHERE election_id = ? ORDER BY n").bind(e.id).all<{ n: number; text: string; filed_at: number; status: string; answer: string; answered_at: number | null }>()).results;
   return { challenges: rs.map((x) => ({ n: x.n, text: x.text, status: x.status, answer: x.answer, filedAt: msToLocal(x.filed_at, society.tz_offset_min), answeredAt: x.answered_at === null ? null : msToLocal(x.answered_at, society.tz_offset_min) })) };
@@ -239,6 +243,7 @@ export async function answerChallenge(env: Env, now: number, society: SocietyRow
   gate(env);
   if (actor.role !== "returning_officer") throw new HttpError(403, EL.notReturningOfficer, "forbidden");
   const e = await getElection(env, society.id, eid, now);
+  assertNotCancelled(e);
   if (e.status !== "counted") throw new HttpError(409, EL.notStatus, "bad_status");
   if (!Number.isSafeInteger(n)) throw new HttpError(404, EL.noChallenge, "not_found");
   const ch = await env.DB.prepare("SELECT status FROM el_challenges WHERE election_id = ? AND n = ?").bind(e.id, n).first<{ status: string }>();
@@ -261,6 +266,7 @@ export async function declare(env: Env, now: number, society: SocietyRow, actor:
   gate(env);
   if (actor.role !== "returning_officer") throw new HttpError(403, EL.notReturningOfficer, "forbidden");
   const e = await getElection(env, society.id, eid, now);
+  assertNotCancelled(e);
   if (e.status === "declared") throw new HttpError(409, EL.declared, "declared");
   if (e.status !== "counted") throw new HttpError(409, EL.needCount, "need_count");
   if (!confirmIs(input.confirm, "DECLARE")) throw new HttpError(400, EL.confirmDeclare, "confirm");
@@ -279,7 +285,7 @@ export async function declare(env: Env, now: number, society: SocietyRow, actor:
   await commit(env, society.id, [
     guardExists(env, EL.openChallenges, "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM el_challenges WHERE election_id = ? AND status = 'open')", e.id),
     guardExists(env, EL.notStatus, "SELECT 1 FROM el_counts WHERE election_id = ? AND count_no = ? AND count_no = (SELECT MAX(count_no) FROM el_counts WHERE election_id = ?)", e.id, last.count_no, e.id),
-    env.DB.prepare("UPDATE el_elections SET status = 'declared', declared_at = ?, signoff_json = ? WHERE id = ? AND status = 'counted'").bind(now, signoff, e.id),
+    env.DB.prepare("UPDATE el_elections SET status = 'declared', declared_at = ?, signoff_json = ? WHERE id = ? AND status = 'counted' AND cancelled_at IS NULL").bind(now, signoff, e.id),
     guardChanged(env, EL.declared),
     eventStmt(env, society.id, e.id, now, "election.declared", "returning officer", "The result was declared."),
   ], "election.declared", { pid: by, role: actor.role }, { election: e.id, count: last.count_no, fingerprint: last.fingerprint }, now);
@@ -290,6 +296,7 @@ export async function declare(env: Env, now: number, society: SocietyRow, actor:
 export async function publicResults(env: Env, now: number, society: SocietyRow, eid: string) {
   gate(env);
   const e = await getElection(env, society.id, eid, now);
+  assertNotCancelled(e);
   if (e.status !== "declared") throw new HttpError(409, EL.resultsLocked, "results_locked");
   const c = await latestCount(env, e.id);
   if (!c) throw new HttpError(409, EL.noCounts, "no_count");
@@ -301,6 +308,7 @@ export async function publicResults(env: Env, now: number, society: SocietyRow, 
 export async function report(env: Env, now: number, society: SocietyRow, eid: string) {
   gate(env);
   const e = await getElection(env, society.id, eid, now);
+  assertNotCancelled(e);
   if (e.status !== "declared") throw new HttpError(409, EL.resultsLocked, "results_locked");
   const [pub, trail, results, chal, head, officials] = await Promise.all([publicElection(env, now, society, e.id), publicTrail(env, now, society, e.id), publicResults(env, now, society, e.id), listChallenges(env, now, society, e.id), auditHead(env, society.id), officialsOf(env, e.id)]);
   const counts = (await env.DB.prepare("SELECT count_no, kind, reason, fingerprint, reconciled, counted_at FROM el_counts WHERE election_id = ? ORDER BY count_no").bind(e.id).all<{ count_no: number; kind: string; reason: string; fingerprint: string; reconciled: number; counted_at: number }>()).results;

@@ -66,8 +66,8 @@ export async function scopeFacts(env: Env, societyId: string, kind: string, id: 
     return m ? { kind: "meeting", id: m.id, title: m.title, eventAt: m.starts_at, over: m.status === "closed" || m.status === "cancelled" } : null;
   }
   if (kind === "election") {
-    const e = await env.DB.prepare("SELECT id, title, voting_open_at, voting_close_at, status FROM el_elections WHERE society_id = ? AND id = ?").bind(societyId, id).first<{ id: string; title: string; voting_open_at: number; voting_close_at: number; status: string }>();
-    return e ? { kind: "election", id: e.id, title: e.title, eventAt: e.voting_open_at, over: ["closed", "counted", "declared"].includes(e.status) || (now !== undefined && e.status === "voting" && now >= e.voting_close_at) } : null;
+    const e = await env.DB.prepare("SELECT id, title, voting_open_at, voting_close_at, CASE WHEN cancelled_at IS NOT NULL THEN 'cancelled' ELSE status END AS status FROM el_elections WHERE society_id = ? AND id = ?").bind(societyId, id).first<{ id: string; title: string; voting_open_at: number; voting_close_at: number; status: string }>();
+    return e ? { kind: "election", id: e.id, title: e.title, eventAt: e.voting_open_at, over: ["closed", "counted", "declared", "cancelled"].includes(e.status) || (now !== undefined && e.status === "voting" && now >= e.voting_close_at) } : null;
   }
   return null;
 }
@@ -102,7 +102,7 @@ export async function mine(c: VoterCtx) {
   const events: Array<{ kind: Scope; id: string; title: string; startsAt: number; lodgeBy: number }> = [];
   if (rules) {
     const m = (await c.env.DB.prepare("SELECT id, title, starts_at FROM mtg_meetings WHERE society_id = ? AND status = 'noticed' ORDER BY starts_at").bind(c.society.id).all<{ id: string; title: string; starts_at: number }>()).results;
-    const e = (await c.env.DB.prepare("SELECT id, title, voting_open_at FROM el_elections WHERE society_id = ? AND status IN ('notice','candidates_final') ORDER BY voting_open_at").bind(c.society.id).all<{ id: string; title: string; voting_open_at: number }>()).results;
+    const e = (await c.env.DB.prepare("SELECT id, title, voting_open_at FROM el_elections WHERE society_id = ? AND cancelled_at IS NULL AND status IN ('notice','candidates_final') ORDER BY voting_open_at").bind(c.society.id).all<{ id: string; title: string; voting_open_at: number }>()).results;
     for (const x of m) events.push({ kind: "meeting", id: x.id, title: x.title, startsAt: x.starts_at, lodgeBy: x.starts_at - rules.lodgeHours * 3_600_000 });
     for (const x of e) events.push({ kind: "election", id: x.id, title: x.title, startsAt: x.voting_open_at, lodgeBy: x.voting_open_at - rules.lodgeHours * 3_600_000 });
   }

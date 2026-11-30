@@ -43,6 +43,40 @@ This runtime has no scheduled job, so the close happens on the first request tha
 - **Proxy register.** A proxy cannot be lodged for an election whose voting time is over, even before the close is recorded (the proxy register compares the clock with `voting_close_at` as well as the status). Not covered: the proxy list the voter sees names only elections in the notice or final-candidate stage, so a voting election was never offered there, and a proxy already lodged is not touched by the close.
 - **The lists** (staff and public) close any election of the list that is past its time before they answer, so no screen shows "voting" for a closed election.
 
+## Postponing and cancelling (EL-2)
+
+Both are Organizer actions on the same list only (the role check and the page header are the same as for every other election action), and each is one guarded batch with a trail line and a signed audit entry, so two requests at the same moment give one result.
+
+**Postpone** (`POST /api/lists/:sid/elections/:eid/postpone`, body `{ schedule: { nominationsOpen, nominationsClose, withdrawalClose, votingOpen, votingClose }, reason }`; give only the dates that move). It needs a written reason of 10 to 300 letters that everyone can read, and at least one date that differs. It is allowed in these stages:
+
+| Stage | What may move | Rules |
+| --- | --- | --- |
+| Draft | any date | The order of dates as when the election was made. Not public, so the record is only in the trail and the signed log. |
+| Notice | any date | The same order of dates; every new date must be in the future; nominations that have already opened cannot be un-opened. |
+| Final candidate list published | voting open and voting close only | The same order and future-date rules. The nomination dates are history and are refused. |
+| Voting | the closing time only | Only later, by at most 48 hours (the extension rule, unchanged), and the same check as an extension that nobody who runs the election stands. Never once the closing time has passed. |
+| Closed, counted, declared, cancelled | nothing | The election closes by itself at its closing time, so a postponement there is refused. |
+
+Each postponement makes a **new notice version** (`noticeVersion`, 1 for the dates as first set) and a line in a public, append-only record (`el_schedule`, shown as `scheduleHistory` on the public and staff pages): the version, the time, the dates before and after, and the reason. The election trail has a line that names the old and the new dates, and the signed log has an `election.postponed` entry.
+
+**The same people are told in the way a notice is already given:** the notice and the new dates are on the public page of the common link. Elections does not e-mail the notice to every voter today (see "Not in this chunk"), and a postponement does not either; the answer says `mailed: false` and how many people are on the voter list. Nothing was added to the e-mail path and no switch was touched.
+
+**After voting has opened (verify with a local lawyer).** The safe rule built here: ballots already cast **stay sealed and valid**, only the closing time may move, only **later**, and nobody may vote twice (the register is not touched, and the database still refuses a second line for the same person). An election already past its closing time, or closed, counted or declared, cannot be postponed. Whether a society's bye-laws or the law of its country allow the closing time to move once voting has started, how much notice that needs and whether people who already voted may change their vote are **not** decided by the software; ask a local lawyer before using it in a real election.
+
+**Cancel** (`POST /api/lists/:sid/elections/:eid/cancel`, body `{ confirm: "CANCEL", reason }`). Allowed from draft, notice, final candidate list, voting and closed (before a count). A counted or declared election cannot be cancelled. It needs the typed word and a written reason of 10 to 300 letters. It is **final**:
+
+- The status is `cancelled` everywhere (lists, detail, public pages, the voter page, the proxy register, the staff "next" text). No vote, ballot code, ticket, paper ballot, nomination, count, recount, challenge, answer, declaration, results page, report or receipt check works afterwards, and no postponement, early close or extension.
+- The ballots, the register and the receipts stay in the database exactly as they were, sealed and append-only, and are **never tallied or shown**. Erasing the list later removes them like those of any other election.
+- The public page says the election was cancelled, with the reason, the stage it was in and the time; it shows no candidates and no turnout and has no result. A draft that is cancelled was never public and stays hidden.
+- Ballot secrecy is unchanged: nothing about a person or a choice is added, and no count is made.
+- A cancelled election that was in the voting stage does not close by itself at its closing time.
+
+**Where the rules are held.** The application checks first and answers in plain words. The database holds the same rules (migration `0021_election_postpone_cancel.sql`): the dates move only with a new notice version and only in the stages above, the closing time never shortens once voting has opened, a cancelled election cannot be updated at all, and nothing can be added to a cancelled election (votes, ballots, receipts, counts, challenges, codes, tickets, nominations). The guarded updates of voting, counting and declaring also say `cancelled_at IS NULL`, so a request that read the old stage a moment earlier is refused.
+
+**Why there is no new value in the status column.** The CHECK on `el_elections.status` cannot be changed without rebuilding the table and every table, trigger and key that points at it, which is the riskiest kind of migration. A cancelled election is stored as an election with `cancelled_at` set; `status` keeps the stage it stopped in (`cancelled_from`), and the code reads it as `cancelled` in one place (`norm`, used by `getElection` and the lists). Raw database readers must use `cancelled_at IS NULL`.
+
+**Order of deployment.** Apply migration 0021 to the database before the code is deployed (the code reads the new columns).
+
 ## How the vote stays secret
 
 - **Two separate places.** The *register* says who has voted. The *ballots* say what was chosen. They are written in one step but share no column: a ballot has a random id, a post, a weight and a sealed choice. No voter, no time, no counter, and the table has no hidden row number.
@@ -67,7 +101,7 @@ Copy this link and paste in your AI to work.
 
 Staff addresses use the Organizer or co-organizer sign-in; the others use the common voter link sign-in. Every request that changes something sends the header `x-vl: 1`.
 
-1. Staff: `POST /api/lists/:sid/elections` to make the draft, `PATCH` to change it, `POST .../notice`, `POST .../candidates/final`, `POST .../open`, `POST .../close`, `POST .../extend`, `POST .../nominations/:nid/appeal/decide`; `GET` the list, one election, and the nominations.
+1. Staff: `POST /api/lists/:sid/elections` to make the draft, `PATCH` to change it, `POST .../notice`, `POST .../candidates/final`, `POST .../open`, `POST .../close`, `POST .../extend`, `POST .../postpone`, `POST .../cancel`, `POST .../nominations/:nid/appeal/decide`; `GET` the list, one election, and the nominations.
 2. Anyone with the common link: `GET /api/v/:slug/elections`, `.../:eid`, `.../trail`, `.../results`, `.../report`, `.../challenges`, `.../receipt/:code`.
 3. A signed-in voter: `GET .../me`, `.../own-nominations`; `POST .../nominations`, `.../nominations/:nid/withdraw`, `.../appeal`, `.../ballot-code`, `.../ballot`, `.../vote`, `.../challenges`.
 4. The people named for the election: `GET .../nominations`, `.../roll?find=`, `.../count`; `POST .../nominations/:nid/decide`, `.../paper/issue`, `.../count`, `.../challenges/:n/answer`, `.../declare`.
@@ -82,11 +116,14 @@ Staff addresses use the Organizer or co-organizer sign-in; the others use the co
 
 ## Tests
 
-`test/elections.test.ts` (set-up, notice, nominations, scrutiny, appeals, the final list), `test/elections-vote.test.ts` (voting time, one vote each, tickets and codes, checks on a ballot, paper ballots, the attendance link), `test/elections-count.test.ts` (who counts and when, tallies, recounts, the draw for a tie, paper numbers, challenges, the declaration, a changed box, erasure) `test/elections-secrecy.test.ts` (the shape of the database, no join between voter and choice, the seal, no count before the close, the receipt, one step, two votes at once), `test/elections-auto-close.test.ts` (EL-5: the closing time to the second, the close by itself, once under parallel requests, the count without a manual close, extend and early close, the broken-rule case), `test/elections-oracle.test.ts` (random votes counted twice, once by the product and once by the test on its own, and compared) and `test/elections-permissions.test.ts` (every address tried by every kind of person). The shared set-up is `test/elections-world.ts`.
+`test/elections.test.ts` (set-up, notice, nominations, scrutiny, appeals, the final list), `test/elections-vote.test.ts` (voting time, one vote each, tickets and codes, checks on a ballot, paper ballots, the attendance link), `test/elections-count.test.ts` (who counts and when, tallies, recounts, the draw for a tie, paper numbers, challenges, the declaration, a changed box, erasure) `test/elections-secrecy.test.ts` (the shape of the database, no join between voter and choice, the seal, no count before the close, the receipt, one step, two votes at once), `test/elections-auto-close.test.ts` (EL-5: the closing time to the second, the close by itself, once under parallel requests, the count without a manual close, extend and early close, the broken-rule case), `test/elections-postpone-cancel.test.ts` (EL-2: each stage allowed and refused for postpone and cancel, the date rules, the notice version and public record, ballots cast before a postponement counted once and no second vote, everything refused after a cancel, the database locks, parallel postpone / cancel / vote / count races), `test/elections-oracle.test.ts` (random votes counted twice, once by the product and once by the test on its own, and compared) and `test/elections-permissions.test.ts` (every address tried by every kind of person). The shared set-up is `test/elections-world.ts`.
 
 ## Open items
 
 - **Reminder e-mail before the close (not part of EL-5).** Nothing is sent to voters who have not voted yet when the closing time is near (for example 24 hours and 1 hour before). It needs a place to keep what was already sent, a limit under the daily mail caps and a decision on who may be written to. Not built.
+
+- **Postpone and cancel: rules that differ per country are not built (EL-2).** Not built: a minimum number of days between the notice and the first date, or between a postponement and the new voting day (Elections has no such rule today, only the order of dates and "in the future"); who must be told, how and by when (no e-mail goes out); whether a quorum or a vote already taken carries over to a new date; whether a cancelled election may be re-run with the same nominations, candidates or voter list, and how soon; whether people who already voted may vote again after a postponement; whether a postponement needs a decision of the general body; how long the new notice must stand. Each needs a rule pack for the society's country, checked by a local lawyer. Until then the Organizer decides, writes the reason, and the reason is public.
+- **A real `cancelled` value in the status column** needs a table rebuild (see above); left for a time when the table is rebuilt for another reason.
 
 ## Not in this chunk
 
