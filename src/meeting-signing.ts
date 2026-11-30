@@ -17,14 +17,14 @@ import { cleanEmail } from "./text";
 import type { Outcome, RefusalReason } from "./vendor/signoff/types";
 
 type Input = Record<string, unknown>;
-const asInput = (v: unknown): Input => (v && typeof v === "object" && !Array.isArray(v) ? (v as Input) : {});
+export const asInput = (v: unknown): Input => (v && typeof v === "object" && !Array.isArray(v) ? (v as Input) : {});
 /** The library uses node:crypto, so it is loaded only when signing is really used (the rest of the product never loads it). */
-const lib = () => import("./vendor/signoff/signoff");
-const libHash = () => import("./vendor/signoff/hash");
+export const lib = () => import("./vendor/signoff/signoff");
+export const libHash = () => import("./vendor/signoff/hash");
 export const MAX_SIGNERS = 10;
 /** The two public signing answers carry a link token, a 6-digit code, an e-mail ID and at most a 300-character reason: nothing bigger is read (refused before it is parsed). */
 export const SIGN_BODY_MAX = 4096;
-const MIN_TTL = 3_600_000, MAX_TTL = 30 * 86_400_000;
+export const MIN_TTL = 3_600_000, MAX_TTL = 30 * 86_400_000;
 const HOUR = 3_600_000;
 
 /** The result of a meeting as it is now: the meeting and every motion with its counted result, without a name, an e-mail ID or the time of the day it is read. The fingerprint is on exactly this. */
@@ -188,7 +188,7 @@ export async function showSigning(ctx: StaffCtx, meetingId: string) {
   return { signing: await signingStatus(ctx.env, m, ctx.society.tz_offset_min, ctx.now) };
 }
 
-const REFUSAL: Record<RefusalReason, { status: number; code: string; text: string }> = {
+export const REFUSAL: Record<RefusalReason, { status: number; code: string; text: string }> = {
   "invalid-link": { status: 404, code: "sign_invalid_link", text: MSG.signInvalidLink },
   "already-used": { status: 409, code: "sign_already_used", text: MSG.signAlreadyUsed },
   locked: { status: 429, code: "sign_locked", text: MSG.signLocked },
@@ -198,7 +198,7 @@ const REFUSAL: Record<RefusalReason, { status: number; code: string; text: strin
   "wrong-code": { status: 403, code: "sign_wrong_code", text: MSG.signWrongCode },
   "stale-document": { status: 409, code: "sign_stale", text: MSG.signStale },
 };
-const NO_STORE = { "cache-control": "no-store" };
+export const NO_STORE = { "cache-control": "no-store" };
 
 /** A signer answers with the link token, the 6-digit code and the e-mail ID the link was made for. No sign-in: the link and the code are the proof. Wrong tries are limited per link (5, counted before the code is looked at) and per address. */
 export async function answer(env: Env, society: SocietyRow, meetingId: string, action: "sign" | "decline", raw: unknown, ip: string, now: number): Promise<{ body: Record<string, unknown>; status: number; headers: Record<string, string> }> {

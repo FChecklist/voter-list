@@ -27,7 +27,7 @@ The person who sets up the election, the officials, the Organizer and every co-o
 6. **Close.** Voting closes by itself at the stated closing time (EL-5): nobody has to press anything, and a forgotten `CLOSE` no longer matters. The Organizer can still close early by typing `CLOSE` with a written reason. The voting time can be made longer, by at most 48 hours and with a written reason, and never shorter, and never once the closing time has passed. See "Closing by itself" below.
 7. **Count** (returning officer or counting agent). Not possible before the close; it needs no manual close once the closing time has passed. Paper ballots are counted by hand and the numbers are typed in; they must add up before they are stored. A recount needs a written reason and keeps the earlier counts.
 8. **Challenges.** For the challenge time (24 hours by default) any person on the list can send a question about the count. The returning officer answers each one in writing.
-9. **Declaration** (returning officer types `DECLARE`). Only when the challenge time is over, every challenge has an answer, and a fresh look at the box agrees with the stored count: the register, the ballots, the receipts and the signed trail must match, and the same ballots must still give the same fingerprint.
+9. **Declaration** (returning officer types `DECLARE`; with a signing rule set by the Organizer it asks the signers instead and the result is declared only when `n` of them have signed, see "Signing the declared result"). Only when the challenge time is over, every challenge has an answer, and a fresh look at the box agrees with the stored count: the register, the ballots, the receipts and the signed trail must match, and the same ballots must still give the same fingerprint.
 10. **Report.** One public page (`/report`) holds the rules, the dates, the candidates, the trail, every count, the challenges and answers, the result and the sign-off.
 
 ## Closing by itself
@@ -99,6 +99,70 @@ A person who holds an **approved, unexpired, unrevoked proxy** of the proxy regi
 
 **Order of deployment.** Apply migration `0022_election_proxy_ballots.sql` before the code is deployed (the count, the turnout and the vote read the new table).
 
+## Signing the declared result (EL-7, first slice)
+
+**What it is.** The Organizer may set a signing rule for an election: `n` of `m` named people (for example the returning officer, the counting agents and the chair) must confirm the result before it is declared. With **no rule, DECLARE is exactly as before** (one typed word by the returning officer, declared at once). With a rule, DECLARE asks the signers and the election is declared **FINAL only when `n` of them have signed**, in the same database step as the last signature. This is an **e-mail code confirmation, not a certified electronic signature. Verify with a local lawyer** whether it counts as a legal signature where you are. Nothing here makes a legal claim.
+
+**The design is the meeting signing design** (`docs/MEETINGS.md`, MT-8) and uses the same vendored library (`src/vendor/signoff`, unchanged and still pinned). Shared with meetings: the library, the Collector, the stale-result error, the row mappers, the refusal words, the body limit and the allowances (`src/meeting-signing*.ts` only gained `export` keywords; meeting behaviour is unchanged). Separate: the tables (`el_sign_*`, migration `0029_election_signing.sql`), the store (`src/election-signing-store.ts`) and the service (`src/election-signing.ts`), because what is signed, and what freezes, is different.
+
+### The steps
+
+1. **The rule** (Organizer only): `PUT /api/lists/:sid/elections/:eid/signing-rule`, body `{ signers: ["a@...", ...], threshold, windowHours }`: one to ten e-mail IDs, `threshold` from 1 to the number of signers, and `windowHours` (1 to 720) that the links last once DECLARE has asked. Allowed in any stage until the result is declared (not after, and not for a cancelled election). Setting it again replaces it, and an earlier request that nobody has answered, or that is out of date. It cannot be changed while signers have answered a request that is still good. A rule cannot be removed in this slice (open item).
+2. **DECLARE** (returning officer, as before, `POST .../declare` with `{ confirm: "DECLARE" }`): every existing check still comes first (the challenge time is over, every challenge answered, a fresh look at the box that agrees with the stored count). With a rule the answer is `{ declared: false, signing: { ... }, mailed, notMailed }` and each signer gets an e-mail with a personal link and a 6-digit code. The election stays `counted`; nothing is public. DECLARE again before anybody has answered sends fresh links (the old ones stop). Once someone has signed it answers 409 `already_asked`, until the result changes, the time runs out or the number needed can no longer be reached.
+3. **Signing** (no sign-in; the link and the code are the proof): the mailed link is `/sign/<list link>/election/<election>?t=<token>`. The page (the same `public/sign/index.html` and `public/assets/sign.js` as for meetings; the address decides) shows the declared totals and takes the e-mail ID, the code and the choice (sign, or decline with a written reason). `POST /api/v/:slug/elections/:eid/signing/view` (token alone), `.../sign` and `.../decline`.
+4. **FINAL.** When the signatures reach the threshold, **in the same batch** the request becomes FINAL, the election becomes `declared` (declared time = the time of the last signature, `signoff` = `{ by: "signatures", count, fingerprint, signed, asked, at }`), the public trail gets `election.declared` and the signed log gets one entry. From then on the public result, the report and the receipt checks behave as for any declared election, and the report also carries a `signing` part (state, counts, "Signer 1..n", the chain check; never an e-mail ID or a code). A request that cannot succeed (too many declined, the deadline passed, the result changed) is shown as such and the returning officer types DECLARE again.
+
+### What is signed
+
+The fingerprint (sha256 of the canonical form) of **everything declared**: the election's id, title, term, mode, weighting, none-of-the-above, tie and unopposed rules, the three list fingerprints and counts (voter list, candidates), the count (its number, kind, fingerprint), the **turnout** (online, paper, proxy only from 5, eligible), the posts, the **candidates** (id, post, name, flat as the public page shows it) and the **totals** per post (votes, elected, tied, rank, the blank, invalid and none-of-the-above numbers) with the **draw** for any tie (seed, tied candidates, order). It is worked out again at every answer, and the page shows exactly this and its fingerprint.
+
+### Why a result cannot move under a signature
+
+- **A version counter** (`el_sign_versions.v`) is bumped **by triggers on every input**. The inputs, each with its trigger (`trg_el_sign_v_*`, 21 of them, each tested by dropping it):
+
+| Input | Triggers |
+| --- | --- |
+| `el_elections`: id, list, title, term, mode, weighting, none-of-the-above, tie and unopposed rules, the voter list id, fingerprint, count and weight, the candidates fingerprint, `cancelled_at`, the challenge hours, and any stage change except the last one to `declared` | `trg_el_sign_v_elections` |
+| `el_counts` (the totals, ties and turnout are the latest count) | `..._counts_ins`, `_upd`, `_del` |
+| `el_posts` | `..._posts_ins`, `_upd`, `_del` |
+| `el_nominations` (the candidates) | `..._noms_ins`, `_upd`, `_del` |
+| `el_challenges` (open or answered decides whether signing may go on) | `..._chal_ins`, `_upd`, `_del` |
+| the box after the close: `el_ballots`, `el_voted`, `el_proxy_voted`, `el_receipts` | `..._ballots_ins`, `_del`, `..._voted_ins`, `_del`, `..._proxy_ins`, `_del`, `..._receipts_ins`, `_del` (only for a change after the close, so the voting path is not touched) |
+
+- The request keeps the version it was made at (read **before** the fingerprint). The row insert (`trg_el_sign_rows_version`) and the FINAL mark (`trg_el_sign_requests_final_version`) are refused if the counter moved, so a result that was changed and **changed back** is still a changed result. The same check is made in the batch that writes the signature, so a change at the same moment makes the signature fail whole.
+- **Counting finished and agreed.** A request, a signature and the FINAL mark are also refused (`trg_el_sign_requests_counted`, `trg_el_sign_rows_counted`, `trg_el_sign_requests_final_state`) unless the election is `counted` and not cancelled, the count the request stands for is still the latest and reconciled, and no challenge is open. A recount changes the latest count, so it makes a request stale at once; the returning officer types DECLARE again after the new count's own challenge time. (A recount is a single step in this product, so there is no half-done recount to wait for: "a recount is open" is covered by the newer count, the version and the open challenge.)
+- **With a rule, the election cannot become `declared` any other way** (`trg_el_sign_declare_needs_final`): not by a direct write, not before the signatures are FINAL.
+- **Frozen after FINAL** (`trg_el_sign_final_*`): no new or changed count, post, nomination, challenge, ballot, register line, proxy register line or receipt, no change of the election fields that feed the fingerprint, no change to the request, its rows, links or the rule. Older locks that already refused these things are kept; the new ones are shown by dropping each.
+- A status never shows FINAL for a request whose fingerprint is not the result in front of it (`mismatch`).
+
+### Ballot secrecy is not touched
+
+No column was added to a ballot, register, receipt or proxy table (a test reads the columns). The signed document is built from the **stored count**, the posts and the accepted candidates, the same facts the public result page shows. **No code that makes the document, the status or the signer's page reads a ballot, a sealed choice, a register line, a receipt or a voter** (a test scans the source). The version triggers on the box tables read only the election id and the stage. A signer sees the declared totals, ties and turnout and nothing else; the signed log and the public trail carry hashes, counts and private codes, never a choice, an e-mail ID or a code. The proxy figure is shown only from 5, as everywhere.
+
+### Security of the signer's page
+
+Same as for meetings: no sign-in; the link token (128 random bits, kept only as a hash) is read once from the address, removed from the address bar, sent only in the body to this site's own API; no other site is loaded; the strict policy of `public/_headers` covers `/sign/*`; no tick box, no agree button; the two answers read at most 4 KB (413 before parsing); 5 tries a link (counted before the code is looked at), 30 tries an hour an address (the **same** allowance as the signers of meetings), the view 60 an hour an address; a link of another list or election is the same as no link; every answer is `no-store`. As for meetings, the link token alone shows the declared result and only while the link can still be used (the choice is explained in `docs/MEETINGS.md`; the totals are public once declared, and whoever holds the message can already sign).
+
+### No e-mail ID or code is exposed
+
+A status, a report, the staff view, the public trail and the signed log never carry a signer's e-mail ID, a link or a code (the people are "Signer 1", "Signer 2"). The rule's e-mail IDs and the invitations are personal data and are **erased with the list** (also their rows in the mail outbox). Outside `TEST_MODE` the outbox keeps neither the code nor the link token.
+
+### Order of deployment
+
+Apply migration `0029_election_signing.sql` before the code. Until it is applied the signing addresses answer `not_ready`, DECLARE declares as before, the staff view and report keep their old shape and a list can still be erased. The library needs `node:crypto` (`nodejs_compat` is already set for meetings) and its scrypt takes processor time on every answer: try it on the real plan.
+
+### Open items (not built)
+
+- Removing a rule once set (it can be replaced).
+- A fresh link for one signer; the code over a second channel; reminders; e-mail delivery events; extending a deadline.
+- A public status line while signing is open. The returning officer's own signature is not required (the Organizer names whoever signs).
+- Signers chosen from the election's officials (the Organizer types e-mail IDs). Whether the returning officer, counting agents and chair are the right signers, and whether the chair may sign an election for the committee they chair, is for the society's bye-laws.
+- An outside copy of the chain head; verifying the chain page by page in the report (the report shows a check of the stored rows).
+- A recount "in progress" state (none exists: a recount is one step).
+- The signer's page has English words only (no Hindi lines yet; a native Hindi reader must check them when they are added).
+- Screens for the Organizer to set the rule and for the returning officer to see the state (this slice has addresses only, like the rest of Elections).
+- Whether this confirmation counts as a legal signature, and whether a society's bye-laws or the law of its country require signatures before a result is declared, are **not decided by the software: verify with a local lawyer.**
+
 ## How the vote stays secret
 
 - **Two separate places.** The *register* says who has voted. The *ballots* say what was chosen. They are written in one step but share no column: a ballot has a random id, a post, a weight and a sealed choice. No voter, no time, no counter, and the table has no hidden row number.
@@ -125,6 +189,7 @@ Staff addresses use the Organizer or co-organizer sign-in; the others use the co
 
 1. Staff: `POST /api/lists/:sid/elections` to make the draft, `PATCH` to change it, `POST .../notice`, `POST .../candidates/final`, `POST .../open`, `POST .../close`, `POST .../extend`, `POST .../postpone`, `POST .../cancel`, `POST .../nominations/:nid/appeal/decide`; `GET` the list, one election, and the nominations.
 2. Anyone with the common link: `GET /api/v/:slug/elections`, `.../:eid`, `.../trail`, `.../results`, `.../report`, `.../challenges`, `.../receipt/:code`.
+2b. Signers (no sign-in, a small body): `POST /api/v/:slug/elections/:eid/signing/view`, `.../signing/sign`, `.../signing/decline`. Organizer: `PUT .../signing-rule`; staff: `GET .../signing`.
 3. A signed-in voter: `GET .../me`, `.../own-nominations`; `POST .../nominations`, `.../nominations/:nid/withdraw`, `.../appeal`, `.../ballot-code`, `.../ballot`, `.../vote`, `.../challenges`. A holder of a proxy adds `proxyId` to the body of `.../ballot-code`, `.../ballot` and `.../vote`.
 4. The people named for the election: `GET .../nominations`, `.../roll?find=`, `.../count`; `POST .../nominations/:nid/decide`, `.../paper/issue`, `.../count`, `.../challenges/:n/answer`, `.../declare`.
 
@@ -138,7 +203,7 @@ Staff addresses use the Organizer or co-organizer sign-in; the others use the co
 
 ## Tests
 
-`test/elections.test.ts` (set-up, notice, nominations, scrutiny, appeals, the final list), `test/elections-vote.test.ts` (voting time, one vote each, tickets and codes, checks on a ballot, paper ballots, the attendance link), `test/elections-count.test.ts` (who counts and when, tallies, recounts, the draw for a tie, paper numbers, challenges, the declaration, a changed box, erasure) `test/elections-secrecy.test.ts` (the shape of the database, no join between voter and choice, the seal, no count before the close, the receipt, one step, two votes at once), `test/elections-auto-close.test.ts` (EL-5: the closing time to the second, the close by itself, once under parallel requests, the count without a manual close, extend and early close, the broken-rule case), `test/elections-postpone-cancel.test.ts` (EL-2: each stage allowed and refused for postpone and cancel, the date rules, the notice version and public record, ballots cast before a postponement counted once and no second vote, everything refused after a cancel, the database locks, parallel postpone / cancel / vote / count races), `test/elections-proxy-ballots.test.ts` (EL-3: a holder with two principals, principal first, holder first, the same proxy used in parallel, principal and holder at the same moment, revoked / run out / over the cap / barred role / not approved, an election without proxies unchanged, cancelled, closed and extended, the shape of the database and the signed entries, the small-number rule, and a changed box caught), `test/elections-oracle.test.ts` (random votes counted twice, once by the product and once by the test on its own, and compared) and `test/elections-permissions.test.ts` (every address tried by every kind of person). The shared set-up is `test/elections-world.ts`.
+`test/elections.test.ts` (set-up, notice, nominations, scrutiny, appeals, the final list), `test/elections-vote.test.ts` (voting time, one vote each, tickets and codes, checks on a ballot, paper ballots, the attendance link), `test/elections-count.test.ts` (who counts and when, tallies, recounts, the draw for a tie, paper numbers, challenges, the declaration, a changed box, erasure) `test/elections-secrecy.test.ts` (the shape of the database, no join between voter and choice, the seal, no count before the close, the receipt, one step, two votes at once), `test/elections-auto-close.test.ts` (EL-5: the closing time to the second, the close by itself, once under parallel requests, the count without a manual close, extend and early close, the broken-rule case), `test/elections-postpone-cancel.test.ts` (EL-2: each stage allowed and refused for postpone and cancel, the date rules, the notice version and public record, ballots cast before a postponement counted once and no second vote, everything refused after a cancel, the database locks, parallel postpone / cancel / vote / count races), `test/elections-proxy-ballots.test.ts` (EL-3: a holder with two principals, principal first, holder first, the same proxy used in parallel, principal and holder at the same moment, revoked / run out / over the cap / barred role / not approved, an election without proxies unchanged, cancelled, closed and extended, the shape of the database and the signed entries, the small-number rule, and a changed box caught), `test/election-signing.test.ts` and `test/election-signing-db.test.ts` (EL-7: the rule and DECLARE, signing to FINAL and the declaration, declines and asking again, every input of the version counter proven and falsified, the database refusals and the freeze after FINAL, a recount or a change at the same moment as a signature, ballot secrecy, another list, the limits, erasing with and without the migration, the signer's page, the words), `test/elections-oracle.test.ts` (random votes counted twice, once by the product and once by the test on its own, and compared) and `test/elections-permissions.test.ts` (every address tried by every kind of person). The shared set-up is `test/elections-world.ts`.
 
 ## Open items
 

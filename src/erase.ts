@@ -3,6 +3,7 @@
 // publication's fingerprint, so the fact that a list existed and was frozen at a time can still be shown, but not who was on it.
 import { HttpError } from "./auth";
 import { commit, guardChanged, staffActor } from "./audit";
+import { elSignTablesExist } from "./election-signing-store";
 import { adjournTablesExist, voteTablesExist } from "./meeting-core";
 import { signTablesExist } from "./meeting-signing-store";
 import { proxyTablesExist } from "./proxy-tables";
@@ -32,6 +33,7 @@ export async function eraseList(ctx: StaffCtx, input: { confirm?: string }) {
   const voteTables = await voteTablesExist(ctx.env);
   const adjournTables = await adjournTablesExist(ctx.env);
   const signTables = await signTablesExist(ctx.env);
+  const elSignTables = await elSignTablesExist(ctx.env);
   await commit(ctx.env, sid, [
     db.prepare("UPDATE societies SET erased_at = ?, phase = 'frozen' WHERE id = ? AND erased_at IS NULL").bind(ctx.now, sid), guardChanged(ctx.env, "This list was already erased."),
     db.prepare("DELETE FROM voter_docs WHERE society_id = ?").bind(sid),
@@ -68,6 +70,11 @@ export async function eraseList(ctx: StaffCtx, input: { confirm?: string }) {
     db.prepare("DELETE FROM att_sessions WHERE society_id = ?").bind(sid),
     // Elections: everything that names a person or holds a vote goes; the election's own rules, posts and public trail stay (they hold no personal data)
     ...["el_ballots", "el_receipts", "el_voted", "el_proxy_voted", "el_tickets", "el_codes", "el_challenges", "el_nominations", "el_officials", "el_counts"].map((t) => db.prepare(`DELETE FROM ${t} WHERE election_id IN (SELECT id FROM el_elections WHERE society_id = ?)`).bind(sid)),
+    // the signing of election results (migration 0029): the e-mailed links of the signers go first, then the tables, children first (the version counter last: deleting the counts and nominations above bumps it); before 0029 these do not exist, and erasing must still work
+    ...(elSignTables ? [
+      db.prepare("DELETE FROM mail_outbox WHERE kind = 'sign-invite' AND to_addr IN (SELECT person FROM el_sign_invitations WHERE society_id = ?)").bind(sid),
+      ...["el_sign_declines", "el_sign_rows", "el_sign_invitations", "el_sign_requests", "el_sign_rules", "el_sign_versions"].map((t) => db.prepare(`DELETE FROM ${t} WHERE society_id = ?`).bind(sid)),
+    ] : []),
     db.prepare("DELETE FROM res_results WHERE society_id = ?").bind(sid), // declared results and their closings go with the list (the triggers allow it only because erased_at is set above)
     db.prepare("DELETE FROM res_closings WHERE society_id = ?").bind(sid),
     db.prepare("DELETE FROM voters WHERE society_id = ?").bind(sid),

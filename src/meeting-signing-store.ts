@@ -35,8 +35,8 @@ export async function signTablesExist(env: Env): Promise<boolean> {
   return signTablesSeen.has(env.DB);
 }
 
-const toInvitation = (r: InvRow): Invitation => ({ requestId: r.request_id, person: r.person, tokenHash: r.token_hash, codeSalt: r.code_salt, codeHash: r.code_hash, expiresAt: r.expires_at, attempts: r.attempts, maxAttempts: r.max_attempts, state: r.state });
-const toRow = (r: RowRow): SignatureRow => ({ requestId: r.request_id, seq: r.seq, action: r.action, person: r.person, at: r.at, docFingerprint: r.doc_fingerprint, codeProof: r.code_proof, prevHash: r.prev_hash, hash: r.hash });
+export const toInvitation = (r: InvRow): Invitation => ({ requestId: r.request_id, person: r.person, tokenHash: r.token_hash, codeSalt: r.code_salt, codeHash: r.code_hash, expiresAt: r.expires_at, attempts: r.attempts, maxAttempts: r.max_attempts, state: r.state });
+export const toRow = (r: RowRow): SignatureRow => ({ requestId: r.request_id, seq: r.seq, action: r.action, person: r.person, at: r.at, docFingerprint: r.doc_fingerprint, codeProof: r.code_proof, prevHash: r.prev_hash, hash: r.hash });
 
 /** What the library gives for a new request, collected and written together with the signed-log entry in ONE batch by the service (so a half-made request cannot exist). */
 export class Collector implements Pick<SignoffStore, "putRequest" | "putInvitation"> {
@@ -121,4 +121,4 @@ export class D1SignStore implements SignoffStore {
   }
 }
 
-export type { ReqRow, InvRow };
+export type { ReqRow, InvRow, RowRow };
