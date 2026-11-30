@@ -28,7 +28,7 @@ When the help page is built, the link to this list of steps will sit beside the 
 
 Every call needs the signed-in staff session. Every change also needs the header `x-vl: 1`. Answers are JSON. A refusal has `error` (plain words) and `code`. **[HUMAN]** marks a step a person must do or tick; an AI helper must stop and ask, and must never invent the answer. Paths start with `/api/lists/:sid/meetings`.
 
-1. **[HUMAN]** Read the rules in the bye-laws and set them for the kind of meeting: `PUT /rules/annual` with `noticeDays`, `quorumPercent` (0 means "no quorum needed", on purpose), `clause` (the bye-law), `adjournClause` (what the bye-laws say when there is no quorum).
+1. **[HUMAN]** Read the rules in the bye-laws and set them for the kind of meeting: `PUT /rules/annual` with `noticeDays`, `quorumPercent` (0 means "no quorum needed", on purpose), `clause` (the bye-law), `adjournClause` (what the bye-laws say when there is no quorum). Optional since 0.15.0: `dayType` (`calendar` or `clear`) and `noticeDaysMax` (the most days; needs a day type). See "The notice window" below.
 2. Create the meeting: `POST /` with `title`, `type`, `startsAt` (local time, for example `2026-12-05T18:00`), `place`, `mode`, and, for a quorum, `attendanceSessionId` of an Attendance session of the same list. `visibility` stays `private` until the Organizer chooses.
 3. Add the agenda: `POST /:mid/agenda` for each item with `title`, `kind` (`information` or `decision`), `minutes` and `note`.
 4. **[HUMAN]** Check the agenda, then send the notice: `POST /:mid/notice`. A short notice is refused with the earliest allowed date.
@@ -54,6 +54,7 @@ Staff, under `/api/lists/:sid/meetings`:
 | `PUT /:mid/roles`, `POST /:mid/people` | officers; observers, validated by, supervised by |
 | `POST /:mid/agenda`, `PATCH` and `DELETE /:mid/agenda/:iid` | agenda (draft only) |
 | `POST /:mid/notice`, `/revise`, `/postpone`, `/cancel` | send, withdraw (with a reason, then a new version goes out), postpone, cancel |
+| `GET /:mid/notice-recipients?version=N`, `POST /:mid/notice-board` | who was entitled to a notice version and the state of the e-mail (all `not_attempted` today); record by hand that the notice was posted on the notice board |
 | `POST /:mid/open`, `/adjourn`, `/resume`, `/close`, `/points` | the run of the meeting |
 | `GET /:mid/quorum`, `GET /:mid/decisions` | the quorum now; the motions with results and interests |
 | `POST /:mid/motions`, `/motions/:xid/withdraw`, `/interests`, `/result` | motions |
@@ -62,6 +63,32 @@ Staff, under `/api/lists/:sid/meetings`:
 | `GET /:mid/report.json`, `GET /:mid/calendar.ics` | the report; the calendar file |
 
 Public, under `/api/v/:slug/meetings` (`GET` only, `noindex`): the list, `/:mid` and `/:mid/calendar.ics`. What shows depends on `visibility`: `private` shows nothing, `notice` shows the notice and the agenda, `all` also shows the decisions (without names) and the latest approved minutes. A person's name, e-mail ID or flat is never on a public page.
+
+## The notice window and the notice record (MT-4, first slice, version 0.15.0)
+
+Still dark. Migration `0023_meeting_notice_window.sql` (apply it before the code). No law number is written in the code: every number is typed by the Organizer in the rules. If a value is not typed, Meetings behaves as it did before and never fills one in.
+
+**The rules** (`PUT /rules/:type`) take three optional values besides `noticeDays` (the least) and the quorum:
+
+- `noticeDaysMax`: the most days between the notice and the meeting (1 to 3650, not below `noticeDays`). It needs a `dayType`.
+- `dayType`: how days are counted. `calendar` counts days on the calendar of the list's own time zone (a notice on the 1st for a meeting on the 8th is 7 days). `clear` counts the same way but neither the day the notice is sent nor the day of the meeting counts (the 1st to the 8th is 6 clear days). Nothing else is accepted.
+- With no `dayType` (every rule made before 0.15.0, and a rule saved again without it) the old count applies exactly: whole 24-hour days from the moment the notice is sent, a notice sent exactly on the line is allowed, and there is no latest day.
+
+**The check.** A notice is refused (409, code `short_notice` or `long_notice`) when the meeting date is outside the window, with a plain message that says the earliest and the latest allowed date, how the days were counted and the time zone. The same check runs for the first notice, for every new notice version (after a withdrawal) and for a postponement. With a day type the dates are read in the list's time zone, so a notice sent ten minutes after local midnight counts as sent on the next local day. With a day type a meeting time that has already passed is refused as well. Each notice keeps the least, the most and the day type that applied (`requiredDays`, `requiredMaxDays`, `dayType`); a notice made under an old rule states none of the new fields, so its fingerprint can still be recomputed.
+
+**Who was entitled, and the e-mail.** When a notice version is made (a notice, a postponement or a cancellation), one row is kept for each person on the roll with an e-mail ID at that moment, in the same step as the notice. The row holds the voter's id and a status: `sent`, `failed` or `not_attempted`. **Meetings sends no e-mail today, so every row says `not_attempted` ("Not sent: Meetings does not send e-mail yet"), and nothing was added that sends.** The existing mail path, its switches and its daily caps are not touched and not turned on. The statuses `sent` and `failed` exist for the day a send is built on that path; a row can move once, from `not_attempted` to one of them, and cannot be deleted. The team reads the list at `GET /:mid/notice-recipients?version=N` (the Organizer sees names and e-mail IDs, a co-organizer sees them masked) and the counts (`entitled`, `sent`, `failed`, `notAttempted`) in `GET /:mid`. The public meeting page carries the counts only, never a name or an e-mail ID.
+
+**Posted on the notice board** (`POST /:mid/notice-board` with `postedOn`, a date `YYYY-MM-DD`): the Organizer records by hand that the current notice was put on the notice board. The date is kept with who recorded it (the Organizer's e-mail ID, shown to the team, masked for a co-organizer, never public; the signed log holds only a private code). The date cannot be in the future, before the day the notice was issued, or after the day of the meeting, and there must be a notice out. A second posting is another record; none is changed or deleted. This is a record only: it does not count towards the notice period, and nothing checks the board.
+
+### Open items of MT-4 (not built; each is for the owner to decide)
+
+1. **Working days** (days that skip weekends and holidays). Needs holiday data for each country and state; not built. A rule cannot be saved with a day type of `working`. Verify with a local lawyer which count the bye-laws and the law mean.
+2. **Delivery events from the mail provider** (delivered, bounced, complained). Needs the provider's callbacks and a mail plan; not built. Until then `sent` and `failed` are never written by Meetings.
+3. **Sending the notice by e-mail from Meetings.** Not built: it needs the owner's decision on the mail caps so a bulk send cannot starve sign-in codes. Nothing in this slice sends mail.
+4. **Reduced notice by consent** (a shorter notice when members agree). Not built. Whether it is allowed, who must agree and how it is proved differ by law and bye-laws. Verify with a local lawyer.
+5. **Required contents of a notice** (what the law says a notice must state, such as the agenda, the place, any special business and the right to appoint a proxy). Not built. Verify with a local lawyer.
+6. **Notice kinds** (separate rules for an adjourned meeting, a requisitioned meeting, a notice of a resolution, and so on). Not built; the four kinds of meeting keep one rule each. Verify with a local lawyer.
+7. Whether **posting on the notice board** or another way of serving counts towards the notice, and from which day, is not decided here. Verify with a local lawyer.
 
 ## What cannot be changed (the database enforces it, not only the code)
 
@@ -74,7 +101,7 @@ Public, under `/api/v/:slug/meetings` (`GET` only, `noindex`): the list, `/:mid`
 
 ## Limits and choices (accepted, written down)
 
-- "Days of notice" are 24-hour days. A notice sent exactly on the line is allowed.
+- "Days of notice" are 24-hour days unless the rule has a day type (since 0.15.0). A notice sent exactly on the line is allowed.
 - Quorum counts people, not weighted votes. The required number is the percent of the people who may attend, rounded up, and at least 1.
 - The vote cannot be larger than the people present minus those with a declared interest, when an Attendance session is linked.
 - The meeting cannot be opened before the time in the notice, and not without a chair and a secretary.

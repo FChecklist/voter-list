@@ -43,6 +43,8 @@ export async function eraseList(ctx: StaffCtx, input: { confirm?: string }) {
     db.prepare("DELETE FROM mtg_actions WHERE society_id = ?").bind(sid),
     db.prepare("DELETE FROM mtg_events WHERE society_id = ?").bind(sid),
     db.prepare("DELETE FROM mtg_people WHERE society_id = ?").bind(sid),
+    db.prepare("DELETE FROM mtg_notice_recipients WHERE society_id = ?").bind(sid),
+    db.prepare("DELETE FROM mtg_notice_posts WHERE society_id = ?").bind(sid),
     db.prepare("DELETE FROM mtg_notices WHERE society_id = ?").bind(sid),
     db.prepare("DELETE FROM mtg_items WHERE society_id = ?").bind(sid),
     db.prepare("DELETE FROM mtg_meetings WHERE society_id = ?").bind(sid),

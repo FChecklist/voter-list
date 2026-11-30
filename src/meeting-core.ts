@@ -32,9 +32,9 @@ export const STATUS_WORDS: Record<Status, string> = { draft: "Draft: no notice s
 export const SINGLE_ROLES = ["chair", "secretary", "timekeeper"] as const;
 
 export interface MeetingRow { id: string; society_id: string; number: number; title: string; meeting_type: MType; starts_at: number; place: string; mode: Mode; status: Status; visibility: "private" | "notice" | "all"; attendance_session_id: string | null; notice_version: number; opened_at: number | null; closed_at: number | null; created_by: string; created_at: number }
-export interface RuleRow { society_id: string; meeting_type: MType; notice_days: number; quorum_percent: number; clause: string; adjourn_clause: string; set_by: string; set_at: number }
+export interface RuleRow { society_id: string; meeting_type: MType; notice_days: number; quorum_percent: number; clause: string; adjourn_clause: string; notice_days_max: number | null; day_type: "calendar" | "clear" | null; set_by: string; set_at: number }
 export interface ItemRow { id: string; society_id: string; meeting_id: string; position: number; title: string; note: string; kind: "information" | "decision"; minutes: number | null; created_by: string; created_at: number }
-export interface NoticeRow { id: string; society_id: string; meeting_id: string; version: number; kind: "notice" | "postponed" | "cancelled"; issued_at: number; issued_by: string; starts_at: number; required_days: number | null; clause: string; reason: string; snapshot_json: string; fingerprint: string; recipients: number }
+export interface NoticeRow { id: string; society_id: string; meeting_id: string; version: number; kind: "notice" | "postponed" | "cancelled"; issued_at: number; issued_by: string; starts_at: number; required_days: number | null; clause: string; reason: string; snapshot_json: string; fingerprint: string; recipients: number; required_max_days: number | null; day_type: "calendar" | "clear" | null }
 export interface PersonRow { society_id: string; meeting_id: string; role: string; name: string; email: string; added_by: string; added_at: number }
 export interface Person { name: string; email: string }
 
