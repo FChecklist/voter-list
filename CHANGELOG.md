@@ -2,6 +2,22 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.24.0 - not deployed yet (IST)
+
+The commit field names `865840d`, the parent of the commit that bumped the version. Release date: blank until it is deployed.
+
+Meetings (MT-7, first slice, still dark): minutes are circulated to the members, signed by named signing roles, approved at a later meeting, then frozen. One additive migration (`0030_meeting_minutes_circulation_signing.sql`; apply it before the code), no new dependency.
+
+- **A rule typed by the Organizer** for each kind of meeting: days to circulate after the meeting ends, the signing roles, how many must sign. Every number is optional and none is built in; with nothing typed nothing is shown and approval is exactly as before. Please verify with a local lawyer.
+- **The deadline to circulate**: the date the meeting ended in the list's time zone plus the days typed (month ends and IST midnight counted on dates). Shown as not closed yet, due, due today, overdue, or circulated on time or late.
+- **Circulation** through the existing outbox, switched by the same flag and mail set-up as other Meetings mail: each member with an e-mail ID gets a personal link once for each version, 25 a press, 4 presses an hour. The link shows only those minutes, never an e-mail ID, name, code or action item.
+- **Signing** reuses the signing design and the vendored library. A signature is on the fingerprint of the exact text. Approval is refused until the threshold of different signers; the database refuses a signature, the final mark and the approval if the text moved (a counter bumped by triggers; all 25 triggers are listed in `docs/MEETINGS.md` and a test keeps the list true). After approval the minutes and the signatures are frozen together.
+- **The Minutes step** of `/meeting/`: the deadline, the rules form, "Send the minutes to the members" and "Ask the signers to sign these minutes", each with the second step; reads go around the browser cache; one request at a time.
+- **Erasing a list** works with and without the migration.
+- **Elections, a flaky test explained and fixed**: a recount that had read the election as counted just before the last signature declared it was refused by its own guard and answered `conflict`. It now answers `declared`, as a request a moment later would. The behaviour changed (the answer code), not the test's assertions; a new test forces that moment so every run takes the path.
+- **Open items**: the regulator filing tracker is not built; reminders; sending to people not on the roll; a link that works again after approval.
+- Tests: `test/meeting-minutes-signing.test.ts` (fixed clocks, races, falsifiability), `test/meeting-minutes-page.test.ts`.
+
 ## 0.23.0 - not deployed yet (IST)
 
 The commit field names `deef41d`, the parent of the commit that bumped the version. Release date: blank until it is deployed.

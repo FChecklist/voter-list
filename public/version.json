@@ -1,10 +1,16 @@
 {
   "product": "voter-list",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "deef41d",
+  "commit": "865840d",
   "changes": [
+    {
+      "version": "0.24.0",
+      "commit": "865840d",
+      "releasedAt": null,
+      "notes": "Meetings (still dark, not live): minutes can be circulated to the members, signed by named signing roles, and are approved at a later meeting, then frozen (MT-7, first slice). One additive migration (0030), no new dependency. Everything is optional per rule and typed by the Organizer for each kind of meeting: the days to circulate after the meeting ends, the signing roles (chair, secretary, validated by, supervised by) and how many must sign; no law number is in the code, and with nothing typed nothing is shown and approval behaves as before. The deadline is the date the meeting ended, in the time zone of the list, plus the days typed, shown as due, due today, overdue or circulated (on time or late), with the line to verify with a local lawyer. Circulation goes through the existing mail outbox: each member with an e-mail ID is sent a personal link once for each version, rate limited, and the link shows only those minutes (no e-mail ID, name, code or action item). Signing reuses the signing design and the vendored library of MT-8: a signature is on the fingerprint of the exact minutes text, approval is blocked until the number of different signers is reached, and the database refuses a signature, the final mark or the approval if the text changed (a counter bumped by triggers); after approval the minutes and signatures are frozen together. The Minutes step of the Meetings page has the deadline, the rules, and two buttons that each ask a second question first. Also fixed: a recount that arrived at the same moment as the last signature was told 'conflict' instead of 'declared' (Elections); nothing was ever written wrongly. The regulator filing tracker is an open item and is not built."
+    },
     {
       "version": "0.23.0",
       "commit": "deef41d",
