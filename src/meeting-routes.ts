@@ -11,10 +11,11 @@ import * as motions from "./meeting-motions";
 import * as report from "./meeting-report";
 import * as meetings from "./meetings";
 import * as signing from "./meeting-signing";
+import { SIGN_BODY_MAX } from "./meeting-signing";
 import * as votes from "./meeting-votes";
 import type { SocietyRow, StaffCtx } from "./store";
 
-export interface RouteReq { req: Request; env: Env; now: number; url: URL; params: Record<string, string>; ip: string; body: () => Promise<Record<string, unknown>> }
+export interface RouteReq { req: Request; env: Env; now: number; url: URL; params: Record<string, string>; ip: string; body: (maxBytes?: number) => Promise<Record<string, unknown>> }
 export interface Mount {
   route(method: string, path: string, h: (r: RouteReq) => Promise<Response>): void;
   json(data: unknown, status?: number, headers?: Record<string, string>): Response;
@@ -82,7 +83,7 @@ export function mountMeetings(M: Mount): void {
   // signing of the result (MT-8): the Organizer asks named people; each signer answers with their own link, code and e-mail ID (no sign-in)
   route("POST", "/api/lists/:sid/meetings/:mid/signing", async (r) => { const c = await staff(r); return json(await signing.askSigners(c, mid(r), await r.body(), r.url.origin), 201); });
   route("GET", "/api/lists/:sid/meetings/:mid/signing", async (r) => json(await signing.showSigning(await staff(r), mid(r))));
-  for (const action of ["sign", "decline"] as const) route("POST", `/api/v/:slug/meetings/:mid/signing/${action}`, async (r) => { const s = await slug(r); const x = await signing.answer(r.env, s, mid(r), action, await r.body(), r.ip, r.now); return json(x.body, x.status, x.headers); });
+  for (const action of ["sign", "decline"] as const) route("POST", `/api/v/:slug/meetings/:mid/signing/${action}`, async (r) => { const s = await slug(r); const x = await signing.answer(r.env, s, mid(r), action, await r.body(SIGN_BODY_MAX), r.ip, r.now); return json(x.body, x.status, x.headers); });
 
   // the minutes and the follow-up actions
   route("GET", "/api/lists/:sid/meetings/:mid/minutes", async (r) => json(await minutes.listMinutes(await staff(r), mid(r))));

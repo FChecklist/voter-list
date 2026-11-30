@@ -11,17 +11,24 @@ import type { D1Stmt, Env } from "./db";
 import { HttpError } from "./errors";
 import type { AppendResult, AttemptClaim, Invitation, SignatureRow, SignoffRequest, SignoffStore } from "./vendor/signoff/types";
 
-interface ReqRow { id: string; society_id: string; meeting_id: string; title: string; fingerprint: string; threshold: number; signer_count: number; deadline_at: number; status: "OPEN" | "FINAL"; head_hash: string; row_count: number; created_by: string; created_at: number; superseded_at: number | null }
+interface ReqRow { id: string; society_id: string; meeting_id: string; title: string; fingerprint: string; threshold: number; signer_count: number; deadline_at: number; result_version: number; status: "OPEN" | "FINAL"; head_hash: string; row_count: number; created_by: string; created_at: number; superseded_at: number | null }
 interface InvRow { token_hash: string; request_id: string; society_id: string; seq: number; person: string; code_salt: string; code_hash: string; expires_at: number; attempts: number; max_attempts: number; state: Invitation["state"] }
 interface RowRow { request_id: string; seq: number; action: "sign" | "decline"; person: string; at: string; doc_fingerprint: string; code_proof: string; prev_hash: string; hash: string }
 
+/** The result changed after the request was made (the database refused the signature). The claimed attempt stays used; the link is given back by the library, the request itself is out of date. */
+export class StaleResultError extends Error { constructor() { super("the result changed since this request was made"); } }
+/** The version of the result of a meeting (mtg_result_versions.v, bumped by triggers on every input of the fingerprint). No row means 0. Read it BEFORE reading what the fingerprint is made of. */
+export async function resultVersion(env: Env, meetingId: string): Promise<number> {
+  return (await env.DB.prepare("SELECT COALESCE((SELECT v FROM mtg_result_versions WHERE meeting_id = ?), 0) AS v").bind(meetingId).first<{ v: number }>())?.v ?? 0;
+}
+export const SIGN_STALE_WHY = "result_changed_since_request";
 export const signTablesSeen = new WeakSet<object>();
 /** Code may be deployed a moment before migration 0027 is applied. Until then nothing about signing is read or written, and the older Meetings features and the erasing of a list go on working.
  *  A positive answer is remembered for that database; a negative one is asked again every time. */
 export async function signTablesExist(env: Env): Promise<boolean> {
   if (signTablesSeen.has(env.DB)) return true;
-  const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('mtg_sign_requests', 'mtg_sign_invitations', 'mtg_sign_rows', 'mtg_sign_declines')").first<{ n: number }>();
-  if ((r?.n ?? 0) === 4) signTablesSeen.add(env.DB);
+  const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('mtg_sign_requests', 'mtg_sign_invitations', 'mtg_sign_rows', 'mtg_sign_declines', 'mtg_result_versions')").first<{ n: number }>();
+  if ((r?.n ?? 0) === 5) signTablesSeen.add(env.DB);
   return signTablesSeen.has(env.DB);
 }
 
@@ -83,6 +90,8 @@ export class D1SignStore implements SignoffStore {
     const db = this.env.DB;
     const pid = await pseudonym(this.env, row.person);
     const stmts: D1Stmt[] = [
+      // the result must be exactly as it was when the request was made, checked in this same batch (the trigger on the row insert says the same, for every other writer)
+      ...(row.action === "sign" ? [guardExists(this.env, SIGN_STALE_WHY, "SELECT 1 FROM mtg_sign_requests r WHERE r.id = ? AND r.result_version = COALESCE((SELECT v FROM mtg_result_versions WHERE meeting_id = r.meeting_id), 0)", row.requestId)] : []),
       guardExists(this.env, "This request changed at the same moment. Please try once more.", "SELECT 1 FROM mtg_sign_requests WHERE id = ? AND status = 'OPEN' AND superseded_at IS NULL AND head_hash = ? AND row_count = ?", row.requestId, row.prevHash, row.seq),
       db.prepare("INSERT INTO mtg_sign_rows (request_id, society_id, seq, action, person, at, doc_fingerprint, code_proof, prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .bind(row.requestId, this.societyId, row.seq, row.action, row.person, row.at, row.docFingerprint, row.codeProof, row.prevHash, row.hash),
@@ -95,6 +104,7 @@ export class D1SignStore implements SignoffStore {
       await commit(this.env, this.societyId, stmts, row.action === "sign" ? "meeting.signed" : "meeting.sign_declined", { pid, role: "signer" },
         { meeting: this.meetingId, request: row.requestId, seq: row.seq, fingerprint: row.docFingerprint, rowHash: row.hash }, Date.parse(row.at));
     } catch (e) {
+      if ((e instanceof HttpError && e.message === SIGN_STALE_WHY) || /the result changed since this request was made/.test(String((e as Error)?.message ?? e))) throw new StaleResultError();
       if (e instanceof HttpError && e.code === "conflict") { const now = await this.req(row.requestId); return now?.status === "FINAL" ? { result: "final" } : { result: "conflict" }; }
       throw e;
     }

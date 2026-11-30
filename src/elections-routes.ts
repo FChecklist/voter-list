@@ -8,7 +8,7 @@ import * as cnt from "./elections-count";
 import * as vote from "./elections-vote";
 import type { SocietyRow, StaffCtx } from "./store";
 
-export interface RouteReq { req: Request; env: Env; now: number; url: URL; params: Record<string, string>; ip: string; body: () => Promise<Record<string, unknown>> }
+export interface RouteReq { req: Request; env: Env; now: number; url: URL; params: Record<string, string>; ip: string; body: (maxBytes?: number) => Promise<Record<string, unknown>> }
 export interface Mount {
   route(method: string, path: string, h: (r: RouteReq) => Promise<Response>): void;
   json(data: unknown, status?: number, headers?: Record<string, string>): Response;

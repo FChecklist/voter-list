@@ -1,5 +1,6 @@
 // Helpers for the wording scans (not a test file). They read source files and pages and find the text people read.
 // Used by test/attendance-round7.test.ts. test/wording.test.ts keeps its own copy of the first scanner so that file stays as it was.
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
@@ -93,3 +94,19 @@ export function callLiterals(src: string, callee: RegExp, raw = false): string[]
 export const sentences = (lits: string[]): string[] => lits.map((s) => s.replace(/\$\{MAX_ROWS\}/g, "6000")).filter((s) => /^[A-Z][^]* [^]*[.?!]$/.test(s) && s.length > 12);
 
 export const read = (p: string) => readFileSync(p, "utf8");
+
+/** The vendored signoff library (src/vendor/signoff) must stay byte-identical, and it has its own wording ("your personal link"). Its texts are never shown to people (test "no text of the signoff library reaches a person" in meeting-signing.test.ts).
+ *  So the wording scans leave out EXACTLY these six files, and only while each one still has exactly the pinned sha256: a file with a changed byte (or a new file in that folder) is scanned like any other. */
+export const SIGNOFF_PINS: Record<string, string> = {
+  "src/vendor/signoff/chain.ts": "7d6fa0737c3b0cbb013a7bc87a2dda597174977d875f3d7bd9dd9bc5c706b63b",
+  "src/vendor/signoff/hash.ts": "a148635da3ba6716806b64a327aec98136cc859553a283f37915bfa92b9fb2a0",
+  "src/vendor/signoff/index.ts": "b87dde990d7c0f0cfb475a44707ee80c39596c29eb85224abd594e1e7f495bcc",
+  "src/vendor/signoff/memory-store.ts": "6523bd3143d64c4696ecd7be810e86b83e87c96bbc63f832ba1509f8ba74f6ff",
+  "src/vendor/signoff/signoff.ts": "7ef17a6fdc0bae0fb6837bf7fee0baa207507bd0798c27545bb7f02acad46af6",
+  "src/vendor/signoff/types.ts": "87505749d878ce8be115eb4f80c9dd200a374947fa0f97e9b187004f9468b13c",
+};
+/** True only for a pinned vendored file whose bytes still hash to the pin (`path` with / or \ ; `bytes` are the file's bytes as they are on disk). */
+export const isPinnedVendored = (path: string, bytes: Buffer): boolean => {
+  const pin = SIGNOFF_PINS[path.split("\\").join("/")];
+  return !!pin && createHash("sha256").update(bytes).digest("hex") === pin;
+};

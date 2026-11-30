@@ -2,12 +2,13 @@
 // Every clock is fixed (the harness clock). Tests that need to prove a guard is the thing doing the work also run a planted variant without it (falsifiability).
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { outboxText } from "../src/auth";
 import { MEETING_MESSAGES, MSG } from "../src/meeting-messages";
 import { D1SignStore } from "../src/meeting-signing-store";
 import { verifyAudit } from "../src/audit";
 import type { Env } from "../src/db";
+import { SIGNOFF_PINS, filesUnder, isPinnedVendored, possessivesIn, stringLiterals } from "./scan";
 import { enrolVoter, makeHarness, newList, waiting, type Harness } from "./harness";
 
 const START = Date.UTC(2026, 11, 5, 12, 30); // 2026-12-05T18:00 in India
@@ -494,5 +495,181 @@ describe("MT-8: the vendored library is unchanged", () => {
   test("VENDORED.md names the library, its version and what was changed (nothing)", () => {
     const t = readFileSync(new URL("../VENDORED.md", dir), "utf8");
     expect(t).toMatch(/signoff\//); expect(t).toMatch(/0\.6\.1/); expect(t).toMatch(/none/i); expect(t).toMatch(/HASHES\.sha256/);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------
+// The race: a result that changes while a signature is being checked (the code check is a slow hash, so there is a real gap between "the fingerprint matched" and "the row is written").
+describe("MT-8: a result that changes while it is being signed is never made final", () => {
+  type M = Awaited<ReturnType<typeof decidedMeeting>>;
+  /** Holds the signer's request at the moment after the code and the fingerprint were checked and before anything is written, until `go()` is called. */
+  function gate() {
+    const proto = D1SignStore.prototype as any; const real = proto.claimInvitation;
+    let go!: () => void; const open = new Promise<void>((r) => (go = r)); let reached!: () => void; const at = new Promise<void>((r) => (reached = r));
+    proto.claimInvitation = async function (...a: unknown[]) { reached(); await open; return real.apply(this, a); };
+    return { at, go, restore: () => { proto.claimInvitation = real; } };
+  }
+  const openMotion = async (w: W, m: M) => ok(await w.h.call("POST", `${w.base}/${m.mid}/motions`, { itemId: m.items[2], text: "That the hall is booked again.", majority: "simple", moverVoterId: w.v.asha, seconderVoterId: w.v.bharat }, w.jar), 201).motion.id as string;
+  // each kind of change: set up before the request is made (`prep`), and do the change during the signing (`change`)
+  const KINDS: Record<string, { prep?: (w: W, m: M) => Promise<string>; change: (w: W, m: M, p: string) => Promise<unknown> }> = {
+    "a new motion with a result": { change: (w, m) => decide(w, m.mid, m.items[2]!, "That the committee is elected as listed.") },
+    "a new motion without a result": { change: (w, m) => openMotion(w, m) },
+    "a result for a motion that was open when the request was made": {
+      prep: (w, m) => openMotion(w, m),
+      change: (w, m, x) => w.h.call("POST", `${w.base}/${m.mid}/motions/${x}/result`, { method: "show_of_hands", for: 0, against: 3, abstain: 0, countedBy: COUNTER }, w.jar),
+    },
+    "a motion withdrawn": {
+      prep: (w, m) => openMotion(w, m),
+      change: (w, m, x) => w.h.call("POST", `${w.base}/${m.mid}/motions/${x}/withdraw`, { reason: "The mover took it back." }, w.jar),
+    },
+  };
+  for (const [kind, k] of Object.entries(KINDS)) {
+    test(`deterministic: ${kind} between the check and the write: the signature is refused (stale), nothing is FINAL, the attempt stays used`, async () => {
+      const w = await world(); const m = await decidedMeeting(w); const p = k.prep ? await k.prep(w, m) : "";
+      ok(await ask(w, m.mid, { threshold: 1 }), 201);
+      const g = gate();
+      try {
+        const signing = answer(w, m.mid, "sign", "ann@sample.example");
+        await g.at; // the code and the fingerprint are checked; the write has not happened
+        await k.change(w, m, p);
+        g.go();
+        const r = await signing;
+        expect(r.status).toBe(409); expect(r.json.code).toBe("sign_stale");
+      } finally { g.restore(); }
+      expect(one(w.h, "SELECT status, row_count FROM mtg_sign_requests")).toMatchObject({ status: "OPEN", row_count: 0 });
+      expect(one(w.h, "SELECT COUNT(*) AS n FROM mtg_sign_rows").n).toBe(0);
+      expect(one(w.h, "SELECT attempts FROM mtg_sign_invitations WHERE person = 'ann@sample.example'").attempts).toBe(1); // the claimed attempt stays used
+      expect(await status(w, m.mid)).toMatchObject({ state: "stale", final: false, stale: true, signersCounted: 0 });
+    });
+    test(`real race: ${kind}, with Promise.all and different delays: FINAL never stands on a result that is not the one signed`, async () => {
+      for (const delay of [0, 3, 10, 25, 60]) {
+        const w = await world(); const m = await decidedMeeting(w); const p = k.prep ? await k.prep(w, m) : "";
+        ok(await ask(w, m.mid, { threshold: 1 }), 201);
+        const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        const [s] = await Promise.all([answer(w, m.mid, "sign", "ann@sample.example"), sleep(delay).then(() => k.change(w, m, p)).catch(() => "refused")]);
+        expect([200, 409]).toContain(s.status);
+        const st = await status(w, m.mid);
+        const finalRows = q(w.h, "SELECT fingerprint FROM mtg_sign_requests WHERE status = 'FINAL'");
+        if (finalRows.length) { expect(st.state).toBe("final"); expect(finalRows[0].fingerprint).toBe(st.currentFingerprint); expect(s.status).toBe(200); } // signed first: a change that came later was refused by the freeze
+        else { expect(s.json.code).toBe("sign_stale"); expect(st.state).toBe("stale"); }
+        expect(st.verification.ok).toBe(true);
+      }
+    });
+  }
+
+  test("the database itself refuses the signature row and the FINAL mark after an input of the fingerprint moved, whoever writes", async () => {
+    const w = await world(); const m = await decidedMeeting(w); ok(await ask(w, m.mid, { threshold: 1 }), 201);
+    await decide(w, m.mid, m.items[2]!, "That the committee is elected as listed.");
+    w.h.raw.exec("UPDATE mtg_sign_invitations SET state = 'used' WHERE person = 'ann@sample.example'");
+    const rq = one(w.h, "SELECT * FROM mtg_sign_requests");
+    const ins = () => w.h.raw.query("INSERT INTO mtg_sign_rows (request_id, society_id, seq, action, person, at, doc_fingerprint, code_proof, prev_hash, hash) VALUES (?, ?, 0, 'sign', 'ann@sample.example', '2026-12-05T12:30:00.000Z', ?, 'p', ?, 'h')").run(rq.id as never, rq.society_id as never, rq.fingerprint as never, rq.head_hash as never);
+    expect(ins).toThrow(/result changed/);
+    expect(() => w.h.raw.exec(`UPDATE mtg_sign_requests SET status = 'FINAL', row_count = 1, head_hash = 'x' WHERE id = '${rq.id}'`)).toThrow();
+    // falsifiability: without the version trigger the row goes in, so the refusal came from it
+    w.h.raw.exec("DROP TRIGGER trg_mtg_sign_rows_version"); ins();
+    expect(one(w.h, "SELECT COUNT(*) AS n FROM mtg_sign_rows").n).toBe(1);
+  });
+
+  test("every input of the fingerprint moves the version (meeting fields, motions, results); what is not an input does not", async () => {
+    const w = await world(); const m = await decidedMeeting(w);
+    const ver = () => one(w.h, "SELECT COALESCE((SELECT v FROM mtg_result_versions WHERE meeting_id = ?), 0) AS v", m.mid).v as number;
+    let v = ver(); expect(v).toBeGreaterThan(0); // the motion and its result were written
+    w.h.raw.exec("DROP TRIGGER trg_mtg_meetings_fixed"); // an open meeting is fixed by its own trigger; the counter must still follow every input, so this one is removed here
+    const bumps = (sql: string, ...a: unknown[]) => { w.h.raw.query(sql).run(...(a as never[])); const n = ver(); const moved = n > v; v = n; return moved; };
+    expect(bumps("UPDATE mtg_meetings SET title = 'Annual General Meeting 2' WHERE id = ?", m.mid)).toBe(true);
+    expect(bumps("UPDATE mtg_meetings SET starts_at = starts_at + 1 WHERE id = ?", m.mid)).toBe(true);
+    expect(bumps("UPDATE mtg_meetings SET place = 'Another place' WHERE id = ?", m.mid)).toBe(false); // the place is not in the fingerprint
+    const x2 = await openMotion(w, m); expect(ver()).toBeGreaterThan(v); v = ver(); // a motion insert
+    expect(bumps("UPDATE mtg_motions SET closed_at = 5 WHERE id = ?", x2)).toBe(true); // any update of a motion is counted
+    ok(await w.h.call("POST", `${w.base}/${m.mid}/motions/${x2}/result`, { method: "show_of_hands", for: 2, against: 1, abstain: 0, countedBy: COUNTER }, w.jar), 201);
+    expect(ver()).toBeGreaterThan(v); v = ver(); // a result insert (and the motion status)
+    expect(bumps("UPDATE mtg_meetings SET visibility = 'all' WHERE id = ?", m.mid)).toBe(false); // visibility, like the agenda items (votes and cast ballots reach the fingerprint only through a stored result), is not an input
+    expect(q(w.h, "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_mtg_rv_%'").length).toBe(7);
+  });
+
+  test("status never shows 'final' for a mismatch: a FINAL request whose result differs is 'mismatch'", async () => {
+    const w = await world(); const m = await decidedMeeting(w); ok(await ask(w, m.mid), 201);
+    ok(await answer(w, m.mid, "sign", "ann@sample.example"), 200); ok(await answer(w, m.mid, "sign", "bob@sample.example"), 200);
+    expect(await status(w, m.mid)).toMatchObject({ state: "final", final: true, mismatch: false });
+    for (const t of q(w.h, "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_mtg_sign_final_%'")) w.h.raw.exec(`DROP TRIGGER ${t.name}`);
+    await decide(w, m.mid, m.items[2]!, "That the committee is elected as listed."); // only possible with the freeze removed: the state a broken database could be in
+    const st = await status(w, m.mid);
+    expect(st).toMatchObject({ state: "mismatch", final: false, mismatch: true }); expect(st.stateText).toMatch(/not the one that was signed/);
+  });
+});
+
+describe("MT-8: no wording of the vendored library reaches a person", () => {
+  const libSrc = readFileSync(new URL("../src/vendor/signoff/signoff.ts", import.meta.url), "utf8");
+  // every sentence-like text of the library: the refusal words, the mail template, the report text
+  const LIB_TEXTS = stringLiterals(libSrc).map((s) => s.trim()).filter((s) => s.length >= 12 && / /.test(s));
+  test("the library has its own my/your wording, so the exemption is needed, and the scan finds it", () => {
+    expect(LIB_TEXTS.filter((s) => possessivesIn(s).length).length).toBeGreaterThanOrEqual(3);
+  });
+  test("the exemption holds only for the exact pinned bytes: a changed file, a renamed file or a new file in the folder is scanned", () => {
+    for (const [p] of Object.entries(SIGNOFF_PINS)) {
+      const bytes = readFileSync(p);
+      expect(isPinnedVendored(p, bytes), p).toBe(true);
+      expect(isPinnedVendored(p.split("/").join("\\"), bytes), p).toBe(true);
+      expect(isPinnedVendored(p, Buffer.concat([bytes, Buffer.from(" ")])), p + " + a space").toBe(false);
+      expect(isPinnedVendored(p, Buffer.from(bytes.toString("utf8").replace(/o/, "0"))), p + " one letter").toBe(false);
+      expect(isPinnedVendored(p, Buffer.from(bytes.toString("utf8").replace(/\n/g, "\r\n"))), p + " line ends").toBe(false);
+    }
+    expect(isPinnedVendored("src/vendor/signoff/extra.ts", Buffer.from("x"))).toBe(false);
+    expect(isPinnedVendored("src/meeting-signing.ts", readFileSync("src/meeting-signing.ts"))).toBe(false);
+    expect(isPinnedVendored("src/vendor/masking.ts", Buffer.from("x"))).toBe(false);
+    expect(Object.keys(SIGNOFF_PINS).sort()).toEqual(readdirSync("src/vendor/signoff").filter((f) => f.endsWith(".ts")).map((f) => "src/vendor/signoff/" + f).sort()); // every .ts file of the folder is pinned, nothing else is exempt
+  });
+  test("the service uses only structure from the library (reason, attempts left, address, link, code), never its message, subject, body, report text or problem text", () => {
+    for (const f of ["src/meeting-signing.ts", "src/meeting-signing-store.ts"]) {
+      const code = stringLiterals(readFileSync(f, "utf8")).length >= 0 ? readFileSync(f, "utf8").replace(/\/\/.*$/gm, "") : "";
+      expect(code, f).not.toMatch(/\bout\.message\b|\.message\b.*Outcome|msg\.(body|subject)|\.report\(|report\(|text:\s*out\b/);
+    }
+    expect(readFileSync("src/meeting-signing.ts", "utf8")).toMatch(/refuse\(out\.reason/); // the refusal words are the service's own (REFUSAL), chosen by the reason
+    // no other source imports the library, so nothing else can pass its text on
+    const users = filesUnder("src", /\.ts$/).filter((f) => !f.replace(/\\/g, "/").startsWith("src/vendor/") && /vendor\/signoff/.test(readFileSync(f, "utf8"))).map((f) => f.replace(/\\/g, "/")).sort();
+    expect(users).toEqual(["src/meeting-signing-store.ts", "src/meeting-signing.ts"]);
+  });
+  test("a whole signing, with every kind of refusal, shows no word of the library in any answer, page, report, mail, log entry or status", async () => {
+    const w = await world(); const m = await decidedMeeting(w); ok(await ask(w, m.mid, { threshold: 2 }), 201);
+    const seen: string[] = [];
+    const take = (r: { text: string; status: number }) => { seen.push(r.text); return r; };
+    const l = links(w); const post = (kind: string, o: Record<string, unknown>) => take(w.h.call("POST", `/api/v/${w.slug}/meetings/${m.mid}/signing/${kind}`, o) as never) as any;
+    const codes = new Set<string>();
+    for (const [kind, o] of [
+      ["sign", { token: "nonsense", code: "123456", email: "ann@sample.example" }],                                                          // invalid link
+      ["sign", { token: l["ann@sample.example"]!.token, code: l["ann@sample.example"]!.code, email: "bob@sample.example" }],               // wrong person
+      ["sign", { token: l["ann@sample.example"]!.token, code: l["ann@sample.example"]!.code === "000000" ? "111111" : "000000", email: "ann@sample.example" }], // wrong code
+    ] as [string, Record<string, unknown>][]) { const r = await post(kind, o); codes.add(r.json?.code); }
+    for (let i = 0; i < 6; i++) await post("sign", { token: l["cy@sample.example"]!.token, code: "000001", email: "cy@sample.example" }); // locked
+    take(await answer(w, m.mid, "sign", "ann@sample.example")); take(await answer(w, m.mid, "sign", "ann@sample.example")); // signed, then already used
+    await decide(w, m.mid, m.items[2]!, "That the committee is elected as listed."); // the result changes
+    take(await answer(w, m.mid, "sign", "bob@sample.example")); // stale
+    take(await answer(w, m.mid, "decline", "bob@sample.example"));
+    w.h.clock.now += 10 * 86_400_000; take(await answer(w, m.mid, "sign", "bob@sample.example")); // expired
+    w.h.clock.now = START;
+    seen.push(JSON.stringify(await status(w, m.mid)), JSON.stringify(ok(await w.h.call("GET", `${w.base}/${m.mid}`, undefined, w.jar), 200)), JSON.stringify(ok(await w.h.call("GET", `${w.base}/${m.mid}/report.json`, undefined, w.jar), 200)));
+    const rep = await w.h.call("GET", `${w.base}/${m.mid}/report`, undefined, w.jar); seen.push(rep.text);
+    for (const r of q(w.h, "SELECT subject, body FROM mail_outbox")) seen.push(r.subject, r.body);
+    for (const r of q(w.h, "SELECT entry_json FROM audit_entries")) seen.push(r.entry_json);
+    const everything = seen.join("\n").replace(/\s+/g, " ");
+    expect(codes.size).toBeGreaterThan(2);
+    for (const t of LIB_TEXTS) expect(everything.includes(t.replace(/\s+/g, " ")), t.slice(0, 50)).toBe(false);
+    for (const line of ["Your personal link", "Your 6-digit code", "We could not find this link", "Too many codes were tried", "Nothing more is needed from you"]) expect(everything).not.toContain(line);
+    expect(possessivesIn(everything.replace(/Personal link/g, ""))).toEqual([]);
+  });
+});
+
+describe("MT-8: the two public signing answers read only a small body", () => {
+  test("a body over 4 KB is refused (413) before it is parsed, by length and also when no length is given; a normal answer is unaffected", async () => {
+    const w = await world(); const m = await decidedMeeting(w); ok(await ask(w, m.mid, { threshold: 1 }), 201);
+    const url = `/api/v/${w.slug}/meetings/${m.mid}/signing/`;
+    for (const kind of ["sign", "decline"]) {
+      const big = await w.h.call("POST", url + kind, { token: "x", code: "123456", email: "ann@sample.example", reason: "x".repeat(6000) });
+      expect(big.status, kind).toBe(413); expect(big.json.code).toBe("too_large");
+      const notJson = await w.h.call("POST", url + kind, "{" + "a".repeat(6000));
+      expect(notJson.status, kind + " not json").toBe(413); // refused for its size, not for being unreadable
+    }
+    expect(one(w.h, "SELECT attempts FROM mtg_sign_invitations WHERE person = 'ann@sample.example'").attempts).toBe(0); // nothing was tried
+    ok(await answer(w, m.mid, "sign", "ann@sample.example"), 200);
   });
 });

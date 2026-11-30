@@ -8,8 +8,9 @@ import { commit, pseudonym, staffActor } from "./audit";
 import type { Env } from "./db";
 import { localToMs } from "./lists";
 import { MSG } from "./meeting-messages";
+import { guardExists } from "./audit";
 import { fingerprintOf, meetingOf, needMeet, notErased, words, whole, type MeetingRow } from "./meeting-core";
-import { Collector, D1SignStore, signTablesExist, type InvRow, type ReqRow } from "./meeting-signing-store";
+import { Collector, D1SignStore, StaleResultError, resultVersion, signTablesExist, type InvRow, type ReqRow } from "./meeting-signing-store";
 import { need, type SocietyRow, type StaffCtx } from "./store";
 import { cleanEmail } from "./text";
 import type { Outcome, RefusalReason } from "./vendor/signoff/types";
@@ -20,12 +21,17 @@ const asInput = (v: unknown): Input => (v && typeof v === "object" && !Array.isA
 const lib = () => import("./vendor/signoff/signoff");
 const libHash = () => import("./vendor/signoff/hash");
 export const MAX_SIGNERS = 10;
+/** The two public signing answers carry a link token, a 6-digit code, an e-mail ID and at most a 300-character reason: nothing bigger is read (refused before it is parsed). */
+export const SIGN_BODY_MAX = 4096;
 const MIN_TTL = 3_600_000, MAX_TTL = 30 * 86_400_000;
 const HOUR = 3_600_000;
 
 /** The result of a meeting as it is now: the meeting and every motion with its counted result, without a name, an e-mail ID or the time of the day it is read. The fingerprint is on exactly this. */
-export async function resultOf(env: Env, m: MeetingRow) {
+export async function resultOf(env: Env, m0: MeetingRow) {
   const db = env.DB;
+  // the version first, then the rows it stands for: a change in between only makes the version older than the rows, which the database refuses later (never the other way round)
+  const version = await resultVersion(env, m0.id);
+  const m = (await db.prepare("SELECT * FROM mtg_meetings WHERE id = ?").bind(m0.id).first<MeetingRow>()) ?? m0;
   const xs = (await db.prepare("SELECT * FROM mtg_motions WHERE meeting_id = ? ORDER BY number").bind(m.id).all<Record<string, unknown>>()).results;
   const rs = new Map((await db.prepare("SELECT * FROM mtg_results WHERE meeting_id = ?").bind(m.id).all<Record<string, unknown>>()).results.map((r) => [r.motion_id as string, r]));
   const numberOf = new Map(xs.map((x) => [x.id as string, x.number as number]));
@@ -41,7 +47,7 @@ export async function resultOf(env: Env, m: MeetingRow) {
       };
     }),
   };
-  return { doc, decided: xs.filter((x) => rs.has(x.id as string)).length, fingerprint: await fingerprintOf(doc) };
+  return { doc, version, decided: xs.filter((x) => rs.has(x.id as string)).length, fingerprint: await fingerprintOf(doc) };
 }
 
 const liveOf = (env: Env, meetingId: string) => env.DB.prepare("SELECT * FROM mtg_sign_requests WHERE meeting_id = ? AND superseded_at IS NULL").bind(meetingId).first<ReqRow>();
@@ -55,8 +61,10 @@ export async function signingStatus(env: Env, m: MeetingRow, tz: number, now: nu
   const invs = (await env.DB.prepare("SELECT seq, person, state, attempts, max_attempts, expires_at FROM mtg_sign_invitations WHERE request_id = ? ORDER BY seq").bind(live.id).all<Pick<InvRow, "seq" | "person" | "state" | "attempts" | "max_attempts" | "expires_at">>()).results;
   const rows = (await env.DB.prepare("SELECT r.seq, r.action, r.person, r.at, d.reason FROM mtg_sign_rows r LEFT JOIN mtg_sign_declines d ON d.request_id = r.request_id AND d.seq = r.seq WHERE r.request_id = ? ORDER BY r.seq").bind(live.id).all<{ seq: number; action: "sign" | "decline"; person: string; at: string; reason: string | null }>()).results;
   const byPerson = new Map(rows.map((r) => [r.person, r]));
-  const current = (await resultOf(env, m)).fingerprint;
-  const stale = live.status === "OPEN" && live.fingerprint !== current;
+  const now1 = await resultOf(env, m);
+  const current = now1.fingerprint;
+  const mismatch = live.status === "FINAL" && live.fingerprint !== current; // a request marked FINAL for a result that is not the one in front of us is never shown as final
+  const stale = live.status === "OPEN" && (live.fingerprint !== current || live.result_version !== now1.version);
   const signedN = rows.filter((r) => r.action === "sign").length;
   const declinedN = rows.filter((r) => r.action === "decline").length;
   const pending = invs.filter((v) => v.state === "pending" && !byPerson.has(v.person));
@@ -67,8 +75,9 @@ export async function signingStatus(env: Env, m: MeetingRow, tz: number, now: nu
   const lib1 = await lib();
   const store = new D1SignStore(env, live.society_id, m.id);
   const verification = await lib1.verifyRequest(store, live.id);
-  const state = live.status === "FINAL" ? "final" : stale ? "stale" : pastDeadline ? "expired" : !canReach ? "cannot_reach" : "open";
+  const state = mismatch ? "mismatch" : live.status === "FINAL" ? "final" : stale ? "stale" : pastDeadline ? "expired" : !canReach ? "cannot_reach" : "open";
   const stateText = {
+    mismatch: "Marked final, but the result is not the one that was signed. Do not rely on it; please tell the Organizer's support.",
     final: "Signed and final: the signatures reached the number needed.",
     stale: "The result changed after the request was made, so the earlier signatures no longer count. Ask the signers again.",
     expired: "The deadline has passed before enough signatures. Ask the signers again.",
@@ -76,7 +85,7 @@ export async function signingStatus(env: Env, m: MeetingRow, tz: number, now: nu
     open: "Waiting for signatures.",
   }[state];
   return {
-    asked: true, requestId: live.id, state, stateText, final: live.status === "FINAL", stale, threshold: live.threshold, askedCount: live.signer_count,
+    asked: true, requestId: live.id, state, stateText, final: live.status === "FINAL" && !mismatch, mismatch, stale, threshold: live.threshold, askedCount: live.signer_count,
     counts: { signed: signedN, declined: declinedN, waiting: waitingN, paused: lockedN },
     signersCounted: stale ? 0 : signedN, // a signature on an older result never counts
     deadline: new Date(live.deadline_at + tz * 60_000).toISOString().slice(0, 16), deadlineAt: live.deadline_at,
@@ -145,9 +154,10 @@ export async function askSigners(ctx: StaffCtx, meetingId: string, raw: unknown,
   const rq = col.request!;
   const db = ctx.env.DB;
   const stmts = [
+    guardExists(ctx.env, MSG.signStale, "SELECT 1 WHERE COALESCE((SELECT v FROM mtg_result_versions WHERE meeting_id = ?), 0) = ?", m.id, result.version), // the result must not have changed while the links were made
     ...(live ? [db.prepare("UPDATE mtg_sign_requests SET superseded_at = ? WHERE id = ? AND status = 'OPEN' AND superseded_at IS NULL").bind(ctx.now, live.id)] : []),
-    db.prepare("INSERT INTO mtg_sign_requests (id, society_id, meeting_id, title, fingerprint, threshold, signer_count, deadline_at, status, head_hash, row_count, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, 0, ?, ?)")
-      .bind(rq.id, ctx.society.id, m.id, rq.title, rq.docFingerprint, rq.threshold, signers.length, dl, rq.headHash, pid, ctx.now),
+    db.prepare("INSERT INTO mtg_sign_requests (id, society_id, meeting_id, title, fingerprint, result_version, threshold, signer_count, deadline_at, status, head_hash, row_count, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, 0, ?, ?)")
+      .bind(rq.id, ctx.society.id, m.id, rq.title, rq.docFingerprint, result.version, rq.threshold, signers.length, dl, rq.headHash, pid, ctx.now),
     ...col.invitations.map((v, i) => db.prepare("INSERT INTO mtg_sign_invitations (token_hash, request_id, society_id, seq, person, code_salt, code_hash, expires_at, attempts, max_attempts, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'pending')")
       .bind(v.tokenHash, rq.id, ctx.society.id, i + 1, v.person, v.codeSalt, v.codeHash, v.expiresAt, v.maxAttempts)),
   ];
@@ -208,11 +218,20 @@ export async function answer(env: Env, society: SocietyRow, meetingId: string, a
   const refuse = (k: RefusalReason, extra: Record<string, unknown> = {}) => ({ body: { error: REFUSAL[k].text, code: REFUSAL[k].code, ...extra }, status: REFUSAL[k].status, headers: NO_STORE });
   if (!inv || !rq || rq.meeting_id !== m.id) return refuse("invalid-link"); // a link of another meeting or list is the same as no link
   if (rq.superseded_at !== null) return { body: { error: MSG.signReplaced, code: "sign_replaced" }, status: 409, headers: NO_STORE };
-  const current = (await resultOf(env, m)).fingerprint;
+  const nowRes = await resultOf(env, m);
+  const reqNow = await env.DB.prepare("SELECT result_version FROM mtg_sign_requests WHERE id = ?").bind(inv.requestId).first<{ result_version: number }>();
+  // a result that changed in any way since the request was made counts as stale, even if it changed back (the version moved); the library compares this with the request's fingerprint after the code is checked
+  const current = reqNow && reqNow.result_version === nowRes.version ? nowRes.fingerprint : "changed-since-request";
   const sdk = await lib();
-  const out: Outcome = action === "sign"
-    ? await sdk.sign({ store, token, code, person: em.value, currentFingerprint: current, now })
-    : await sdk.decline({ store, token, code, person: em.value, now });
+  let out: Outcome;
+  try {
+    out = action === "sign"
+      ? await sdk.sign({ store, token, code, person: em.value, currentFingerprint: current, now })
+      : await sdk.decline({ store, token, code, person: em.value, now });
+  } catch (e) {
+    if (e instanceof StaleResultError) return refuse("stale-document"); // the database refused the signature: the result changed while this was being checked
+    throw e;
+  }
   if (!out.ok) return refuse(out.reason, out.attemptsLeft !== undefined ? { attemptsLeft: out.attemptsLeft } : {});
   const final = out.status === "FINAL";
   return { body: { ok: true, action, status: out.status, final, text: action === "decline" ? MSG.signDeclined : final ? MSG.signSignedFinal : MSG.signSigned, words: MSG.signConfirmWords }, status: 200, headers: NO_STORE };

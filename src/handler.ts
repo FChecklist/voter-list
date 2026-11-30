@@ -36,7 +36,7 @@ function cookies(req: Request): Record<string, string> {
 const setCookie = (env: Env, name: string, value: string, maxAgeSec: number) => `${name}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSec}${env.TEST_MODE === "1" ? "" : "; Secure"}`;
 
 type Params = Record<string, string>;
-interface Req { req: Request; env: Env; now: number; url: URL; params: Params; ip: string; body: () => Promise<Record<string, unknown>> }
+interface Req { req: Request; env: Env; now: number; url: URL; params: Params; ip: string; body: (maxBytes?: number) => Promise<Record<string, unknown>> }
 type Handler = (r: Req) => Promise<Response>;
 const routes: Array<{ method: string; re: RegExp; keys: string[]; h: Handler }> = [];
 function route(method: string, path: string, h: Handler) {
@@ -273,10 +273,16 @@ export async function handle(req: Request, env: Env, now: number = Date.now()): 
       const m = rt.re.exec(url.pathname); if (!m) continue;
       const params: Params = {}; rt.keys.forEach((k, i) => { params[k] = m[i + 1]!; });
       let cached: Record<string, unknown> | null = null;
-      const body = async () => {
+      const body = async (maxBytes: number = MAX_BODY) => {
         if (cached) return cached;
-        const len = Number(req.headers.get("content-length") ?? 0); if (len > MAX_BODY) throw new HttpError(413, "That is too large.", "too_large");
-        const text = await req.text(); if (text.length > MAX_BODY) throw new HttpError(413, "That is too large.", "too_large");
+        const len = Number(req.headers.get("content-length") ?? 0); if (len > maxBytes) throw new HttpError(413, "That is too large.", "too_large");
+        let text: string;
+        if (maxBytes < MAX_BODY && req.body) { // a small limit (the public signing answers): read at most that many bytes, and stop at once when it is passed, before anything is parsed
+          const rd = req.body.getReader(); const parts: Uint8Array[] = []; let got = 0;
+          for (;;) { const { done, value } = await rd.read(); if (done) break; got += value.byteLength; if (got > maxBytes) { await rd.cancel().catch(() => {}); throw new HttpError(413, "That is too large.", "too_large"); } parts.push(value); }
+          text = new TextDecoder().decode(Buffer.concat(parts));
+        } else text = await req.text();
+        if (text.length > maxBytes) throw new HttpError(413, "That is too large.", "too_large");
         if (!text.trim()) return (cached = {});
         try { const j = JSON.parse(text); if (!j || typeof j !== "object" || Array.isArray(j)) throw 0; return (cached = j as Record<string, unknown>); } catch { throw new HttpError(400, "The request could not be read.", "bad_json"); }
       };

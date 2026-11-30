@@ -1,5 +1,5 @@
 -- Meetings, MT-8 (first slice): the result of a meeting is signed by named persons, each with their own e-mail link and 6-digit code (n of m), or declined with a reason.
--- Dark with the rest of Meetings (nothing answers unless MEETINGS_ENABLED is "1"). Additive only: five new tables and triggers; no existing table or column changes.
+-- Dark with the rest of Meetings (nothing answers unless MEETINGS_ENABLED is "1"). Additive only: four new tables for signing, one small table for the result version, and triggers; no existing table or column changes.
 -- Apply this before the code is deployed. Until it is applied nothing about signing is read or written, and the older Meetings features and the erasing of a list go on working.
 -- This is an e-mail code confirmation. Whether it counts as a legal signature is to be verified with a local lawyer.
 --
@@ -7,8 +7,34 @@
 --   * one request per meeting is live at a time; a request that already has signatures is never replaced while its result is unchanged
 --   * a link (invitation) is claimed once; an attempt is counted by one conditional UPDATE before the code is checked and never given back
 --   * a row (a signature or a decline) cannot be written unless the link was claimed, never after the request is FINAL, and never above the threshold
+--   * a signature (and so FINAL) is written only while the result is exactly as it was when the request was made: every table that feeds the fingerprint bumps a version counter (mtg_result_versions), and the row insert is refused if the counter moved
 --   * once a request is FINAL nothing about the result (motions, results, votes, agenda items) can be added or changed, and the request itself is frozen
 -- Everything can be removed only when the list itself has been erased (the erase batch sets societies.erased_at first).
+
+-- The version of the result of a meeting: a counter bumped by triggers on every table and column that feeds the fingerprint of the result (src/meeting-signing.ts resultOf):
+--   mtg_meetings: number, title, meeting_type, starts_at (id and society are fixed)
+--   mtg_motions:  every insert, update and delete (number, text, majority, status, withdrawn_reason, amends_motion_id, id)
+--   mtg_results:  every insert, update and delete (all the columns of a result)
+-- No other table is an input of the fingerprint: votes, cast ballots and agenda items reach it only through a stored result or motion. A missing row means version 0.
+CREATE TABLE mtg_result_versions (
+  meeting_id TEXT PRIMARY KEY,
+  society_id TEXT NOT NULL,
+  v          INTEGER NOT NULL CHECK (v >= 0)
+);
+CREATE TRIGGER trg_mtg_rv_meetings_upd AFTER UPDATE ON mtg_meetings WHEN NEW.number <> OLD.number OR NEW.title <> OLD.title OR NEW.meeting_type <> OLD.meeting_type OR NEW.starts_at <> OLD.starts_at OR NEW.id <> OLD.id
+BEGIN INSERT INTO mtg_result_versions (meeting_id, society_id, v) VALUES (NEW.id, NEW.society_id, 1) ON CONFLICT (meeting_id) DO UPDATE SET v = v + 1; END;
+CREATE TRIGGER trg_mtg_rv_motions_ins AFTER INSERT ON mtg_motions
+BEGIN INSERT INTO mtg_result_versions (meeting_id, society_id, v) VALUES (NEW.meeting_id, NEW.society_id, 1) ON CONFLICT (meeting_id) DO UPDATE SET v = v + 1; END;
+CREATE TRIGGER trg_mtg_rv_motions_upd AFTER UPDATE ON mtg_motions
+BEGIN INSERT INTO mtg_result_versions (meeting_id, society_id, v) VALUES (NEW.meeting_id, NEW.society_id, 1) ON CONFLICT (meeting_id) DO UPDATE SET v = v + 1; END;
+CREATE TRIGGER trg_mtg_rv_motions_del AFTER DELETE ON mtg_motions
+BEGIN INSERT INTO mtg_result_versions (meeting_id, society_id, v) VALUES (OLD.meeting_id, OLD.society_id, 1) ON CONFLICT (meeting_id) DO UPDATE SET v = v + 1; END;
+CREATE TRIGGER trg_mtg_rv_results_ins AFTER INSERT ON mtg_results
+BEGIN INSERT INTO mtg_result_versions (meeting_id, society_id, v) VALUES (NEW.meeting_id, NEW.society_id, 1) ON CONFLICT (meeting_id) DO UPDATE SET v = v + 1; END;
+CREATE TRIGGER trg_mtg_rv_results_upd AFTER UPDATE ON mtg_results
+BEGIN INSERT INTO mtg_result_versions (meeting_id, society_id, v) VALUES (NEW.meeting_id, NEW.society_id, 1) ON CONFLICT (meeting_id) DO UPDATE SET v = v + 1; END;
+CREATE TRIGGER trg_mtg_rv_results_del AFTER DELETE ON mtg_results
+BEGIN INSERT INTO mtg_result_versions (meeting_id, society_id, v) VALUES (OLD.meeting_id, OLD.society_id, 1) ON CONFLICT (meeting_id) DO UPDATE SET v = v + 1; END;
 
 CREATE TABLE mtg_sign_requests (
   id           TEXT PRIMARY KEY,
@@ -16,6 +42,7 @@ CREATE TABLE mtg_sign_requests (
   meeting_id   TEXT NOT NULL,
   title        TEXT NOT NULL CHECK (length(title) BETWEEN 2 AND 200),
   fingerprint  TEXT NOT NULL CHECK (length(fingerprint) = 64),                   -- sha256 of the result of the meeting at the time of asking
+  result_version INTEGER NOT NULL CHECK (result_version >= 0),                   -- mtg_result_versions.v read BEFORE the fingerprint was made; a signature is accepted only while it is still the same
   threshold    INTEGER NOT NULL CHECK (threshold >= 1),                          -- N
   signer_count INTEGER NOT NULL CHECK (signer_count >= 1 AND signer_count <= 10 AND threshold <= signer_count),   -- M
   deadline_at  INTEGER NOT NULL,                                                 -- UTC ms; every link ends here
@@ -76,7 +103,7 @@ CREATE TABLE mtg_sign_declines (
 CREATE TRIGGER trg_mtg_sign_requests_update BEFORE UPDATE ON mtg_sign_requests
 WHEN OLD.status = 'FINAL' OR OLD.superseded_at IS NOT NULL
   OR NEW.id <> OLD.id OR NEW.society_id <> OLD.society_id OR NEW.meeting_id <> OLD.meeting_id OR NEW.title <> OLD.title OR NEW.fingerprint <> OLD.fingerprint
-  OR NEW.threshold <> OLD.threshold OR NEW.signer_count <> OLD.signer_count OR NEW.deadline_at <> OLD.deadline_at OR NEW.created_by <> OLD.created_by OR NEW.created_at <> OLD.created_at
+  OR NEW.threshold <> OLD.threshold OR NEW.signer_count <> OLD.signer_count OR NEW.deadline_at <> OLD.deadline_at OR NEW.created_by <> OLD.created_by OR NEW.created_at <> OLD.created_at OR NEW.result_version <> OLD.result_version
   OR (NEW.superseded_at IS NOT NULL AND (NEW.row_count <> OLD.row_count OR NEW.head_hash <> OLD.head_hash OR NEW.status <> OLD.status))
   OR (NEW.superseded_at IS NULL AND NEW.row_count <> OLD.row_count + 1)
 BEGIN SELECT RAISE(ABORT, 'a signing request is immutable once final or replaced; it only takes the next row or is replaced'); END;
@@ -84,6 +111,10 @@ BEGIN SELECT RAISE(ABORT, 'a signing request is immutable once final or replaced
 CREATE TRIGGER trg_mtg_sign_requests_final BEFORE UPDATE ON mtg_sign_requests
 WHEN NEW.superseded_at IS NULL AND (NEW.status = 'FINAL') <> ((SELECT COUNT(*) FROM mtg_sign_rows WHERE request_id = OLD.id AND action = 'sign') >= OLD.threshold)
 BEGIN SELECT RAISE(ABORT, 'final exactly when the signatures reach the threshold'); END;
+-- the FINAL mark itself is refused when the result changed since the request was made
+CREATE TRIGGER trg_mtg_sign_requests_final_version BEFORE UPDATE ON mtg_sign_requests
+WHEN NEW.status = 'FINAL' AND OLD.status <> 'FINAL' AND OLD.result_version <> COALESCE((SELECT v FROM mtg_result_versions WHERE meeting_id = OLD.meeting_id), 0)
+BEGIN SELECT RAISE(ABORT, 'the result changed since this request was made: it cannot become final'); END;
 CREATE TRIGGER trg_mtg_sign_requests_no_delete BEFORE DELETE ON mtg_sign_requests
 WHEN (SELECT erased_at FROM societies WHERE id = OLD.society_id) IS NULL
 BEGIN SELECT RAISE(ABORT, 'a signing request is append-only'); END;
@@ -91,7 +122,8 @@ BEGIN SELECT RAISE(ABORT, 'a signing request is append-only'); END;
 CREATE TRIGGER trg_mtg_sign_requests_insert BEFORE INSERT ON mtg_sign_requests
 WHEN (SELECT status FROM mtg_meetings WHERE id = NEW.meeting_id) NOT IN ('open', 'adjourned', 'closed') OR NEW.status <> 'OPEN' OR NEW.row_count <> 0
   OR EXISTS (SELECT 1 FROM mtg_sign_requests WHERE meeting_id = NEW.meeting_id AND status = 'FINAL')
-BEGIN SELECT RAISE(ABORT, 'a result that is signed and final cannot be asked again'); END;
+  OR NEW.result_version <> COALESCE((SELECT v FROM mtg_result_versions WHERE meeting_id = NEW.meeting_id), 0)
+BEGIN SELECT RAISE(ABORT, 'a result that is signed and final cannot be asked again, and a request needs the result as it is now'); END;
 
 -- ---------------------------------------------------------------------------------------------------------------- the links
 CREATE TRIGGER trg_mtg_sign_invitations_update BEFORE UPDATE ON mtg_sign_invitations
@@ -124,6 +156,10 @@ WHEN (SELECT status FROM mtg_sign_requests WHERE id = NEW.request_id) <> 'OPEN'
   OR (NEW.action = 'sign' AND (SELECT COUNT(*) FROM mtg_sign_rows WHERE request_id = NEW.request_id AND action = 'sign') >= (SELECT threshold FROM mtg_sign_requests WHERE id = NEW.request_id))
   OR NOT EXISTS (SELECT 1 FROM mtg_sign_invitations WHERE request_id = NEW.request_id AND person = NEW.person AND state = CASE NEW.action WHEN 'sign' THEN 'used' ELSE 'declined' END)
 BEGIN SELECT RAISE(ABORT, 'a signature is written only for an open request, in order, within the threshold, and only after its link was used'); END;
+-- a signature only for the result as it was when the request was made: the row of the batch is refused, so nothing of that batch (the head, the FINAL mark) is written
+CREATE TRIGGER trg_mtg_sign_rows_version BEFORE INSERT ON mtg_sign_rows
+WHEN NEW.action = 'sign' AND (SELECT result_version FROM mtg_sign_requests WHERE id = NEW.request_id) <> COALESCE((SELECT v FROM mtg_result_versions WHERE meeting_id = (SELECT meeting_id FROM mtg_sign_requests WHERE id = NEW.request_id)), 0)
+BEGIN SELECT RAISE(ABORT, 'the result changed since this request was made: the signature is refused'); END;
 CREATE TRIGGER trg_mtg_sign_rows_no_update BEFORE UPDATE ON mtg_sign_rows BEGIN SELECT RAISE(ABORT, 'a signature row is append-only'); END;
 CREATE TRIGGER trg_mtg_sign_rows_no_delete BEFORE DELETE ON mtg_sign_rows
 WHEN (SELECT erased_at FROM societies WHERE id = OLD.society_id) IS NULL
