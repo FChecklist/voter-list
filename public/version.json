@@ -1,10 +1,16 @@
 {
   "product": "voter-list",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "f290815",
+  "commit": "821daf9",
   "changes": [
+    {
+      "version": "0.16.0",
+      "commit": "821daf9",
+      "releasedAt": null,
+      "notes": "Meetings (still dark, not live): open electronic votes inside a meeting, first slice (MT-2). The Organizer opens and closes the vote of one motion; only one motion has its vote open at a time in a meeting, and a vote can be opened only while the meeting is open and the existing quorum check says the quorum is met (if the quorum cannot be worked out, it is refused). A motion the bye-laws mark as needing a secret ballot is refused an open vote. A member signed in on the list link who may vote on the newest final voter list sees, in plain words, that this vote is not secret, then votes for, against or abstain: one vote for each person and motion, final, also when sent many times at once, and counted by the weight the final list gives to that home. Nothing is added up while the vote is open; when the Organizer closes it the server adds up the weights and the same majority rule as a typed result decides. The result is marked counted from votes; counts typed in for a show of hands stay and are marked typed, and the two cannot be mixed on one motion. The Organizer sees who voted which way after the vote closes (a co-organizer sees names masked); the public page shows totals only, and only after the vote closes. Every step is a signed entry; withdrawing a motion ends its open vote; erasing a list removes the votes, and still works before the migration is applied. Migration 0024 (apply before the code), additive only. Not built and written down as open items: secret ballots, proxy votes, offline sealed ballots, recorded vote on request, a rule that marks a whole kind of meeting as secret, and a weighted quorum."
+    },
     {
       "version": "0.15.0",
       "commit": "f290815",
