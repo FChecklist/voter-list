@@ -4,6 +4,8 @@
 import { HttpError } from "./auth";
 import { commit, guardChanged, guardExists, pseudonym, staffActor } from "./audit";
 import { uid, type D1Stmt, type Env } from "./db";
+import * as attendance from "./attendance";
+import { serviceTouched } from "./attendance-service";
 import { localToMs, msToLocal } from "./lists";
 import { MSG } from "./meeting-messages";
 import {
@@ -239,8 +241,7 @@ export async function patchMeeting(ctx: StaffCtx, id: string, raw: unknown) {
   if (input.visibility !== undefined) { sets.push("visibility = ?"); binds.push(oneOf(input.visibility, VISIBILITY, MSG.badVisibility)); fields.push("visibility"); }
   if (input.attendanceSessionId !== undefined) {
     if (m.status === "closed" || m.status === "cancelled") throw new HttpError(409, MSG.closedFixed, "closed");
-    if (typeof input.attendanceSessionId === "string" && input.attendanceSessionId !== "" && (await adjournTablesExist(ctx.env)) // the attendance of an earlier sitting cannot count for a later one (the database refuses it too)
-      && (await ctx.env.DB.prepare("SELECT 1 AS x FROM mtg_sittings WHERE meeting_id = ? AND attendance_session_id = ?").bind(m.id, input.attendanceSessionId.slice(0, 60).trim()).first())) throw new HttpError(409, MSG.sessionUsedEarlier, "session_used");
+    if (typeof input.attendanceSessionId === "string" && input.attendanceSessionId !== "" && (await adjournTablesExist(ctx.env))) await freshForSitting(ctx.env, m, input.attendanceSessionId.slice(0, 60).trim()); // the database refuses it too
     sets.push("attendance_session_id = ?"); binds.push(input.attendanceSessionId === null || input.attendanceSessionId === "" ? null : await linkable(ctx.env, ctx.society, input.attendanceSessionId, ctx.now)); fields.push("attendanceSessionId");
   }
   if (!sets.length) throw new HttpError(400, MSG.noChange, "no_change");
@@ -538,6 +539,18 @@ export async function adjournMeeting(ctx: StaffCtx, meetingId: string, raw: unkn
   };
 }
 
+/** For a sitting after the first, only an attendance session that never belonged to this meeting at an earlier sitting and was created after the latest resume may be linked.
+ *  The creation time is read from this database's own session row (the signed counts of the separate Attendance service carry no creation time, so for a later sitting such a session cannot be checked and is refused).
+ *  A session created in the same millisecond as the resume counts as new only if its row came after every session that existed at the resume. Sitting 1 is not touched. */
+async function freshForSitting(env: Env, m: MeetingRow, sid: string) {
+  if ((m.sitting ?? 1) <= 1) return;
+  if ((await env.DB.prepare("SELECT 1 AS x FROM mtg_session_links WHERE meeting_id = ? AND attendance_session_id = ? AND sitting < ?").bind(m.id, sid, m.sitting).first())
+    || (await env.DB.prepare("SELECT 1 AS x FROM mtg_sittings WHERE meeting_id = ? AND attendance_session_id = ? AND sitting < ?").bind(m.id, sid, m.sitting).first())) throw new HttpError(409, MSG.sessionUsedEarlier, "session_used");
+  const s = serviceTouched(env) ? null : await attendance.sessionBirth(env, m.society_id, sid);
+  if (!s) { if (serviceTouched(env)) throw new HttpError(409, MSG.sessionNotCheckable, "session_not_checkable"); return; } // an unknown session is refused by linkable() with its own answer
+  if (m.sessions_from_at == null || m.sessions_from_rowid == null || s.createdAt < m.sessions_from_at || s.row <= m.sessions_from_rowid) throw new HttpError(409, MSG.sessionNotNew, "session_not_new");
+}
+
 /** Resume an adjourned meeting as the next sitting. The reason is written down and goes into the public change log. If the Organizer typed a rule for holding a meeting again, the day must be on or after the earliest allowed date;
  *  a meeting adjourned to a date cannot resume before that date. The attendance of the earlier sitting is set aside: the next sitting needs its own attendance session, and the earlier one can never be linked again. */
 export async function resumeMeeting(ctx: StaffCtx, meetingId: string, raw: unknown) {
@@ -561,7 +574,8 @@ export async function resumeMeeting(ctx: StaffCtx, meetingId: string, raw: unkno
   const seq = await commit(ctx.env, ctx.society.id, ready ? [
     guardExists(ctx.env, MSG.conflict, "SELECT 1 FROM mtg_meetings WHERE id = ? AND status = 'adjourned' AND sitting = ?", m.id, sitting),
     ctx.env.DB.prepare("INSERT OR IGNORE INTO mtg_sittings (meeting_id, society_id, sitting, attendance_session_id, recorded_at) SELECT id, society_id, sitting, attendance_session_id, ? FROM mtg_meetings WHERE id = ? AND status = 'adjourned' AND attendance_session_id IS NOT NULL").bind(ctx.now, m.id),
-    ctx.env.DB.prepare("UPDATE mtg_meetings SET status = 'open', sitting = sitting + 1, attendance_session_id = NULL, adjourned_to = NULL WHERE id = ? AND status = 'adjourned' AND sitting = ?").bind(m.id, sitting), guardChanged(ctx.env, MSG.conflict),
+    ctx.env.DB.prepare("INSERT OR IGNORE INTO mtg_session_links (meeting_id, society_id, attendance_session_id, sitting) SELECT id, society_id, attendance_session_id, sitting FROM mtg_meetings WHERE id = ? AND status = 'adjourned' AND attendance_session_id IS NOT NULL").bind(m.id),
+    ctx.env.DB.prepare(`UPDATE mtg_meetings SET status = 'open', sitting = sitting + 1, attendance_session_id = NULL, adjourned_to = NULL, sessions_from_at = ?, sessions_from_rowid = ${attendance.NEWEST_SESSION_ROW_SQL} WHERE id = ? AND status = 'adjourned' AND sitting = ?`).bind(ctx.now, m.id, sitting), guardChanged(ctx.env, MSG.conflict),
     eventStmt(ctx, m.id, "resumed", reason, pid),
     ctx.env.DB.prepare("INSERT INTO mtg_changes (society_id, meeting_id, kind, old_at, new_at, reason, sitting, votes_voided, at, by_pid) VALUES (?, ?, 'resumed', ?, ?, ?, ?, 0, ?, ?)").bind(ctx.society.id, m.id, m.adjourned_to ?? m.starts_at, ctx.now, reason, sitting + 1, ctx.now, pid),
   ] : [

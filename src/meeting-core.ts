@@ -31,7 +31,7 @@ export type Status = "draft" | "noticed" | "open" | "adjourned" | "closed" | "ca
 export const STATUS_WORDS: Record<Status, string> = { draft: "Draft: no notice sent yet", noticed: "Notice sent", open: "Open", adjourned: "Adjourned", closed: "Closed", cancelled: "Cancelled" };
 export const SINGLE_ROLES = ["chair", "secretary", "timekeeper"] as const;
 
-export interface MeetingRow { id: string; society_id: string; number: number; title: string; meeting_type: MType; starts_at: number; place: string; mode: Mode; status: Status; visibility: "private" | "notice" | "all"; attendance_session_id: string | null; notice_version: number; sitting?: number; adjourned_to?: number | null; opened_at: number | null; closed_at: number | null; created_by: string; created_at: number }
+export interface MeetingRow { id: string; society_id: string; number: number; title: string; meeting_type: MType; starts_at: number; place: string; mode: Mode; status: Status; visibility: "private" | "notice" | "all"; attendance_session_id: string | null; notice_version: number; sitting?: number; adjourned_to?: number | null; sessions_from_at?: number | null; sessions_from_rowid?: number | null; opened_at: number | null; closed_at: number | null; created_by: string; created_at: number }
 export interface RuleRow { society_id: string; meeting_type: MType; notice_days: number; quorum_percent: number; clause: string; adjourn_clause: string; notice_days_max: number | null; day_type: "calendar" | "clear" | null; renotice_days?: number | null; reconvene_days?: number | null; set_by: string; set_at: number }
 export interface ItemRow { id: string; society_id: string; meeting_id: string; position: number; title: string; note: string; kind: "information" | "decision"; minutes: number | null; created_by: string; created_at: number }
 export interface NoticeRow { id: string; society_id: string; meeting_id: string; version: number; kind: "notice" | "postponed" | "cancelled"; issued_at: number; issued_by: string; starts_at: number; required_days: number | null; clause: string; reason: string; snapshot_json: string; fingerprint: string; recipients: number; required_max_days: number | null; day_type: "calendar" | "clear" | null }
@@ -176,7 +176,7 @@ export async function voteTablesExist(env: Env): Promise<boolean> {
 const adjournSeen = new WeakSet<object>();
 export async function adjournTablesExist(env: Env): Promise<boolean> {
   if (adjournSeen.has(env.DB)) return true;
-  const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('mtg_changes', 'mtg_sittings')").first<{ n: number }>();
-  if ((r?.n ?? 0) === 2) adjournSeen.add(env.DB);
+  const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('mtg_changes', 'mtg_sittings', 'mtg_session_links')").first<{ n: number }>();
+  if ((r?.n ?? 0) === 3) adjournSeen.add(env.DB);
   return adjournSeen.has(env.DB);
 }

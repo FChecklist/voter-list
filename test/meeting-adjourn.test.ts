@@ -205,7 +205,7 @@ describe("(d) the attendance of an earlier sitting does not count for the next o
     // the earlier session cannot be linked again, by the service or by the database
     const again = await w.h.call("PATCH", url(w), { attendanceSessionId: w.aid }, w.jar);
     expect(again.status).toBe(409); expect(again.json.code).toBe("session_used");
-    expect(() => w.h.raw.query("UPDATE mtg_meetings SET attendance_session_id = ? WHERE id = ?").run(w.aid, w.mid)).toThrow(/earlier sitting/);
+    expect(() => w.h.raw.query("UPDATE mtg_meetings SET attendance_session_id = ? WHERE id = ?").run(w.aid, w.mid)).toThrow(/earlier sitting|created after the meeting resumed/);
     // a new session: one person present is below half of four
     const b = await newSession(w.h, w.sid, w.jar);
     need(await w.h.call("PATCH", url(w), { attendanceSessionId: b }, w.jar), 200);
@@ -217,9 +217,53 @@ describe("(d) the attendance of an earlier sitting does not count for the next o
   test("falsifiable: had the link been kept, the four people marked at the first sitting would have made the quorum (so the test above can fail)", async () => {
     const w = await world();
     need(await adjourn(w, { reason: "Break" }), 200); need(await resume(w, { reason: "Break is over" }), 200);
-    w.h.raw.exec("DROP TRIGGER trg_mtg_meetings_session_once"); // the database's guard, taken away on purpose
+    w.h.raw.exec("DROP TRIGGER trg_mtg_meetings_session_once; DROP TRIGGER trg_mtg_meetings_session_fresh"); // the database's guard, taken away on purpose
     w.h.raw.query("UPDATE mtg_meetings SET attendance_session_id = ? WHERE id = ?").run(w.aid, w.mid);
     const q = need(await w.h.call("GET", url(w, "/quorum"), undefined, w.jar), 200).quorum; expect(q.met).toBe(true); expect(q.present).toBe(4);
+  });
+  const markAll = async (w: World, sess: string) => { for (const p of NAMES) need(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions/${sess}/mark`, { voterId: w.v[p]! }, w.jar), 200); };
+  const link = (w: World, sess: string) => w.h.call("PATCH", url(w), { attendanceSessionId: sess }, w.jar);
+  const quorum = async (w: World) => need(await w.h.call("GET", url(w, "/quorum"), undefined, w.jar), 200).quorum;
+  test("the audit probe: all present in session A at sitting 1, session B linked in its place, adjourn, resume, A linked again: refused (code and database), no quorum", async () => {
+    const w = await world();
+    const b = await newSession(w.h, w.sid, w.jar);
+    need(await link(w, b), 200); // B replaces A at sitting 1 (A is no longer the linked session, but it was linked)
+    need(await adjourn(w, { reason: "Break" }), 200); need(await resume(w, { reason: "Break is over" }), 200);
+    const a = await link(w, w.aid); expect(a.status).toBe(409); expect(a.json.code).toBe("session_used");
+    expect((await link(w, b)).json.code).toBe("session_used"); // the session linked just before the adjournment too
+    expect(() => w.h.raw.query("UPDATE mtg_meetings SET attendance_session_id = ? WHERE id = ?").run(w.aid, w.mid)).toThrow(/earlier sitting|created after the meeting resumed/);
+    const q = await quorum(w); expect(q.linked).toBe(false); expect(q.met).toBe(false); expect(q.present).toBe(0);
+    expect(w.h.raw.query("SELECT attendance_session_id AS s, sitting FROM mtg_session_links ORDER BY rowid").all()).toEqual([{ s: w.aid, sitting: 1 }, { s: b, sitting: 1 }]); // every session ever linked is kept
+  });
+  test("a session created and marked while the meeting is adjourned cannot be linked after the resume, whether the clock moved or not (same millisecond); the database refuses it too", async () => {
+    for (const moved of [false, true]) {
+      const w = await world();
+      need(await adjourn(w, { reason: "Break" }), 200);
+      const c = await newSession(w.h, w.sid, w.jar); await markAll(w, c); // made while adjourned, same clock as the resume below when not moved
+      if (moved) await goTo(w, START + 3_600_000);
+      need(await resume(w, { reason: "Break is over" }), 200);
+      const r = await link(w, c); expect(r.status).toBe(409); expect(r.json.code).toBe("session_not_new");
+      expect(() => w.h.raw.query("UPDATE mtg_meetings SET attendance_session_id = ? WHERE id = ?").run(c, w.mid)).toThrow(/created after the meeting resumed/);
+      expect((await quorum(w)).met).toBe(false);
+      // a session that is not in this database cannot be shown to be new, so the database refuses it for a later sitting
+      expect(() => w.h.raw.query("UPDATE mtg_meetings SET attendance_session_id = 'not-here' WHERE id = ?").run(w.mid)).toThrow(/created after the meeting resumed/);
+      // a session made now (same millisecond as the resume when the clock did not move) is accepted
+      const d = await newSession(w.h, w.sid, w.jar); need(await link(w, d), 200);
+    }
+  });
+  test("the good path: a session created after the resume is linked, only the people marked in it count, and a never-adjourned meeting links and relinks as before", async () => {
+    const w = await world();
+    const one = await newSession(w.h, w.sid, w.jar); need(await link(w, one), 200); need(await link(w, w.aid), 200); need(await link(w, one), 200); // sitting 1: no new rule
+    need(await adjourn(w, { reason: "Break" }), 200); await goTo(w, START + DAY); need(await resume(w, { reason: "Break is over" }), 200);
+    const d = await newSession(w.h, w.sid, w.jar);
+    need(await link(w, d), 200); need(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions/${d}/mark`, { voterId: w.v.asha }, w.jar), 200);
+    expect((await quorum(w)).present).toBe(1); expect((await quorum(w)).met).toBe(false);
+    need(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions/${d}/mark`, { voterId: w.v.bharat }, w.jar), 200);
+    expect((await quorum(w)).met).toBe(true);
+    need(await link(w, d), 200); // the same new session again is fine
+    need(await adjourn(w, { reason: "Again" }), 200); need(await resume(w, { reason: "Again over" }), 200); // sitting 3
+    expect((await link(w, d)).json.code).toBe("session_used"); // d belonged to sitting 2
+    const e = await newSession(w.h, w.sid, w.jar); need(await link(w, e), 200);
   });
   test("a meeting adjourned before the migration (no sitting record) still has its session set aside at resume, and it cannot come back", async () => {
     const w = await world();
@@ -344,12 +388,12 @@ describe("guards: roles, sessions, CSRF, the audit log, dark, before the migrati
     expect((await adjourn(w, { reason: "Tea break" })).status).toBe(404); expect((await resume(w, { reason: "Tea is over" })).status).toBe(404);
   });
   test("the new messages are in the list the wording test reads, and say what happened in plain words", () => {
-    for (const k of ["adjournNotReady", "voteVoided", "attendanceFresh", "sessionUsedEarlier", "tooEarlyToResume", "resumeReason", "newDateFuture", "badRenotice", "badReconvene", "voteOpenCannotLeave"] as const) expect(MEETING_MESSAGES).toContain(MSG[k]);
+    for (const k of ["adjournNotReady", "voteVoided", "attendanceFresh", "sessionUsedEarlier", "sessionNotNew", "sessionNotCheckable", "tooEarlyToResume", "resumeReason", "newDateFuture", "badRenotice", "badReconvene", "voteOpenCannotLeave"] as const) expect(MEETING_MESSAGES).toContain(MSG[k]);
     expect(MSG.voteVoided).toContain("ended without a count"); expect(MSG.attendanceFresh).toContain("does not count");
   });
   test("before migration 0025 is applied the older way stands: adjourning and resuming (with a reason) work, new rule days and a new date are refused clearly, and the list can be erased", async () => {
     const h = await makeHarness({ MEETINGS_ENABLED: "1", RETENTION_DAYS: "30" });
-    h.raw.exec("DROP TRIGGER trg_mtg_meetings_no_open_vote; DROP TRIGGER trg_mtg_meetings_session_once; DROP TABLE mtg_changes; DROP TABLE mtg_sittings;");
+    h.raw.exec("DROP TRIGGER trg_mtg_meetings_no_open_vote; DROP TRIGGER trg_mtg_meetings_session_once; DROP TRIGGER trg_mtg_meetings_session_fresh; DROP TRIGGER trg_mtg_meetings_link_ins; DROP TRIGGER trg_mtg_meetings_link_upd; DROP TABLE mtg_changes; DROP TABLE mtg_sittings; DROP TABLE mtg_session_links;");
     const { jar, sid, slug } = await newList(h);
     await enrolVoter(h, slug, mail("asha"), { unit: "A-1" });
     need(await h.call("POST", `/api/lists/${sid}/records/decide`, { items: await waiting(h, sid, jar), decision: "approve" }, jar), 200);
@@ -368,6 +412,7 @@ describe("guards: roles, sessions, CSRF, the audit log, dark, before the migrati
     const back = need(await h.call("POST", `${base}/${m.id}/resume`, { reason: "Tea break is over" }, jar), 200);
     expect(back.meeting.status).toBe("open"); expect(back.meeting.sitting).toBe(1); // no sitting is counted until the migration is applied
     expect(need(await h.call("GET", `${base}/${m.id}`, undefined, jar), 200).changes).toEqual([]);
+    const sess = await newSession(h, sid, jar); need(await h.call("PATCH", `${base}/${m.id}`, { attendanceSessionId: sess }, jar), 200); // before 0025 nothing about sittings is checked: any session of the list can be linked, as it always could
     h.clock.now = START + 40 * DAY; jar.vl = (await h.staff("organizer@sample.example")).vl;
     need(await h.call("POST", `/api/lists/${sid}/erase`, { confirm: "ERASE" }, jar), 200);
     expect(count(h, "SELECT COUNT(*) AS n FROM mtg_meetings")).toBe(0);

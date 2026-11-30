@@ -42,7 +42,7 @@ export async function eraseList(ctx: StaffCtx, input: { confirm?: string }) {
     // the votes of Meetings (migration 0024); before it is applied these tables do not exist, and erasing must still work
     ...(voteTables ? ["mtg_vote_cast", "mtg_votes"].map((t) => db.prepare(`DELETE FROM ${t} WHERE society_id = ?`).bind(sid)) : []),
     // the change log and the sitting records of Meetings (migration 0025); before it is applied these tables do not exist, and erasing must still work
-    ...(adjournTables ? ["mtg_changes", "mtg_sittings"].map((t) => db.prepare(`DELETE FROM ${t} WHERE society_id = ?`).bind(sid)) : []),
+    ...(adjournTables ? ["mtg_changes", "mtg_sittings", "mtg_session_links"].map((t) => db.prepare(`DELETE FROM ${t} WHERE society_id = ?`).bind(sid)) : []),
     db.prepare("DELETE FROM mtg_results WHERE society_id = ?").bind(sid),
     db.prepare("DELETE FROM mtg_interests WHERE society_id = ?").bind(sid),
     db.prepare("DELETE FROM mtg_motions WHERE society_id = ?").bind(sid),

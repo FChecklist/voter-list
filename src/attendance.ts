@@ -261,3 +261,11 @@ export async function uploadRoster(env: Env, now: number, email: string, input: 
   await commit(env, id, stmts, "attendance.roster_uploaded", await staffActor(env, email, "organizer"), { count: add.length, skipped: Object.values(skipped).reduce((a, b) => a + b, 0), format }, now);
   return { dryRun: false, list: { id, name: title, link: `/v/${slug}` }, added: add.length, ...report };
 }
+
+/** When a session was made, for Meetings (a later sitting of a meeting may count only a session made after the meeting resumed): its creation time and its row number, or null when this database has no such session of the list. */
+export async function sessionBirth(env: Env, societyId: string, sessionId: string): Promise<{ createdAt: number; row: number } | null> {
+  const r = await env.DB.prepare("SELECT created_at, rowid AS rid FROM att_sessions WHERE id = ? AND society_id = ?").bind(sessionId, societyId).first<{ created_at: number; rid: number }>();
+  return r ? { createdAt: r.created_at, row: r.rid } : null;
+}
+/** SQL for the row number of the newest session, so a resume can take it in the same statement that raises the sitting (nothing can slip in between). */
+export const NEWEST_SESSION_ROW_SQL = "(SELECT COALESCE(MAX(rowid), 0) FROM att_sessions)";
