@@ -55,7 +55,7 @@ Staff, under `/api/lists/:sid/meetings`:
 | `POST /:mid/agenda`, `PATCH` and `DELETE /:mid/agenda/:iid` | agenda (draft only) |
 | `POST /:mid/notice`, `/revise`, `/postpone`, `/cancel` | send, withdraw (with a reason, then a new version goes out), postpone, cancel |
 | `GET /:mid/notice-recipients?version=N`, `POST /:mid/notice-board` | who was entitled to a notice version and the state of the e-mail (all `not_attempted` today); record by hand that the notice was posted on the notice board |
-| `POST /:mid/open`, `/adjourn`, `/resume`, `/close`, `/points` | the run of the meeting |
+| `POST /:mid/open`, `/adjourn`, `/resume`, `/close`, `/points` | the run of the meeting. `/adjourn` needs `reason` and may carry `startsAt` (a new date); `/resume` needs `reason` (0.17.0, see MT-5) |
 | `GET /:mid/quorum`, `GET /:mid/decisions` | the quorum now; the motions with results and interests |
 | `POST /:mid/motions`, `/motions/:xid/withdraw`, `/interests`, `/result` | motions (a motion can be moved with `secretBallot: true` when the bye-laws need a secret ballot for it) |
 | `POST /:mid/motions/:xid/vote/open`, `/vote/close`, `GET /:mid/motions/:xid/vote` | the open (named, not secret) electronic vote: the Organizer opens and closes it; the team reads it (turnout while open, totals and names after it closes) |
@@ -105,7 +105,7 @@ Migration `0024_meeting_votes.sql` (additive; apply it before the code). Until i
 4. **Recorded vote on request** (a member asks that the name of each person be recorded on a show of hands). Not built.
 5. **Who marks a motion as needing a secret ballot** is the person who moves it (`secretBallot: true`); a rule that marks a whole kind of meeting is not built. Verify with a local lawyer which motions need a secret ballot.
 6. **Quorum is counted in people** (as before), not by weight; a weighted quorum is not built.
-7. The vote has no closing time of its own; the Organizer closes it. An adjourned meeting keeps its vote open but takes no votes until it resumes.
+7. The vote has no closing time of its own; the Organizer closes it. Since 0.17.0 a vote that is open when the meeting is adjourned is ended with no count (see MT-5 below).
 8. No screen for members yet (API only, like the rest of Meetings).
 
 ### Open items of MT-4 (not built; each is for the owner to decide)
@@ -118,6 +118,25 @@ Migration `0024_meeting_votes.sql` (additive; apply it before the code). Until i
 6. **Notice kinds** (separate rules for an adjourned meeting, a requisitioned meeting, a notice of a resolution, and so on). Not built; the four kinds of meeting keep one rule each. Verify with a local lawyer.
 7. Whether **posting on the notice board** or another way of serving counts towards the notice, and from which day, is not decided here. Verify with a local lawyer.
 
+## Postpone, adjourn, cancel and resume (MT-5, version 0.17.0)
+
+Migration `0025_meeting_adjourn_days.sql`, additive; apply it before the code. Until it is applied nothing new is written: adjourn and resume work the old way (resume now asks for a reason), a new date and the new rule days are refused with "not ready", and erasing a list still works.
+
+- **Rule days typed by the Organizer** (`PUT /rules/:type`, both optional, whole numbers 0 to 3650; absent means "nothing is checked", exactly as before; no law number is in the code): `renoticeDays` = the least days of notice of the new date when a meeting is adjourned to a date; `reconveneDays` = the least days between the adjournment and the next sitting. Both are counted the way the notice window counts, with the rule's own day type (calendar days, clear days, or whole 24-hour days when the rule has no day type), in the list's own time zone. A date that is too early is refused with the earliest allowed date.
+- **Adjourn** (`POST /:mid/adjourn`): `reason` is needed; `startsAt` (a new local date and time) is optional. With no rule days the new date only has to be in the future. The meeting keeps its original date; the new one is shown as `adjournedTo`. No new notice is made: whether a new notice is needed, and how it is served, is for the bye-laws (see the open items).
+- **Resume** (`POST /:mid/resume`): `reason` is needed. A meeting adjourned to a date cannot resume before that date (calendar day), and with `reconveneDays` set it cannot resume before the earliest allowed date; the refusal names it.
+- **The public change log** (`changes` on the meeting page for the team, the public page and the report): one line for each postponing, cancelling, adjourning and resuming, oldest first, with the old date, the new date, the reason and the time (and, for adjourning, how many open votes were ended). Postponing and cancelling are read from the notices, so meetings made before 0.17.0 show theirs. No name and no e-mail ID is in it.
+- **The sitting counter** (`sitting`, `sittingText`): 1 for every meeting; it goes up by one each time the meeting resumes. Shown on the meeting, the list, the public page and the report.
+- **Attendance of an earlier sitting does not count for the next one.** The quorum reads the public counts of the one attendance session linked to the meeting, and those counts do not know about sittings, so the earlier marks would have counted. At resume the link is set aside (the session is kept in `mtg_sittings`), so the quorum shows "no attendance session" and no decision can be taken until a new session is linked and people are marked present again. The earlier session cannot be linked again (code and database trigger).
+- **An open vote** when a meeting is adjourned (and in the same batch of postponing or cancelling, though a vote cannot be open then): the vote is **ended with no count**. Nothing is added up and no choice is shown; the signed entry says `voteCounted: false` and which motions; the motion is withdrawn (with its pending amendments) and has to be moved again at the next sitting; the answer to the Organizer says so in plain words. The choices already put in stay sealed in the database and are never revealed. The database refuses a meeting that stops being open or changes its date while a vote is open (`trg_mtg_meetings_no_open_vote`), so a vote opened a moment after the code looked cannot be left open: the same batch ends every open vote of the meeting first.
+
+### Open items of MT-5 (not built)
+
+1. **Carrying a vote or a proxy given before the meeting over to an adjourned sitting.** Not built. A proxy or a vote given before the meeting is not carried to the next sitting by Meetings; the next sitting starts with no attendance. Whether it carries over, for how long and on what notice differs by law and bye-laws. **Verify with a local lawyer.**
+2. **A fresh notice for an adjourned sitting** (whether one is needed, its contents, and how it is served). Not built; the new date is only recorded and checked against the Organizer's own days. Verify with a local lawyer.
+3. **Business at a resumed sitting limited to the unfinished business.** Not built. Verify with a local lawyer.
+4. A draft that is cancelled has no notice, so it has no line in the public change log (nothing was announced); the signed log has it.
+
 ## What cannot be changed (the database enforces it, not only the code)
 
 - Agenda items once the meeting is no longer a draft.
@@ -125,6 +144,7 @@ Migration `0024_meeting_votes.sql` (additive; apply it before the code). Until i
 - Notices, meeting events, counted results and declared interests: append-only.
 - A motion is never deleted; its text is fixed; a withdrawal stays visible.
 - Approved minutes.
+- The change log of adjourning and resuming and the record of each ended sitting's attendance session (append-only); a meeting that stops being open or moves its date while a vote is open; the attendance session of an earlier sitting being linked to a later one.
 - Erasing a list removes every meeting record in the same step, as for Attendance. The signed log stays and still verifies; it holds counts, fingerprints and private codes, never a name or an e-mail ID.
 
 ## Limits and choices (accepted, written down)

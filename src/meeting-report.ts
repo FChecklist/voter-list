@@ -11,11 +11,11 @@ import {
 } from "./meeting-core";
 import { actionsOfMeeting, minutesOfMeeting, viewAction, viewMinutes } from "./meeting-minutes";
 import { motionsOf } from "./meeting-motions";
-import { deliveryOf, eventsOf, noDelivery, noticesOf, viewEvents, viewNotice, viewRuleOrNone } from "./meetings";
+import { changeLogOf, deliveryOf, eventsOf, noDelivery, noticesOf, viewEvents, viewNotice, viewRuleOrNone } from "./meetings";
 import { need, seesFull, type SocietyRow, type StaffCtx } from "./store";
 
 const shownTo = (m: Pick<MeetingRow, "visibility" | "notice_version" | "status">) => m.visibility !== "private" && m.notice_version >= 1 && m.status !== "draft";
-const publicFacts = (m: MeetingRow, tz: number) => ({ id: m.id, number: m.number, title: m.title, type: m.meeting_type, typeText: TYPE_WORDS[m.meeting_type], startsAt: msToLocal(m.starts_at, tz), timeZone: tzText(tz), place: m.place, mode: m.mode, modeText: MODE_WORDS[m.mode], status: m.status, statusText: STATUS_WORDS[m.status], noticeVersion: m.notice_version });
+const publicFacts = (m: MeetingRow, tz: number) => ({ id: m.id, number: m.number, title: m.title, type: m.meeting_type, typeText: TYPE_WORDS[m.meeting_type], startsAt: msToLocal(m.starts_at, tz), timeZone: tzText(tz), place: m.place, mode: m.mode, modeText: MODE_WORDS[m.mode], status: m.status, statusText: STATUS_WORDS[m.status], noticeVersion: m.notice_version, sitting: m.sitting ?? 1, sittingText: `Sitting ${m.sitting ?? 1}` });
 
 /** Meetings the Organizer chose to show, newest first. A meeting with no notice out, or kept private, is not here at all. */
 export async function publicMeetings(env: Env, society: SocietyRow) {
@@ -34,6 +34,7 @@ export async function publicMeeting(env: Env, society: SocietyRow, id: string) {
   const out: Record<string, unknown> = {
     list: society.name, meeting: publicFacts(m, tz),
     notice: last ? { version: last.version, kind: last.kind, issuedAt: last.issued_at, startsAt: msToLocal(last.starts_at, tz), requiredDays: last.required_days, reason: last.reason, fingerprint: last.fingerprint, delivery: (await deliveryOf(env, m.id)).get(last.version) ?? noDelivery() } : null,
+    changes: await changeLogOf(env, m, tz), // old date, new date, reason and time of every postponing, cancelling, adjourning and resuming; no name
     agenda: (await itemsOf(env, m.id)).map((i, k) => ({ n: k + 1, title: i.title, note: i.note, kindText: i.kind === "decision" ? "For decision" : "For information", minutes: i.minutes })),
   };
   if (m.visibility === "all") {
@@ -101,7 +102,7 @@ export async function reportOf(ctx: StaffCtx, id: string) {
   const body = JSON.parse(JSON.stringify({
     list: ctx.society.name, meeting: viewMeeting(m, tz), final: m.status === "closed", rule: viewRuleOrNone(rule, m.meeting_type), attendance: await quorumOf(ctx.env, ctx.society, m, rule, ctx.now),
     notices: (await noticesOf(ctx, m.id)).map((n: NoticeRow) => viewNotice(n, tz)), agenda: (await itemsOf(ctx.env, m.id)).map((i, k) => viewItem(i, k + 1)),
-    people: (await peopleOf(ctx.env, m.id)).map((p) => viewPerson(p, full)), events: viewEvents(await eventsOf(ctx, m.id)), motions: await motionsOf(ctx, m),
+    people: (await peopleOf(ctx.env, m.id)).map((p) => viewPerson(p, full)), events: viewEvents(await eventsOf(ctx, m.id)), changes: await changeLogOf(ctx.env, m, tz), motions: await motionsOf(ctx, m),
     minutes: { versions: minutes.map((r) => viewMinutes(r, false)), approved: approved ? viewMinutes(approved) : null },
     actions: (await actionsOfMeeting(ctx, m.id)).map((a) => viewAction(a, full)), trail: head ? { seq: head.seq, hash: head.hash } : null, generatedAt: ctx.now,
   }));

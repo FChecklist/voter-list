@@ -105,6 +105,16 @@ export const MSG = {
   badSecretFlag: "Please say true or false for whether the bye-laws need a secret ballot for this motion.",
   votesNotReady: "Electronic votes are not ready on this site yet, so this cannot be done now.",
   voteMeetingNotOpen: "Votes can be put in only while the meeting is open.",
+  adjournNotReady: "Adjourning to a date, and the new rule days, are not ready on this site yet, so this cannot be done now.",
+  badRenotice: "Please type the days of notice for a new date after an adjournment as a whole number from 0 to 3650, or leave it out.",
+  badReconvene: "Please type the days before a meeting is held again as a whole number from 0 to 3650, or leave it out.",
+  newDateFuture: "The new date must be later than now.",
+  resumeReason: "Please write the reason for resuming the meeting, so the change log can say why.",
+  tooEarlyToResume: "This meeting was adjourned to a later date, and it cannot be resumed before that date.",
+  sessionUsedEarlier: "That attendance session was used for an earlier sitting of this meeting. Attendance marked at an earlier sitting does not count for a later one. Please link a new attendance session for this sitting and mark who is present.",
+  attendanceFresh: "Attendance marked at the earlier sitting does not count for this sitting. Please link a new attendance session for this sitting and mark who is present; until then there is no quorum.",
+  voteVoided: "A vote was open when the meeting was adjourned. It was ended without a count: no vote was added up and no choice was shown. The motion was withdrawn and must be moved again at the next sitting.",
+  voteOpenCannotLeave: "A vote is open, so the meeting cannot stop being open or change its date until that vote is ended.",
 } as const;
 
 export const MEETING_MESSAGES: readonly string[] = Object.values(MSG);

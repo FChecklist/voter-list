@@ -59,7 +59,7 @@ export function mountMeetings(M: Mount): void {
   // the run of the meeting
   route("POST", "/api/lists/:sid/meetings/:mid/open", async (r) => { const c = await staff(r); await r.body(); return json(await meetings.startMeeting(c, mid(r))); });
   route("POST", "/api/lists/:sid/meetings/:mid/adjourn", async (r) => { const c = await staff(r); return json(await meetings.adjournMeeting(c, mid(r), await r.body())); });
-  route("POST", "/api/lists/:sid/meetings/:mid/resume", async (r) => { const c = await staff(r); await r.body(); return json(await meetings.resumeMeeting(c, mid(r))); });
+  route("POST", "/api/lists/:sid/meetings/:mid/resume", async (r) => { const c = await staff(r); return json(await meetings.resumeMeeting(c, mid(r), await r.body())); });
   route("POST", "/api/lists/:sid/meetings/:mid/close", async (r) => { const c = await staff(r); await r.body(); return json(await meetings.closeMeeting(c, mid(r))); });
   route("POST", "/api/lists/:sid/meetings/:mid/points", async (r) => { const c = await staff(r); return json(await meetings.pointOfOrder(c, mid(r), await r.body()), 201); });
 
