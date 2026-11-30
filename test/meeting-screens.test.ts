@@ -39,15 +39,15 @@ describe("MT-13: the full path, from set up to the signed result, closed and min
     expect(p.step("agenda")).toContain("Done");
     const item = (q(w.h, "SELECT id FROM mtg_items")[0]).id as string;
     // Step 4 before Step 3: the server refuses (no rule); the page shows its words as the reason, keeps the step open, and the meeting is unchanged
-    await stepOpen(p, "notice"); await p.press("ntc-go");
-    expect(st(p, "notice")).toBe("Status: Blocked: " + MSG.noRule); expect(p.must("ntc-go").disabled).toBe(false);
+    await stepOpen(p, "notice"); await p.press("ntc-go"); await p.press("ntc-yes");
+    expect(st(p, "notice")).toBe("Status: Blocked: " + MSG.noRule); expect(p.must("ntc-yes").disabled).toBe(false);
     expect(q(w.h, "SELECT status FROM mtg_meetings")[0].status).toBe("draft");
     // Step 3: the rule (with the lawyer line)
     await stepOpen(p, "rules"); expect(p.must("lawyer").textContent).toMatch(/verify with a local lawyer/i);
     p.set("q-days", "21"); p.set("q-pct", "50"); p.set("q-clause", "Bye-law 12"); p.set("q-adj", "Meet again after seven days."); await p.press("q-go");
     expect(p.step("rules")).toContain("Done");
     // Step 4: the notice goes out
-    await stepOpen(p, "notice"); await p.press("ntc-go");
+    await stepOpen(p, "notice"); await p.press("ntc-go"); await p.press("ntc-yes");
     expect(p.step("notice")).toContain("Done"); expect(q(w.h, "SELECT status FROM mtg_meetings")[0].status).toBe("noticed");
     // Step 5: too early to open: the server's words; then on the day, with the quorum not met yet
     w.h.clock.now = START - 3_600_000; w.jar.vl = (await w.h.staff("organizer@sample.example")).vl; w.coJar.vl = (await w.h.staff("co@sample.example")).vl;
@@ -71,16 +71,16 @@ describe("MT-13: the full path, from set up to the signed result, closed and min
     p.set("c-for-1", "3"); await p.press("c-go-1");
     expect(q(w.h, "SELECT outcome FROM mtg_results")[0].outcome).toBe("passed");
     // Close and Sign are refused while a motion has no result, in the server's words
-    await stepOpen(p, "close"); await p.press("close-ask"); await p.press("close-go");
+    await stepOpen(p, "close"); await p.press("close-ask"); await p.press("close-yes");
     expect(st(p, "close")).toBe("Status: Blocked: " + MSG.openMotions); expect(q(w.h, "SELECT status FROM mtg_meetings")[0].status).toBe("open");
-    await stepOpen(p, "sign"); p.set("s-emails", SIGNERS.join("\n")); p.set("s-th", "2"); p.set("s-dl", "2026-12-12T18:00"); await p.press("s-go");
+    await stepOpen(p, "sign"); p.set("s-emails", SIGNERS.join("\n")); p.set("s-th", "2"); p.set("s-dl", "2026-12-12T18:00"); await p.press("s-go"); await p.press("s-yes");
     expect(st(p, "sign")).toBe("Status: Blocked: " + MSG.signMotionOpen); expect(q(w.h, "SELECT COUNT(*) AS n FROM mtg_sign_requests")[0].n).toBe(0);
     // Step 6 again: the second motion is withdrawn (a reason is needed), Step 7 shows the declared result
     await stepOpen(p, "motions"); p.set("w-2", "The mover took it back."); await p.press("wd-go-2");
     expect(q(w.h, "SELECT status FROM mtg_motions WHERE number = 2")[0].status).toBe("withdrawn");
     await stepOpen(p, "result"); expect(p.must("res-1").textContent).toBe("Passed. For 3, against 0, abstain 0. Show of hands."); expect(p.step("result")).toContain("Done");
     // Step 9: ask the signers; the page shows "Signer 1" and so on, never an e-mail ID, a code or a link
-    await stepOpen(p, "sign"); p.set("s-emails", SIGNERS.join("\n")); p.set("s-th", "2"); p.set("s-dl", "2026-12-12T18:00"); await p.press("s-go");
+    await stepOpen(p, "sign"); p.set("s-emails", SIGNERS.join("\n")); p.set("s-th", "2"); p.set("s-dl", "2026-12-12T18:00"); await p.press("s-go"); await p.press("s-yes");
     expect(st(p, "sign")).toBe("Status: In progress"); expect(p.must("sign-state").textContent).toBe("Waiting for signatures.");
     expect(p.text()).toContain("Signer 1: waiting");
     const shown = p.text(); for (const s of SIGNERS) expect(shown).not.toContain(s);
@@ -89,8 +89,8 @@ describe("MT-13: the full path, from set up to the signed result, closed and min
     // Step 10: close (asks once more first), then Step 8: the minutes
     p = await runMeeting(w.h, w.jar, { hash: `#/${w.sid}/${mid}` });
     expect(p.step("sign")).toContain("Done"); expect(p.step("minutes")).toContain("Opens after the meeting is closed");
-    await stepOpen(p, "close"); await p.press("close-ask"); expect(p.by("close-go")).not.toBeNull(); expect(q(w.h, "SELECT status FROM mtg_meetings")[0].status).toBe("open"); // nothing yet
-    await p.press("close-go"); expect(q(w.h, "SELECT status FROM mtg_meetings")[0].status).toBe("closed"); expect(p.step("close")).toContain("Done");
+    await stepOpen(p, "close"); await p.press("close-ask"); expect(p.by("close-yes")).not.toBeNull(); expect(q(w.h, "SELECT status FROM mtg_meetings")[0].status).toBe("open"); // nothing yet
+    await p.press("close-yes"); expect(q(w.h, "SELECT status FROM mtg_meetings")[0].status).toBe("closed"); expect(p.step("close")).toContain("Done");
     await stepOpen(p, "minutes"); expect(st(p, "minutes")).toBe("Status: Not started");
     p.set("min-text", "The meeting approved the budget. Three people were present."); p.set("min-src", "human"); await p.press("min-go");
     expect(p.step("minutes")).toContain("In progress"); expect(q(w.h, "SELECT status FROM mtg_minutes")[0].status).toBe("draft");

@@ -6,6 +6,7 @@ export const PAGE_JS = readFileSync("public/assets/meeting.js", "utf8");
 const ui = readFileSync("public/assets/ui.js", "utf8"), steps = readFileSync("public/assets/steps.js", "utf8");
 type Reply = { status: number; json: any };
 export async function runMeeting(h: Harness, jar: any, o: { hash?: string; src?: string; wrap?: (method: string, url: string, r: Reply) => Reply } = {}) {
+  const focusLog: string[] = [];
   class N { parent: any = null; }
   class T extends N { constructor(public data: string) { super(); } get textContent() { return this.data; } }
   class E extends N {
@@ -17,7 +18,7 @@ export async function runMeeting(h: Harness, jar: any, o: { hash?: string; src?:
     after() {} replaceChildren(...k: any[]) { this.children = []; this.append(...k); }
     set textContent(t: string) { this.children = []; this.append(new T(t)); }
     get textContent(): string { return this.children.map((c: any) => c.textContent).join(""); }
-    remove() {} scrollIntoView() {} focus() {} closest() { return null; }
+    remove() {} scrollIntoView() {} focus() { focusLog.push(this.attrs.id ?? ""); } closest() { return null; }
   }
   const make = (tag: string) => { const e = new E(); e.tagName = tag; return e; };
   const all = (n: any, out: E[] = []): E[] => { if (n instanceof E) { out.push(n); n.children.forEach((c) => all(c, out)); } return out; };
@@ -45,5 +46,5 @@ export async function runMeeting(h: Harness, jar: any, o: { hash?: string; src?:
   /** type into the fields, then send the form that holds the button (or press the button) */
   const press = async (id: string) => { const b = must(id); const form = all(app).find((e) => e.tagName === "form" && all(e).includes(b)); if (form && b.attrs.type === "submit") await fire(form, "submit"); else await fire(b, "click"); };
   const step = (key: string) => by("step-" + key)?.textContent ?? "";
-  return { app, all: () => all(app), calls, by, must, set, press, fire, settle, step, text: () => app.textContent };
+  return { app, focusLog, body: doc.body, all: () => all(app), calls, by, must, set, press, fire, settle, step, text: () => app.textContent };
 }

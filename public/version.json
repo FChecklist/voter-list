@@ -9,7 +9,7 @@
       "version": "0.22.0",
       "commit": "a3c6c9c",
       "releasedAt": null,
-      "notes": "Meetings (still dark, not live): stepwise screens for the organiser team at /meeting/ (MT-13, first slice). One page with ten steps: set up, agenda, rules, notice, attendance and opening, motions, result, minutes, signatures and close. Each step says Not started, In progress, Done or Blocked with the reason in plain words; a step opens only when the server's own facts allow it, and a refusal from the server is shown word for word. Only the existing Meetings addresses and sign-in are used: no server change, no new migration, no new dependency. An Organizer sees every action; a co-organizer sees only what the server lets a co-organizer do. Open items are listed on the page and in docs/MEETINGS.md."
+      "notes": "Meetings (still dark, not live): stepwise screens for the organiser team at /meeting/ (MT-13, first slice). One page with ten steps: set up, agenda, rules, notice, attendance and opening, motions, result, minutes, signatures and close. Each step says Not started, In progress, Done or Blocked with the reason in plain words; a step opens only when the server's own facts allow it, and a refusal from the server is shown word for word. Only the existing Meetings addresses and sign-in are used: no server change, no new migration, no new dependency. An Organizer sees every action; a co-organizer sees only what the server lets a co-organizer do. Open items are listed on the page and in docs/MEETINGS.md. The page asks a second time, naming the meeting, before the notice or the signers' e-mails go out and before closing; any approved voter can be chosen to move or second a motion."
     },
     {
       "version": "0.21.0",

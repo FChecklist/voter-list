@@ -13,7 +13,8 @@ Meetings (MT-13, first slice, still dark): the stepwise screens for the organise
 - **Roles**: the Organizer sees every action; a co-organizer sees only the run of the meeting (motions, counts, minutes). The server refuses the rest whatever the page shows.
 - **Safety**: same strict policy as every page, no inline script, every value shown as text, no third party, no e-mail ID, code or link of a signer on the page.
 - **Open items**: withdrawing and re-sending a notice, postponing, adjourning, declaring an interest, secret ballot, follow-up actions, the public page, Hindi lines. Listed in `docs/MEETINGS.md`.
-- Tests: `test/meeting-screens.test.ts` (the page against the real handler; blocked states; roles; another list; the gate display shown falsifiable).
+- **Audit fixes (same version)**: a second step (naming the meeting, saying it cannot be taken back on this page, with a way back) before the notice or the signing e-mails go out and before closing; any approved voter can be chosen as mover or seconder (search and paging on the existing records address); list and meeting switches start the per-list and per-meeting state again; a saved change with a failed reload is reported as saved, with a reload button and no resubmittable form; focus stays on the current step, the status region is persistent, typed text in other open forms survives a redraw; the Notice step is not Done for a cancelled meeting.
+- Tests: `test/meeting-screens.test.ts` (the page against the real handler; blocked states; roles; another list; the gate display shown falsifiable) and `test/meeting-screens-second-step.test.ts` (the audit fixes).
 
 ## 0.21.0 - not deployed yet (IST)
 
