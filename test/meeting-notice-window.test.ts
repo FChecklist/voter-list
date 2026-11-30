@@ -308,14 +308,14 @@ describe("who was entitled to each notice, and what happened to the e-mail", () 
     const mid = await draft(w, "2026-11-25T18:00");
     need(await notice(w, mid), 201);
     const ids = (w.h.raw.query("SELECT id FROM mtg_notice_recipients ORDER BY id").all() as { id: number }[]).map((x) => x.id);
-    w.h.raw.query("UPDATE mtg_notice_recipients SET status = 'sent' WHERE id = ?").run(ids[0]);
-    w.h.raw.query("UPDATE mtg_notice_recipients SET status = 'failed' WHERE id = ?").run(ids[1]);
+    w.h.raw.query("UPDATE mtg_notice_recipients SET status = 'sent' WHERE id = ?").run(ids[0]!);
+    w.h.raw.query("UPDATE mtg_notice_recipients SET status = 'failed' WHERE id = ?").run(ids[1]!);
     expect((await w.h.call("GET", `${w.base}/${mid}/notice-recipients`, undefined, w.jar)).json.delivery).toEqual({ entitled: 3, sent: 1, failed: 1, notAttempted: 1 });
-    expect(() => w.h.raw.query("UPDATE mtg_notice_recipients SET status = 'failed' WHERE id = ?").run(ids[0])).toThrow(/append-only/);
-    expect(() => w.h.raw.query("UPDATE mtg_notice_recipients SET voter_id = 'other' WHERE id = ?").run(ids[2])).toThrow(/append-only/);
-    expect(() => w.h.raw.query("UPDATE mtg_notice_recipients SET status = 'bounced' WHERE id = ?").run(ids[2])).toThrow();
-    expect(() => w.h.raw.query("DELETE FROM mtg_notice_recipients WHERE id = ?").run(ids[2])).toThrow(/append-only/);
-    expect(() => w.h.raw.query("INSERT INTO mtg_notice_recipients (society_id, meeting_id, version, voter_id, at) SELECT society_id, meeting_id, version, voter_id, at FROM mtg_notice_recipients WHERE id = ?").run(ids[2])).toThrow(/UNIQUE/);
+    expect(() => w.h.raw.query("UPDATE mtg_notice_recipients SET status = 'failed' WHERE id = ?").run(ids[0]!)).toThrow(/append-only/);
+    expect(() => w.h.raw.query("UPDATE mtg_notice_recipients SET voter_id = 'other' WHERE id = ?").run(ids[2]!)).toThrow(/append-only/);
+    expect(() => w.h.raw.query("UPDATE mtg_notice_recipients SET status = 'bounced' WHERE id = ?").run(ids[2]!)).toThrow();
+    expect(() => w.h.raw.query("DELETE FROM mtg_notice_recipients WHERE id = ?").run(ids[2]!)).toThrow(/append-only/);
+    expect(() => w.h.raw.query("INSERT INTO mtg_notice_recipients (society_id, meeting_id, version, voter_id, at) SELECT society_id, meeting_id, version, voter_id, at FROM mtg_notice_recipients WHERE id = ?").run(ids[2]!)).toThrow(/UNIQUE/);
     const pub = await w.h.call("GET", `/api/v/${w.slug}/meetings/${mid}`); // private meeting: nothing shown at all
     expect(pub.status).toBe(404);
   });
