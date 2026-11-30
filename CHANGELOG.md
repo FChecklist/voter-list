@@ -2,6 +2,19 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.22.0 - not deployed yet (IST)
+
+The commit field names `a3c6c9c`, the parent of the commit that bumped the version. Release date: blank until it is deployed.
+
+Meetings (MT-13, first slice, still dark): the stepwise screens for the organiser team at `/meeting/`. No server change, no migration, no new dependency.
+
+- **One page, ten steps**: set up, agenda, rules (with the line to verify with a local lawyer), notice, attendance and opening (a link to the Attendance screen), motions (move, type the counts or open and close an online vote, withdraw), result, minutes, signatures on the result, close.
+- **Statuses**: Not started, In progress, Done, or Blocked with the reason in plain words. The status comes only from facts the server returned; a refusal from the server is shown as it is and the step is marked Blocked with it. A step not reachable yet has no button.
+- **Roles**: the Organizer sees every action; a co-organizer sees only the run of the meeting (motions, counts, minutes). The server refuses the rest whatever the page shows.
+- **Safety**: same strict policy as every page, no inline script, every value shown as text, no third party, no e-mail ID, code or link of a signer on the page.
+- **Open items**: withdrawing and re-sending a notice, postponing, adjourning, declaring an interest, secret ballot, follow-up actions, the public page, Hindi lines. Listed in `docs/MEETINGS.md`.
+- Tests: `test/meeting-screens.test.ts` (the page against the real handler; blocked states; roles; another list; the gate display shown falsifiable).
+
 ## 0.21.0 - not deployed yet (IST)
 
 The commit field names `3a98479`, the parent of the commit that bumped the version. Release date: blank until it is deployed.
