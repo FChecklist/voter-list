@@ -1,10 +1,16 @@
 {
   "product": "voter-list",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "4e88547",
+  "commit": "72f51a5",
   "changes": [
+    {
+      "version": "0.14.0",
+      "commit": "72f51a5",
+      "releasedAt": null,
+      "notes": "Elections (still dark, not live): proxy ballots from the proxy register. A person holding an approved, unexpired, unrevoked proxy for an election votes online once for each person they act for, on top of their own vote. Allowed only when the Organizer has set the proxy rules and answered yes to keeping proxy votes on separate ballots; otherwise the election behaves as before. One person is voted for exactly once, by themselves or by one holder, never both: if the person votes first the proxy cannot be used; if the holder voted first the person is told plainly that they were represented, and that the cast ballot is secret and cannot be taken back (verify with a local lawyer). Revoking or expiry before use stops the proxy; the cap per holder and the barred roles are read from the register at the time of voting. Ballot secrecy is unchanged: no ballot column was added, the register of who voted and the ballot box share no column, nothing links a ballot to a person or a holder, and the signed entry carries no proxy, person or choice. Proxy ballots are reported only as one total, and only when 5 or more were cast; below that they are merged into the online figure everywhere. Cancel, closing time, postponement and the automatic close all apply. The database holds the one-vote rule (migration 0022, apply it before the code). Not built: proxy votes on paper, quorum, per-country proxy rules. Not deployed yet."
+    },
     {
       "version": "0.13.0",
       "commit": "4e88547",
