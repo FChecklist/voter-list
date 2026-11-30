@@ -3,10 +3,11 @@
 //   2 one e-mail ID marks one person in a session, even on several flats        5 no my / mine / your / yours in any text the server builds
 //   3 the co-organizer's view (CSV, find box, page label)                        6 a failed first load shows a kind error with a retry
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import * as EM from "../src/error-messages";
 import { zipStored } from "../src/vendor/zip";
 import { enrolVoter, makeHarness, newList, waiting } from "./harness";
-import { ALLOWED_SENTENCE, callLiterals, filesUnder, pageTexts, possessivesIn, read, sentences, stringLiterals } from "./scan";
+import { ALLOWED_SENTENCE, callLiterals, filesUnder, isPinnedVendored, pageTexts, possessivesIn, read, sentences, stringLiterals } from "./scan";
 
 // ------------------------------------------------------------------------------------------------------------------ a society with one e-mail ID on two flats
 const START = Date.UTC(2026, 11, 5, 12, 30); // 2026-12-05T18:00 in India
@@ -456,7 +457,8 @@ describe("5. my / mine / your / yours in text the server builds", () => {
   test("no source file or page that builds text for people has one: src, functions, dev server, scripts, scripts of the pages and the pages", () => {
     const files = [...filesUnder("src", /\.ts$/), ...filesUnder("functions", /\.ts$/), "dev.ts", ...filesUnder("scripts", /\.ts$/), ...filesUnder("public", /\.js$/).filter((f) => !f.endsWith("lang/hi.js"))];
     const found: string[] = [];
-    for (const f of files) for (const lit of stringLiterals(read(f))) if (possessivesIn(lit).length) found.push(f + ": " + lit.slice(0, 80));
+    // the vendored signoff library (byte-identical, hash-pinned) is the one exception; its texts never reach a person (meeting-signing.test.ts proves it)
+    for (const f of files.filter((f) => !isPinnedVendored(f, readFileSync(f)))) for (const lit of stringLiterals(read(f))) if (possessivesIn(lit).length) found.push(f + ": " + lit.slice(0, 80));
     for (const f of filesUnder("public", /\.html$/)) for (const t of pageTexts(read(f))) if (possessivesIn(t).length) found.push(f + ": " + t.replace(/\s+/g, " ").slice(0, 80));
     // the release notes are served at /version.json, so every text in the JSON files of public/ is read too
     const strings = (v: unknown): string[] => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(strings) : v && typeof v === "object" ? Object.values(v).flatMap(strings) : []);

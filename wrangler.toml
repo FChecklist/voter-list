@@ -1,6 +1,8 @@
 # Cloudflare Pages + D1 (free tier). NOT deployed by anyone without the owner's go-ahead; see README.md "Deploy".
 name = "voter-list"
 compatibility_date = "2026-10-01"
+# MT-8 (signing of a meeting result): the vendored signoff library uses node:crypto (scrypt for the proofs of the 6-digit codes). Without this flag the Pages build cannot bundle it. The library is loaded only when signing is used.
+compatibility_flags = ["nodejs_compat"]
 pages_build_output_dir = "dist"
 
 [[d1_databases]]

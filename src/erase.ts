@@ -4,6 +4,7 @@
 import { HttpError } from "./auth";
 import { commit, guardChanged, staffActor } from "./audit";
 import { adjournTablesExist, voteTablesExist } from "./meeting-core";
+import { signTablesExist } from "./meeting-signing-store";
 import { proxyTablesExist } from "./proxy-tables";
 import { need, type StaffCtx } from "./store";
 
@@ -30,6 +31,7 @@ export async function eraseList(ctx: StaffCtx, input: { confirm?: string }) {
   const proxyTables = await proxyTablesExist(ctx.env);
   const voteTables = await voteTablesExist(ctx.env);
   const adjournTables = await adjournTablesExist(ctx.env);
+  const signTables = await signTablesExist(ctx.env);
   await commit(ctx.env, sid, [
     db.prepare("UPDATE societies SET erased_at = ?, phase = 'frozen' WHERE id = ? AND erased_at IS NULL").bind(ctx.now, sid), guardChanged(ctx.env, "This list was already erased."),
     db.prepare("DELETE FROM voter_docs WHERE society_id = ?").bind(sid),
@@ -39,6 +41,11 @@ export async function eraseList(ctx: StaffCtx, input: { confirm?: string }) {
     db.prepare("UPDATE voter_events SET before_json = NULL, after_json = NULL, actor_email = '(erased)' WHERE society_id = ?").bind(sid),
     db.prepare("DELETE FROM mail_outbox WHERE to_addr IN (SELECT email FROM voters WHERE society_id = ?)").bind(sid), // notes mailed to voters carry their reason text
     // the Meetings tables, children first; their append-only triggers allow this only because erased_at is set above, in this same batch
+    // the signing of results (migration 0027): the e-mailed links of the signers go first (they are mail to people who may not be voters), then the tables, children first; before 0027 these do not exist, and erasing must still work
+    ...(signTables ? [
+      db.prepare("DELETE FROM mail_outbox WHERE kind = 'sign-invite' AND to_addr IN (SELECT person FROM mtg_sign_invitations WHERE society_id = ?)").bind(sid),
+      ...["mtg_sign_declines", "mtg_sign_rows", "mtg_sign_invitations", "mtg_sign_requests"].map((t) => db.prepare(`DELETE FROM ${t} WHERE society_id = ?`).bind(sid)),
+    ] : []),
     // the votes of Meetings (migration 0024); before it is applied these tables do not exist, and erasing must still work
     ...(voteTables ? ["mtg_vote_cast", "mtg_votes"].map((t) => db.prepare(`DELETE FROM ${t} WHERE society_id = ?`).bind(sid)) : []),
     // the change log and the sitting records of Meetings (migration 0025); before it is applied these tables do not exist, and erasing must still work
@@ -46,6 +53,7 @@ export async function eraseList(ctx: StaffCtx, input: { confirm?: string }) {
     db.prepare("DELETE FROM mtg_results WHERE society_id = ?").bind(sid),
     db.prepare("DELETE FROM mtg_interests WHERE society_id = ?").bind(sid),
     db.prepare("DELETE FROM mtg_motions WHERE society_id = ?").bind(sid),
+    ...(signTables ? [db.prepare("DELETE FROM mtg_result_versions WHERE society_id = ?").bind(sid)] : []), // after the motions and results: deleting them bumps the counter
     db.prepare("DELETE FROM mtg_minutes WHERE society_id = ?").bind(sid),
     db.prepare("DELETE FROM mtg_actions WHERE society_id = ?").bind(sid),
     db.prepare("DELETE FROM mtg_events WHERE society_id = ?").bind(sid),

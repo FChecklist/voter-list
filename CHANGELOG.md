@@ -2,6 +2,22 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.19.0 - not deployed yet (IST)
+
+The commit field names `58bbe80`, the parent of the commit that bumped the version. Release date: blank until it is deployed.
+
+Meetings (MT-8, still dark): the result of a meeting is signed by named persons. Migration `0027_meeting_signing.sql`, additive (four new tables, one small table for the version of the result, and triggers; apply it before the code). Until it is applied the signing addresses answer `not_ready`, the meeting page and the report keep their old shape, and a list can still be erased. **This is an e-mail code confirmation, not a certified electronic signature. Verify with a local lawyer whether it counts as a legal signature.**
+
+- **Asking** (`POST /api/lists/:sid/meetings/:mid/signing`, Organizer only): one to ten e-mail IDs, `threshold` (n of m) and a `deadline`. The e-mails go through the existing outbox (nothing real from a developer machine); outside one the outbox keeps neither the code nor the link token. A request is refused for a meeting that has not begun and for a result with no decided motion. Asking again replaces an earlier request only when nobody answered, the result changed, the deadline passed or the number needed cannot be reached.
+- **Answering** (`POST /api/v/:slug/meetings/:mid/signing/sign` and `/decline`, no sign-in): the link token, the 6-digit code and the e-mail ID. A decline needs a reason. 5 tries a link (claimed by one conditional update before the code is looked at), 30 tries an hour an address, a link of another list or meeting is the same as no link.
+- **FINAL** only when signatures reach the threshold; each signature is a row of the library's hash chain on the fingerprint of the result, and an entry in the signed log in the same database step (hashes and a private code only).
+- **A changed result** makes earlier signatures stale (status `stale`, 0 counted, the link stays usable); asking again restarts. A result that changes while a signature is being checked can never be made final: the database keeps a version counter of the result (bumped by triggers on the meeting fields, the motions and the results, which are all the inputs of the fingerprint), the request keeps the version it was made at, and the signature row, in the same database step as the FINAL mark, is refused if the counter moved; the signer is told the result changed, the attempt stays used, and the status says `stale`. A status that is FINAL for a result that no longer matches shows `mismatch`, never `final`. After FINAL the database refuses any change to the motions, results, votes and agenda items of the meeting, and to the request, its rows and its links.
+- **Status** on `GET /:mid`, `GET /:mid/signing` and the report: counts, "Signer 1..n", reasons of declines, the chain check; never an e-mail ID or a code.
+- **Vendored unchanged:** the signoff library 0.6.1 in `src/vendor/signoff` with `HASHES.sha256` (the very hashes the package lists), pinned in `test/meeting-signing.test.ts`. No new npm dependency. The library uses `node:crypto`, so `wrangler.toml` now sets `compatibility_flags = ["nodejs_compat"]`; the library is loaded only when signing is used.
+- **Not built (open items, `docs/MEETINGS.md`):** a page for the signer, a fresh link for one signer, the code over a second channel, extending a deadline, who may sign, an outside copy of the chain head, a public status line, e-mail delivery events.
+- The two public signing answers read at most 4 KB (413 before parsing). The wording scans leave out exactly the six vendored signoff files while each still has its pinned hash; a test proves no text of the library reaches a person.
+- Tests: `test/meeting-signing.test.ts` (65 tests, including the real race with `Promise.all` and delays for four kinds of change, fixed clocks, including parallel guesses, replay, stale result, another list, after-final changes, erasing with and without the tables, and falsifiability checks).
+
 ## 0.18.1 - not deployed yet (IST)
 
 The commit field names `1a020a9`, the parent of the commit that bumped the version. Release date: blank until it is deployed.

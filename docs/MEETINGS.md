@@ -61,9 +61,12 @@ Staff, under `/api/lists/:sid/meetings`:
 | `POST /:mid/motions/:xid/vote/open`, `/vote/close`, `GET /:mid/motions/:xid/vote` | the open (named, not secret) electronic vote: the Organizer opens and closes it; the team reads it (turnout while open, totals and names after it closes) |
 | `GET` and `POST /:mid/minutes`, `POST /minutes/:vid/accept`, `/approve` | minutes |
 | `GET` and `POST /:mid/actions`, `PATCH /:mid/actions/:aid` | follow-up actions |
-| `GET /:mid/report.json`, `GET /:mid/calendar.ics` | the report; the calendar file |
+| `POST /:mid/signing`, `GET /:mid/signing` | MT-8: the Organizer asks named people to sign the result (`signers`, `threshold`, `deadline`); the status of signing, with no e-mail ID and no code (a co-organizer may read, only the Organizer may ask) |
+| `GET /:mid/report.json`, `GET /:mid/calendar.ics` | the report (it carries the `signing` status once signing was asked); the calendar file |
 
 Members signed in on the list's common link, under `/api/v/:slug/meetings/:mid/motions/:xid/vote`: `GET` shows the motion, the plain words that the vote is not secret and the homes this e-mail ID may vote for; `POST` with `{ choice: "for"|"against"|"abstain", understandsNotSecret: true, rollId? }` puts the vote in (final).
+
+Signers, under `/api/v/:slug/meetings/:mid/signing/sign` and `/decline` (`POST`, no sign-in: the personal link, the code and the e-mail ID the link was made for are the proof; see MT-8 below).
 
 Public, under `/api/v/:slug/meetings` (`GET` only, `noindex`): the list, `/:mid` and `/:mid/calendar.ics`. What shows depends on `visibility`: `private` shows nothing, `notice` shows the notice and the agenda, `all` also shows the decisions (without names) and the latest approved minutes. A person's name, e-mail ID or flat is never on a public page.
 
@@ -165,6 +168,30 @@ Migration `0026_meeting_quorum_rules.sql`, additive (columns only, no new table)
 4. **Changing the basis after the meeting opened.** The pin is made at opening only; a rule changed to weight afterwards leaves the meeting with no quorum figure. The Organizer should set the rule before opening.
 5. **What the law allows for a meeting without a quorum, a repeat quorum or a fallback** differs by law and bye-laws; the system holds the Organizer's numbers and words and checks nothing against any law. Verify with a local lawyer.
 
+## Signing of the result of a meeting (MT-8, first slice, version 0.19.0)
+
+Dark with the rest of Meetings. The migration `0027_meeting_signing.sql` is additive (four new tables, triggers; apply it before the code). Until it is applied the signing addresses answer `not_ready`, the meeting page and the report keep their old shape, and a list can still be erased. **This is an e-mail code confirmation, not a certified electronic signature. Verify with a local lawyer whether it counts as a legal signature where you are.** Nothing here makes a legal claim.
+
+In plain words: once the meeting has begun and at least one motion has a result, the Organizer asks one to ten named people (`signers`, e-mail IDs), says how many signatures are needed (`threshold`, 1 up to the number asked) and a `deadline` (a local date and time, one hour to 30 days away). Each person gets their own e-mail (through the outbox of the product; nothing real is sent from a developer machine) with a personal link and a 6-digit code. They answer at `POST /api/v/:slug/meetings/:mid/signing/sign` with `token` (the `t` value of the link), `code` and `email`, or at `/decline` with the same and a `reason` (3 to 300 letters, no phone number or e-mail ID). The result is **final only when the signatures reach the threshold**; declines do not count.
+
+- **What is signed.** The fingerprint of the result as it is now: the meeting and every motion with its counted result (text, majority, status, counts, outcome, quorum, weight, without-quorum mark), with no name and no e-mail ID. It is worked out again at every answer.
+- **Chain and signed log.** Each answer is a row of the hash chain of the signoff library (person, time, fingerprint, proof of the code, previous hash) and, in the same database step, one entry in the signed log of the list (`meeting.signed`, `meeting.sign_declined`; asking is `meeting.sign_asked`): hashes, counts and a private code only.
+- **A changed result.** If the result changes after the request was made, the answers already given are on an older result: a signer who tries now is told that nothing is signed (the link stays usable), and the status says `stale` with 0 signatures counted. This also holds when the result changes during the moment a signature is being checked: the database keeps a version counter of the result (migration 0027, bumped by triggers on the meeting number, title, kind and start, and on every motion and result of the meeting), the request keeps the version it was made at, and the signature row (and with it the FINAL mark) is written only if the counter has not moved, in the same database step. The signer then gets the stale answer and the attempt stays used. A request marked FINAL whose result does not match shows `mismatch`, never `final`. Asking again makes a new request with new links; the earlier request stays on record, replaced. The Organizer can also ask again when nobody has answered yet, when the deadline has passed, or when the number needed can no longer be reached.
+- **Codes.** A wrong code uses one of the 5 tries of that link; the try is claimed by one conditional update before the code is looked at, so parallel guesses test at most 5 codes. The fifth wrong try pauses the link, even for the right code. An address also has 30 tries an hour (as for sign-in codes). The code is never stored (a slow hash with its own salt) and the link token only as a hash. Outside a developer machine the outbox keeps neither the code nor the token.
+- **After FINAL (the database enforces it).** No motion, result, vote or agenda item of that meeting can be added or changed, the request cannot be changed or replaced, no row can be added, changed or removed, and a used link cannot be given back. The meeting can still be closed; minutes and actions are not part of the result.
+- **What shows.** `GET /:mid` and the report carry `signing` (state, how many of how many, counts, "Signer 1", "Signer 2" with their state, the reason of a decline, the deadline, the chain check) once signing was asked; never an e-mail ID, a code or a token. The public page does not show it yet.
+
+### Open items of MT-8 (not built; each is for the owner to decide)
+
+1. **A page for the signer.** Only the API exists. The link in the e-mail is `/sign/<list link>/<meeting id>?t=...` and no page answers there yet.
+2. **Sending a fresh link to one signer** (a lost or expired message). Today the Organizer asks again, which replaces the request and sends new links to everyone; that is allowed only in the cases above. No reminders.
+3. **The link and the code travel in the same e-mail.** The library suggests a second channel for the code; none is built.
+4. **Extending a deadline** is not built (ask again). The deadline is typed in the local time of the list and every link ends at that moment.
+5. **Who may sign** (members, officers, a role of the meeting) is not decided: any e-mail ID may be asked, up to ten.
+6. **The head hash and the row count live in the same database as the rows.** The library says so itself: someone who can write the whole database could cut off the last rows. The signed log of the list is a second record, but the owner should decide where to keep an outside copy of the head.
+7. **The public page, delivery events of the e-mails, and the legal weight of the confirmation** (verify with a local lawyer) are open. Mail trouble is told to the Organizer only as a count.
+8. **The slow code hash (scrypt) needs the `nodejs_compat` setting** (added to `wrangler.toml`) and some processor time on each answer: try it on the real plan before use.
+
 ## What cannot be changed (the database enforces it, not only the code)
 
 - Agenda items once the meeting is no longer a draft.
@@ -174,6 +201,7 @@ Migration `0026_meeting_quorum_rules.sql`, additive (columns only, no new table)
 - Approved minutes.
 - A result or a vote marked "without a quorum" when the rule for that kind of meeting does not say that business may go on without one.
 - The change log of adjourning and resuming and the record of each ended sitting's attendance session (append-only); a meeting that stops being open or moves its date while a vote is open; an earlier sitting's attendance session, or one created before the latest resume, being linked to a later sitting.
+- Once the result of a meeting is signed and FINAL (MT-8): its motions, results, votes and agenda items, the signing request, every row of the chain and the links already used. Before FINAL a request only takes the next row, or is replaced.
 - Erasing a list removes every meeting record in the same step, as for Attendance. The signed log stays and still verifies; it holds counts, fingerprints and private codes, never a name or an e-mail ID.
 
 ## Limits and choices (accepted, written down)
