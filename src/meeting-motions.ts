@@ -1,18 +1,18 @@
 // Motions of a meeting: moved by one person and seconded by another, voted by a stated method, decided only with a quorum and a named counter,
 // amended by linked motions, withdrawn in the open, and never deleted. The vote counts and who counted are part of the result; the quorum as it stood is kept with it.
 import { HttpError } from "./auth";
-import { commit, guardChanged, guardExists, pseudonym, staffActor } from "./audit";
+import { commit, guardChanged, guardExists, guardMissing, pseudonym, staffActor } from "./audit";
 import { uid } from "./db";
 import { MSG } from "./meeting-messages";
 import {
-  MAJORITY, MAJORITY_WORDS, METHODS, METHOD_WORDS, fingerprintOf, meetingOf, needMeet, noQuorumNext, notErased, oneOf, person, quorumOf, ruleOf, whole, words,
+  MAJORITY, MAJORITY_WORDS, METHODS, METHOD_WORDS, fingerprintOf, meetingOf, needMeet, noQuorumNext, notErased, oneOf, person, quorumOf, ruleOf, voteTablesExist, whole, words,
   type ItemRow, type Majority, type MeetingRow, type Method, type Person,
 } from "./meeting-core";
 import { buildRoll, need, seesFull, type RollLine, type StaffCtx } from "./store";
 import { maskEmail, maskName } from "./vendor/masking";
 
-interface MotionRow { id: string; society_id: string; meeting_id: string; item_id: string; number: number; text: string; mover_voter_id: string; seconder_voter_id: string; majority: Majority; amends_motion_id: string | null; status: "moved" | "withdrawn" | "decided"; withdrawn_reason: string; created_by: string; created_at: number; closed_at: number | null; item_title?: string }
-interface ResultRow { motion_id: string; method: Method; for_count: number; against_count: number; abstain_count: number; counted_by_json: string; quorum_eligible: number; quorum_required: number; quorum_present: number; outcome: "passed" | "not_passed"; note: string; decided_at: number }
+interface MotionRow { id: string; society_id: string; meeting_id: string; item_id: string; number: number; text: string; mover_voter_id: string; seconder_voter_id: string; majority: Majority; amends_motion_id: string | null; secrecy_required?: number; status: "moved" | "withdrawn" | "decided"; withdrawn_reason: string; created_by: string; created_at: number; closed_at: number | null; item_title?: string }
+interface ResultRow { motion_id: string; method: Method; for_count: number; against_count: number; abstain_count: number; counted_by_json: string; quorum_eligible: number; quorum_required: number; quorum_present: number; outcome: "passed" | "not_passed"; note: string; decided_at: number; basis?: "typed" | "counted"; for_weight_milli?: number | null; against_weight_milli?: number | null; abstain_weight_milli?: number | null }
 interface InterestRow { motion_id: string; voter_id: string; note: string; declared_at: number }
 type Input = Record<string, unknown>;
 const asInput = (v: unknown): Input => (v && typeof v === "object" && !Array.isArray(v) ? (v as Input) : {});
@@ -46,11 +46,13 @@ export async function motionsOf(ctx: Pick<StaffCtx, "env" | "society" | "role">,
     const r = rs.get(x.id);
     const counted = r ? (JSON.parse(r.counted_by_json) as Person[]).map((p) => ({ name: full ? p.name : maskName(p.name), email: full ? p.email : maskEmail(p.email) })) : [];
     return {
-      id: x.id, n: x.number, itemId: x.item_id, itemTitle: x.item_title ?? "", text: x.text, majority: x.majority, majorityText: MAJORITY_WORDS[x.majority], status: x.status, statusText: STATUS_WORDS[x.status],
+      id: x.id, n: x.number, itemId: x.item_id, itemTitle: x.item_title ?? "", text: x.text, majority: x.majority, majorityText: MAJORITY_WORDS[x.majority], secretBallot: !!x.secrecy_required, status: x.status, statusText: STATUS_WORDS[x.status],
       mover: { voterId: x.mover_voter_id, name: shownName(roll, x.mover_voter_id, full) }, seconder: { voterId: x.seconder_voter_id, name: shownName(roll, x.seconder_voter_id, full) },
       amends: x.amends_motion_id ? numberOf.get(x.amends_motion_id) ?? null : null, withdrawnReason: x.withdrawn_reason, movedAt: x.created_at, closedAt: x.closed_at,
       interests: ins.filter((i) => i.motion_id === x.id).map((i) => ({ name: shownName(roll, i.voter_id, full), note: i.note, declaredAt: i.declared_at })),
       result: r ? {
+        basis: r.basis ?? "typed", basisText: (r.basis ?? "typed") === "counted" ? "Counted from the votes" : "Typed in (counted by people)",
+        ...(r.basis === "counted" ? { weight: { for: r.for_weight_milli ?? 0, against: r.against_weight_milli ?? 0, abstain: r.abstain_weight_milli ?? 0, unit: "thousandths" } } : {}),
         method: r.method, methodText: METHOD_WORDS[r.method], for: r.for_count, against: r.against_count, abstain: r.abstain_count, outcome: r.outcome, outcomeText: OUTCOME_WORDS[r.outcome],
         quorum: { eligible: r.quorum_eligible, required: r.quorum_required, present: r.quorum_present }, countedBy: counted, note: r.note, decidedAt: r.decided_at,
       } : null,
@@ -90,6 +92,9 @@ export async function moveMotion(ctx: StaffCtx, meetingId: string, raw: unknown)
   if (item.kind !== "decision") throw new HttpError(409, MSG.notDecision, "not_decision");
   const text = words(input.text, "the motion", 2, 1000);
   const majority = oneOf(input.majority, MAJORITY, MSG.badMajority);
+  if (input.secretBallot !== undefined && typeof input.secretBallot !== "boolean") throw new HttpError(400, MSG.badSecretFlag, "bad_value");
+  const secret = input.secretBallot === true;
+  if (secret && !(await voteTablesExist(ctx.env))) throw new HttpError(409, MSG.votesNotReady, "not_ready");
   const roll = await rollOf(ctx);
   const moverId = String(input.moverVoterId ?? "").slice(0, 60), seconderId = String(input.seconderVoterId ?? "").slice(0, 60);
   const mover = roll.get(moverId), seconder = roll.get(seconderId);
@@ -103,7 +108,7 @@ export async function moveMotion(ctx: StaffCtx, meetingId: string, raw: unknown)
     if (amends.amends_motion_id) throw new HttpError(409, MSG.oneLevel, "one_level");
     if (amends.item_id !== item.id) throw new HttpError(409, MSG.amendOther, "amend_other");
   }
-  const fp = await fingerprintOf({ text, item: item.id, majority, mover: moverId, seconder: seconderId, amends: amends?.id ?? null });
+  const fp = await fingerprintOf({ text, item: item.id, majority, mover: moverId, seconder: seconderId, amends: amends?.id ?? null, ...(secret ? { secretBallot: true } : {}) }); // an old motion has no such field, so its fingerprint is as it was
   const pid = await pseudonym(ctx.env, ctx.email);
   for (let attempt = 0; ; attempt++) {
     const id = uid("mot");
@@ -111,9 +116,9 @@ export async function moveMotion(ctx: StaffCtx, meetingId: string, raw: unknown)
       await commit(ctx.env, ctx.society.id, [
         guardExists(ctx.env, MSG.needMotionOpen, "SELECT 1 FROM mtg_meetings WHERE id = ? AND status = 'open'", m.id),
         ...(amends ? [guardExists(ctx.env, MSG.amendDone, "SELECT 1 FROM mtg_motions WHERE id = ? AND status = 'moved'", amends.id)] : []),
-        ctx.env.DB.prepare("INSERT INTO mtg_motions (id, society_id, meeting_id, item_id, number, text, mover_voter_id, seconder_voter_id, majority, amends_motion_id, status, withdrawn_reason, created_by, created_at) SELECT ?, ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, ?, ?, ?, ?, 'moved', '', ?, ? FROM mtg_motions WHERE meeting_id = ?")
+        ctx.env.DB.prepare("INSERT INTO mtg_motions (id, society_id, meeting_id, item_id, number, text, mover_voter_id, seconder_voter_id, majority, amends_motion_id, status, withdrawn_reason, created_by, created_at" + (secret ? ", secrecy_required" : "") + ") SELECT ?, ?, ?, ?, COALESCE(MAX(number), 0) + 1, ?, ?, ?, ?, ?, 'moved', '', ?, ?" + (secret ? ", 1" : "") + " FROM mtg_motions WHERE meeting_id = ?")
           .bind(id, ctx.society.id, m.id, item.id, text, moverId, seconderId, majority, amends?.id ?? null, pid, ctx.now, m.id),
-      ], "motion.moved", await actorOf(ctx), { meeting: m.id, motion: id, item: item.id, majority, amends: amends?.id ?? null, mover: await voterCode(ctx, mover), seconder: await voterCode(ctx, seconder), fingerprint: fp }, ctx.now);
+      ], "motion.moved", await actorOf(ctx), { meeting: m.id, motion: id, item: item.id, majority, amends: amends?.id ?? null, mover: await voterCode(ctx, mover), seconder: await voterCode(ctx, seconder), fingerprint: fp, ...(secret ? { secretBallot: true } : {}) }, ctx.now);
       return { motion: await viewOne(ctx, m, id) };
     } catch (e) {
       // two motions moved at the same moment can pick the same number: the loser takes the next one
@@ -131,7 +136,9 @@ export async function withdrawMotion(ctx: StaffCtx, meetingId: string, motionId:
   if (m.status !== "open" && m.status !== "adjourned") throw new HttpError(409, MSG.notRunning, "not_running");
   const x = await oneMotion(ctx, m, motionId);
   if (x.status !== "moved") throw new HttpError(409, MSG.motionDone, "motion_done");
+  const votes = await voteTablesExist(ctx.env); // a vote still open for a withdrawn motion is ended with it: nothing is counted
   const seq = await commit(ctx.env, ctx.society.id, [
+    ...(votes ? [ctx.env.DB.prepare("UPDATE mtg_votes SET state = 'void', closed_by = ?, closed_at = ? WHERE motion_id = ? AND state = 'open'").bind(await pseudonym(ctx.env, ctx.email), ctx.now, x.id)] : []),
     ctx.env.DB.prepare("UPDATE mtg_motions SET status = 'withdrawn', withdrawn_reason = ?, closed_at = ? WHERE id = ? AND status = 'moved'").bind(reason, ctx.now, x.id), guardChanged(ctx.env, MSG.motionDone),
     ctx.env.DB.prepare("UPDATE mtg_motions SET status = 'withdrawn', withdrawn_reason = ?, closed_at = ? WHERE amends_motion_id = ? AND status = 'moved'").bind("The motion it amends was withdrawn.", ctx.now, x.id),
   ], "motion.withdrawn", await actorOf(ctx), { meeting: m.id, motion: x.id, n: x.number, reason }, ctx.now);
@@ -173,6 +180,7 @@ export async function recordResult(ctx: StaffCtx, meetingId: string, motionId: s
   if (x.status !== "moved") throw new HttpError(409, MSG.motionDone, "motion_done");
   const pending = (await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM mtg_motions WHERE amends_motion_id = ? AND status = 'moved'").bind(x.id).first<{ n: number }>())?.n ?? 0;
   if (pending) throw new HttpError(409, MSG.amendmentsFirst, "amendments_first");
+  if ((await voteTablesExist(ctx.env)) && (await ctx.env.DB.prepare("SELECT 1 AS x FROM mtg_votes WHERE motion_id = ?").bind(x.id).first())) throw new HttpError(409, MSG.voteElsewhere, "vote_counted"); // typed counts and counted votes are never mixed on one motion
   const method = oneOf(input.method, METHODS, MSG.badMethod);
   const forCount = counted(input.for), againstCount = counted(input.against), abstainCount = counted(input.abstain === undefined ? 0 : input.abstain);
   const note = words(input.note, "the note", 2, 200, true);
@@ -190,6 +198,7 @@ export async function recordResult(ctx: StaffCtx, meetingId: string, motionId: s
   const pid = await pseudonym(ctx.env, ctx.email);
   const seq = await commit(ctx.env, ctx.society.id, [
     guardExists(ctx.env, MSG.needMotionOpen, "SELECT 1 FROM mtg_meetings WHERE id = ? AND status = 'open'", m.id),
+    ...((await voteTablesExist(ctx.env)) ? [guardMissing(ctx.env, MSG.voteElsewhere, "SELECT 1 FROM mtg_votes WHERE motion_id = ?", x.id)] : []),
     guardExists(ctx.env, MSG.amendmentsFirst, "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM mtg_motions WHERE amends_motion_id = ? AND status = 'moved')", x.id),
     ctx.env.DB.prepare("UPDATE mtg_motions SET status = 'decided', closed_at = ? WHERE id = ? AND status = 'moved'").bind(ctx.now, x.id), guardChanged(ctx.env, MSG.motionDone),
     ctx.env.DB.prepare("INSERT INTO mtg_results (motion_id, society_id, meeting_id, method, for_count, against_count, abstain_count, counted_by_json, quorum_eligible, quorum_required, quorum_present, outcome, note, decided_at, decided_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")

@@ -159,3 +159,13 @@ export const ROLE_WORDS: Record<string, string> = { chair: "Chair", secretary: "
 /** A named person of a meeting. The Organizer sees the name and e-mail ID; a co-organizer sees them masked. */
 export const viewPerson = (p: PersonRow, full: boolean) => ({ role: p.role, roleText: ROLE_WORDS[p.role] ?? p.role, name: full ? p.name : maskName(p.name), email: full ? p.email : maskEmail(p.email), addedAt: p.added_at });
 export const viewItem = (i: ItemRow, n: number) => ({ id: i.id, n, title: i.title, note: i.note, kind: i.kind, kindText: i.kind === "decision" ? "For decision" : "For information", minutes: i.minutes });
+
+/** Code may be deployed a moment before migration 0024 is applied (the vote tables). Until then nothing about votes exists, and the older Meetings features and the erasing of a list must go on working.
+ *  A positive answer is remembered for that database, because tables do not go away; a negative one is asked again every time. */
+const voteSeen = new WeakSet<object>();
+export async function voteTablesExist(env: Env): Promise<boolean> {
+  if (voteSeen.has(env.DB)) return true;
+  const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('mtg_votes', 'mtg_vote_cast')").first<{ n: number }>();
+  if ((r?.n ?? 0) === 2) voteSeen.add(env.DB);
+  return voteSeen.has(env.DB);
+}

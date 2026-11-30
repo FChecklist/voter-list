@@ -200,7 +200,7 @@ route("POST", "/api/lists/:sid/team/organizer", async (r) => { const b = await r
 route("DELETE", "/api/lists/:sid/team/:email", async (r) => json(await lists.removeHost(await staff(r), (() => { try { return decodeURIComponent(r.params.email!); } catch { throw new HttpError(400, "That e-mail ID could not be read.", "bad_email"); } })())));
 
 // meetings (dark unless MEETINGS_ENABLED is "1"): the addresses are in meeting-routes.ts
-mountMeetings({ route, json, file, staff, slug: slugList, publicCache: PUBLIC_CACHE });
+mountMeetings({ route, json, file, staff, voter, slug: slugList, publicCache: PUBLIC_CACHE });
 
 // attendance sessions (Voter List or uploaded list): create, list, open, mark present, close
 route("POST", "/api/lists/:sid/attendance/sessions", async (r) => json(await attendance.createSession(await staffAny(r), await r.body()), 201));

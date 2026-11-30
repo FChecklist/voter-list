@@ -57,10 +57,13 @@ Staff, under `/api/lists/:sid/meetings`:
 | `GET /:mid/notice-recipients?version=N`, `POST /:mid/notice-board` | who was entitled to a notice version and the state of the e-mail (all `not_attempted` today); record by hand that the notice was posted on the notice board |
 | `POST /:mid/open`, `/adjourn`, `/resume`, `/close`, `/points` | the run of the meeting |
 | `GET /:mid/quorum`, `GET /:mid/decisions` | the quorum now; the motions with results and interests |
-| `POST /:mid/motions`, `/motions/:xid/withdraw`, `/interests`, `/result` | motions |
+| `POST /:mid/motions`, `/motions/:xid/withdraw`, `/interests`, `/result` | motions (a motion can be moved with `secretBallot: true` when the bye-laws need a secret ballot for it) |
+| `POST /:mid/motions/:xid/vote/open`, `/vote/close`, `GET /:mid/motions/:xid/vote` | the open (named, not secret) electronic vote: the Organizer opens and closes it; the team reads it (turnout while open, totals and names after it closes) |
 | `GET` and `POST /:mid/minutes`, `POST /minutes/:vid/accept`, `/approve` | minutes |
 | `GET` and `POST /:mid/actions`, `PATCH /:mid/actions/:aid` | follow-up actions |
 | `GET /:mid/report.json`, `GET /:mid/calendar.ics` | the report; the calendar file |
+
+Members signed in on the list's common link, under `/api/v/:slug/meetings/:mid/motions/:xid/vote`: `GET` shows the motion, the plain words that the vote is not secret and the homes this e-mail ID may vote for; `POST` with `{ choice: "for"|"against"|"abstain", understandsNotSecret: true, rollId? }` puts the vote in (final).
 
 Public, under `/api/v/:slug/meetings` (`GET` only, `noindex`): the list, `/:mid` and `/:mid/calendar.ics`. What shows depends on `visibility`: `private` shows nothing, `notice` shows the notice and the agenda, `all` also shows the decisions (without names) and the latest approved minutes. A person's name, e-mail ID or flat is never on a public page.
 
@@ -79,6 +82,30 @@ Still dark. Migration `0023_meeting_notice_window.sql` (apply it before the code
 **Who was entitled, and the e-mail.** When a notice version is made (a notice, a postponement or a cancellation), one row is kept for each person on the roll with an e-mail ID at that moment, in the same step as the notice. The row holds the voter's id and a status: `sent`, `failed` or `not_attempted`. **Meetings sends no e-mail today, so every row says `not_attempted` ("Not sent: Meetings does not send e-mail yet"), and nothing was added that sends.** The existing mail path, its switches and its daily caps are not touched and not turned on. The statuses `sent` and `failed` exist for the day a send is built on that path; a row can move once, from `not_attempted` to one of them, and cannot be deleted. The team reads the list at `GET /:mid/notice-recipients?version=N` (the Organizer sees names and e-mail IDs, a co-organizer sees them masked) and the counts (`entitled`, `sent`, `failed`, `notAttempted`) in `GET /:mid`. The public meeting page carries the counts only, never a name or an e-mail ID.
 
 **Posted on the notice board** (`POST /:mid/notice-board` with `postedOn`, a date `YYYY-MM-DD`): the Organizer records by hand that the current notice was put on the notice board. The date is kept with who recorded it (the Organizer's e-mail ID, shown to the team, masked for a co-organizer, never public; the signed log holds only a private code). The date cannot be in the future, before the day the notice was issued, or after the day of the meeting, and there must be a notice out. A second posting is another record; none is changed or deleted. This is a record only: it does not count towards the notice period, and nothing checks the board.
+
+## Open (named, not secret) votes inside a meeting (MT-2, first slice, version 0.16.0)
+
+Migration `0024_meeting_votes.sql` (additive; apply it before the code). Until it is applied the new addresses answer "not ready" and nothing older changes, and erasing a list still works.
+
+- **Opening.** Only the Organizer, only while the meeting is open, only for a motion still waiting for a result with no amendment pending, only when the existing quorum check for that meeting says the quorum is met (the same check as for a typed result). If the quorum cannot be worked out (no rule, no attendance link, the attendance service set up wrongly) it is refused. One motion has its vote open at a time in a meeting (the database says so as well). A motion has one vote only: once closed it is not opened again. A motion marked `secretBallot` is refused an open vote.
+- **Who votes.** A person signed in on the list's link whose e-mail ID is on the **newest final (frozen) voter list** as someone who may vote. That list is pinned to the vote when it opens. One vote for each line of that list and motion, final, also when sent many times at once. A person with a declared interest on the motion is kept out. An e-mail ID that stands for more than one home says which with `rollId`.
+- **Weight.** As the final list defines it: the weight on the list for that home when the list gives unequal weight, otherwise one whole vote. Kept with each vote in thousandths.
+- **Said before the vote.** `GET` shows, and a refusal repeats, "This vote is not secret"; the vote is taken only with `understandsNotSecret: true`.
+- **Counting.** Nothing is added up while the vote is open (the team sees only how many have voted). When the Organizer closes it, the server adds up the weights, the same majority rule as a typed result decides, and the motion is decided with the result marked **counted from votes** (`basis: "counted"`, with the weights). A typed result (a show of hands) is marked `typed`. The two cannot be mixed on one motion: a motion with a vote refuses typed counts (also inside the guarded batch), and a motion with a typed result cannot be opened for a vote. Closing needs the quorum again.
+- **Seen by.** The Organizer sees who voted which way once the vote closes; a co-organizer sees names masked; the public page shows the totals only, and only after the vote closes (an open vote shows nothing).
+- **Withdrawing** a motion ends its open vote; nothing is counted.
+- **Signed log.** `vote.opened`, `vote.cast` (private code, choice and weight, marked `secret: false`) and `vote.closed` (the counts).
+
+### Open items of MT-2 (not built; each is for the owner to decide)
+
+1. **Secret ballots** (sealed choices, a separate register of who voted, receipts). Not built. A motion marked `secretBallot` is refused an open vote and its result is typed in as before. See `docs/ELECTIONS.md` for the secrecy design to reuse.
+2. **Proxy votes.** Not built; a member votes only for the home on their own e-mail ID.
+3. **Offline sealed ballots** (paper, in the hall). Not built.
+4. **Recorded vote on request** (a member asks that the name of each person be recorded on a show of hands). Not built.
+5. **Who marks a motion as needing a secret ballot** is the person who moves it (`secretBallot: true`); a rule that marks a whole kind of meeting is not built. Verify with a local lawyer which motions need a secret ballot.
+6. **Quorum is counted in people** (as before), not by weight; a weighted quorum is not built.
+7. The vote has no closing time of its own; the Organizer closes it. An adjourned meeting keeps its vote open but takes no votes until it resumes.
+8. No screen for members yet (API only, like the rest of Meetings).
 
 ### Open items of MT-4 (not built; each is for the owner to decide)
 
@@ -149,7 +176,7 @@ Still dark. Migration `0023_meeting_notice_window.sql` (apply it before the code
 ## For developers
 
 - Files: `migrations/*_meetings.sql` (tables, indexes and triggers all start with `mtg_`), `src/meeting-core.ts` (shared checks, quorum, the dark switch and the role table), `src/meetings.ts` (rules, meeting, agenda, notice, the run), `src/meeting-motions.ts`, `src/meeting-minutes.ts`, `src/meeting-report.ts`, `src/meeting-routes.ts` (the addresses, mounted from `handler.ts` in three lines), `src/meeting-messages.ts` (every message people can read).
-- Audit entry types: `meeting.*`, `motion.*`, `minutes.*`, `action.*`. Payloads hold ids, counts, fingerprints and private codes only.
+- Audit entry types: `meeting.*`, `motion.*`, `vote.*`, `minutes.*`, `action.*`. Payloads hold ids, counts, fingerprints and private codes only.
 - Notice fingerprint: SHA-256 of the canonical snapshot kept in the notice row, so anyone can recompute it.
 - Tests: `test/meetings.test.ts`. They run on the same migrations as production, so the triggers are real.
 - The migration is `migrations/0017_meetings.sql` (it was 0012 before the merge with Attendance and Results, which use 0012 to 0016). Elections, merged after it, is `migrations/0018_elections.sql` (it was 0012 before its merge too). Nothing depends on the number.

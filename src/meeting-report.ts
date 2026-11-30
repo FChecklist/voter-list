@@ -6,7 +6,7 @@ import type { Env } from "./db";
 import { msToLocal } from "./lists";
 import { MSG } from "./meeting-messages";
 import {
-  MAJORITY_WORDS, METHOD_WORDS, MODE_WORDS, STATUS_WORDS, TYPE_WORDS, fingerprintOf, itemsOf, meetingOf, noControls, notErased, peopleOf, quorumOf, ruleOf, tzText, viewItem, viewMeeting, viewPerson,
+  MAJORITY_WORDS, METHOD_WORDS, MODE_WORDS, STATUS_WORDS, TYPE_WORDS, fingerprintOf, itemsOf, meetingOf, noControls, notErased, peopleOf, quorumOf, ruleOf, tzText, viewItem, voteTablesExist, viewMeeting, viewPerson,
   type ItemRow, type MeetingRow, type NoticeRow,
 } from "./meeting-core";
 import { actionsOfMeeting, minutesOfMeeting, viewAction, viewMinutes } from "./meeting-minutes";
@@ -23,7 +23,7 @@ export async function publicMeetings(env: Env, society: SocietyRow) {
   return { list: society.name, meetings: rs.map((m) => publicFacts(m, society.tz_offset_min)) };
 }
 
-interface PublicDecision { number: number; text: string; majority: keyof typeof MAJORITY_WORDS; status: string; withdrawn_reason: string; item_title: string; method: keyof typeof METHOD_WORDS | null; for_count: number | null; against_count: number | null; abstain_count: number | null; outcome: string | null; quorum_eligible: number | null; quorum_required: number | null; quorum_present: number | null }
+interface PublicDecision { basis?: "typed" | "counted" | null; for_weight_milli?: number | null; against_weight_milli?: number | null; abstain_weight_milli?: number | null; number: number; text: string; majority: keyof typeof MAJORITY_WORDS; status: string; withdrawn_reason: string; item_title: string; method: keyof typeof METHOD_WORDS | null; for_count: number | null; against_count: number | null; abstain_count: number | null; outcome: string | null; quorum_eligible: number | null; quorum_required: number | null; quorum_present: number | null }
 
 export async function publicMeeting(env: Env, society: SocietyRow, id: string) {
   const m = await meetingOf(env, society.id, id);
@@ -37,10 +37,10 @@ export async function publicMeeting(env: Env, society: SocietyRow, id: string) {
     agenda: (await itemsOf(env, m.id)).map((i, k) => ({ n: k + 1, title: i.title, note: i.note, kindText: i.kind === "decision" ? "For decision" : "For information", minutes: i.minutes })),
   };
   if (m.visibility === "all") {
-    const rs = (await env.DB.prepare("SELECT x.number, x.text, x.majority, x.status, x.withdrawn_reason, i.title AS item_title, r.method, r.for_count, r.against_count, r.abstain_count, r.outcome, r.quorum_eligible, r.quorum_required, r.quorum_present FROM mtg_motions x JOIN mtg_items i ON i.id = x.item_id LEFT JOIN mtg_results r ON r.motion_id = x.id WHERE x.meeting_id = ? AND x.status <> 'moved' ORDER BY x.number").bind(m.id).all<PublicDecision>()).results;
+    const rs = (await env.DB.prepare("SELECT x.number, x.text, x.majority, x.status, x.withdrawn_reason, i.title AS item_title, r.method, r.for_count, r.against_count, r.abstain_count, r.outcome, r.quorum_eligible, r.quorum_required, r.quorum_present" + ((await voteTablesExist(env)) ? ", r.basis, r.for_weight_milli, r.against_weight_milli, r.abstain_weight_milli" : "") + " FROM mtg_motions x JOIN mtg_items i ON i.id = x.item_id LEFT JOIN mtg_results r ON r.motion_id = x.id WHERE x.meeting_id = ? AND x.status <> 'moved' ORDER BY x.number").bind(m.id).all<PublicDecision>()).results;
     out.decisions = rs.map((x) => ({
       n: x.number, itemTitle: x.item_title, text: x.text, majorityText: MAJORITY_WORDS[x.majority], status: x.status, withdrawnReason: x.withdrawn_reason,
-      result: x.outcome ? { methodText: METHOD_WORDS[x.method!], for: x.for_count, against: x.against_count, abstain: x.abstain_count, outcomeText: x.outcome === "passed" ? "Passed" : "Not passed", quorum: { eligible: x.quorum_eligible, required: x.quorum_required, present: x.quorum_present } } : null,
+      result: x.outcome ? { basis: x.basis ?? "typed", basisText: x.basis === "counted" ? "Counted from the votes" : "Typed in (counted by people)", ...(x.basis === "counted" ? { weight: { for: x.for_weight_milli ?? 0, against: x.against_weight_milli ?? 0, abstain: x.abstain_weight_milli ?? 0, unit: "thousandths" } } : {}), methodText: METHOD_WORDS[x.method!], for: x.for_count, against: x.against_count, abstain: x.abstain_count, outcomeText: x.outcome === "passed" ? "Passed" : "Not passed", quorum: { eligible: x.quorum_eligible, required: x.quorum_required, present: x.quorum_present } } : null,
     }));
     const approved = [...(await minutesOfMeeting({ env }, m.id))].reverse().find((r) => r.status === "approved");
     out.minutes = approved ? { version: approved.version, body: approved.body, fingerprint: approved.fingerprint, approvedAt: approved.approved_at } : null;
