@@ -1,6 +1,6 @@
 # Townhall Meetings (first chunks, API only)
 
-Version 0.5.0, work package `th-meetings`. **Dark and not deployed.** There are no screens yet. Every Meetings address answers "Not found." until the owner sets `MEETINGS_ENABLED` to `1`. This page is the help for people and for AI helpers (checkpoints CP-233 and CP-245, as a document; a page for it comes with the screens).
+Version 0.5.0, work package `th-meetings`. **Dark and not deployed.** The only screens are the signer page (`/sign/...`) and the organiser steps page (`/meeting/`, MT-13). Every Meetings address answers "Not found." until the owner sets `MEETINGS_ENABLED` to `1`. This page is the help for people and for AI helpers (checkpoints CP-233 and CP-245, as a document; a page for it comes with the screens).
 
 ## What Meetings does, in plain words
 
@@ -200,6 +200,22 @@ Migration `0028_meeting_sign_open_motion.sql` is additive (four triggers, no tab
 6. **The head hash and the row count live in the same database as the rows.** The library says so itself: someone who can write the whole database could cut off the last rows. The signed log of the list is a second record, but the owner should decide where to keep an outside copy of the head.
 7. **The public page, delivery events of the e-mails, and the legal weight of the confirmation** (verify with a local lawyer) are open. Mail trouble is told to the Organizer only as a count.
 8. **The slow code hash (scrypt) needs the `nodejs_compat` setting** (added to `wrangler.toml`) and some processor time on each answer: try it on the real plan before use.
+
+## The screens for the organiser team (MT-13, first slice, version 0.22.0)
+
+One page, `/meeting/`, for the Organizer and co-organizers. It uses only the Meetings addresses that already exist and the existing sign-in; nothing was added to the server, there is no new migration and no new dependency. The page is dark in the same way as the API: with `MEETINGS_ENABLED` not `1` it shows one plain line ("Meetings is not switched on for this site yet.") and no step.
+
+**The ten steps.** 1 Set up (create the meeting, name the chair and the secretary), 2 Agenda, 3 Rules (notice days and quorum, with the line "Please verify with a local lawyer"), 4 Notice, 5 Attendance and opening (a link to the Attendance screen, the quorum in the server's own words, and the button that opens the meeting), 6 Motions (move a motion; type the counts, or open and close an online vote; withdraw), 7 Result (what was declared), 8 Minutes (draft, mark an AI draft as read by a person, approve at a later meeting), 9 Signatures on the result, 10 Close.
+
+**Statuses.** Each step says one of: Not started, In progress, Done, or Blocked with the reason in plain words. A step that is not reachable yet says "Not started. Opens after ..." and has no button. The status comes only from facts the server returned (the meeting's status, the rule, the quorum, the signing state). When the server refuses an action, the page shows its words as they are, marks that step Blocked with them, keeps what was typed, and leaves the meeting unchanged. The page decides no legal gate: the server remains the authority for the notice period, the quorum, the open motions, the signing and the closing.
+
+**Who sees which buttons.** The Organizer sees every action. A co-organizer reads everything and may move motions, type counts and write minutes (the server's `meetRun`), but sees no button for setting up, rules, notice, signing, closing or approval, and a plain line says why. The server refuses the same calls with 403 whatever the page shows. A list the person does not belong to is never called: a link to another list's meeting opens the person's own list.
+
+**What is not shown.** Signers appear as "Signer 1", "Signer 2" and so on with their state, as the existing status already says; no e-mail ID, code or link is shown (they go only in the signer's e-mail). The chair, the secretary and the people who counted are shown as the existing responses show the same role (masked for a co-organizer).
+
+**Open items (not on the page; the server has most of them).** Withdrawing and re-sending a notice, postponing, cancelling, adjourning and resuming; declaring an interest in a motion; a secret ballot; points of order; follow-up actions; the notice board record and the list of who was sent the notice; editing an agenda item (removing one before the notice is on the page); the public meeting page; the calendar file; the Hindi lines for this page (a native Hindi reader must check them when they come).
+
+**Tests.** `test/meeting-screens.test.ts` runs the page in a very small browser (`test/meeting-page-run.ts`) against the real handler on SQLite with the fixed clock: the whole path from set up to a signed result, a closed meeting and a minutes draft; the blocked states with the server's words (no rule, too early, quorum not met, too many votes, open motions for closing and for signing); the roles; another list; Meetings switched off; and the page files (no inline script, no third party, no tick box, no possessive words, real routes, 44 px controls by the shared style). The gate display is proved falsifiable: the server's answer is changed in flight and the display follows, and a planted page that decides the quorum itself fails the same check.
 
 ## What cannot be changed (the database enforces it, not only the code)
 
