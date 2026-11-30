@@ -1,10 +1,16 @@
 {
   "product": "voter-list",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "1d53e0d",
+  "commit": "93a33be",
   "changes": [
+    {
+      "version": "0.18.0",
+      "commit": "93a33be",
+      "releasedAt": null,
+      "notes": "Meetings (still dark, not live): quorum rules for weight, an adjourned sitting and business without a quorum (MT-3). The Organizer can now type, for each kind of meeting, five optional values: how the quorum is counted (head or weight of the people present out of the weight of the pinned final voter list), a different quorum percent for an adjourned sitting, a fallback minimum number of people for an adjourned sitting, the next step for a meeting without a quorum (shown with every refusal), and an express yes to business going on without a quorum. Nothing typed means exactly the old behaviour. The quorum is worked out again as of now from the attendance of the sitting itself, before each vote opens and when it closes, in whole numbers only. A decision taken without a quorum is marked on the motion, the report, the public page, the vote and the signed log. Migration 0026 (columns only; apply it before the code). Proxy in the quorum and in meeting votes is not built (an open item in docs/MEETINGS.md). Verify with a local lawyer what the law allows."
+    },
     {
       "version": "0.17.0",
       "commit": "1d53e0d",
