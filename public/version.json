@@ -1,10 +1,16 @@
 {
   "product": "voter-list",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "865840d",
+  "commit": "1442cb3",
   "changes": [
+    {
+      "version": "0.25.0",
+      "commit": "1442cb3",
+      "releasedAt": null,
+      "notes": "Meetings page (still dark, not live): one change at a time for the whole /meeting/ page (MT-13 follow-up). While any change is being saved, no second change is sent from any button, form, Enter key or redrawn copy of the page, and the person is told in plain words to wait a moment (shown and announced to screen readers as the page already does); what was typed stays. Reading is never held. A change made of several writes in a row still works. The page is always released after a success, a refusal, a lost connection or a failed refresh. Page change only: no server change, no migration, no new dependency. Not deployed yet."
+    },
     {
       "version": "0.24.0",
       "commit": "865840d",

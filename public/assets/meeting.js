@@ -3,7 +3,17 @@
 // what the server answers, and shows a server refusal word for word as the reason. It decides no legal gate: a step is "not started", "in progress", "done" or "blocked" from
 // facts the server returns (the meeting's status, the rule, the quorum, the signing state), and a button is only drawn for a person whose role may use it.
 (function () {
-  const { el, api } = window.VL;
+  const { el } = window.VL;
+  // One write at a time for the whole page. A disabled button only stops itself; this also stops every other button, form, Enter key and redrawn copy.
+  // Reads (GET) are never held. The count is released in a finally, so a refusal, a dropped connection or a thrown error cannot leave the page stuck.
+  const WAIT = "Please wait a moment. The last change is still being saved. Nothing you typed is lost.";
+  let inflight = 0;
+  const api = async (method, path, body, opts) => {
+    if (method === "GET") return window.VL.api(method, path, body, opts);
+    if (inflight > 0) throw Object.assign(new Error(WAIT), { status: 0, code: "busy" }); // the last line of defence: no second write is ever sent
+    inflight++;
+    try { return await window.VL.api(method, path, body, opts); } finally { inflight--; }
+  };
   const root = document.getElementById("app");
   const S = { me: null, sid: null, mid: null, meetings: [], d: null, motions: [], votes: {}, mins: null, sessions: [], voters: [], open: null, R: {}, live: "", email: "", codeSent: false, st: {}, ask: null, V: null, drafts: {}, drawn: "", lab: {}, clear: null };
   const list = () => (S.me ? S.me.lists.find((l) => l.id === S.sid) || null : null);
@@ -62,6 +72,8 @@
     draw();
   }
   async function reload(msg) { S.R = {}; announce(msg || ""); await loadList(); window.VL.focusStep(S.open); }
+  // True (and says so, gently) when a change is still being saved: the caller then sends nothing and leaves what was typed as it is.
+  const holding = () => { if (S.writing > 0 || inflight > 0) { announce(WAIT, true); return true; } return false; };
   async function signOut() { if (S.writing) { announce("Please wait until the change is saved, then sign out.", true); return; } try { await api("POST", "/api/auth/logout", {}); } catch { /* already out */ } resetList(); S.me = null; S.sid = null; S.mid = null; S.d = null; drawSignIn(); }
   // The change was saved but the page could not be refreshed: say so, offer a reload, and draw no form that could send it a second time.
   function drawSaved(msg, e) {
@@ -80,13 +92,13 @@
       const em = el("input", { id: "em", type: "email", autocomplete: "email", required: true, value: S.email, placeholder: "name@example.com" });
       const btn = el("button", { class: "btn brass big", type: "submit" }, "Send a code"); const cap = window.VL.captcha();
       body.push(el("p", { class: "muted" }, "We will e-mail a 6-digit code. There is no password."),
-        el("form", { on: { submit: async (e) => { e.preventDefault(); err.clear(); S.email = em.value.trim(); await window.VL.busy(btn, async () => { try { await api("POST", "/api/auth/start", { email: S.email, turnstileToken: cap.token() }); S.codeSent = true; drawSignIn(); } catch (x) { err.show(x.message); cap.reset(); } }); } } },
+        el("form", { on: { submit: async (e) => { e.preventDefault(); if (holding()) return; err.clear(); S.email = em.value.trim(); await window.VL.busy(btn, async () => { try { await api("POST", "/api/auth/start", { email: S.email, turnstileToken: cap.token() }); S.codeSent = true; drawSignIn(); } catch (x) { err.show(x.message); cap.reset(); } }); } } },
           el("label", { for: "em" }, "E-mail ID"), em, cap.node, err, el("div", { class: "row" }, btn)));
     } else {
       const cd = el("input", { id: "cd", class: "codebox", type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "14", required: true, placeholder: "000000" });
       const btn = el("button", { class: "btn brass big", type: "submit" }, "Continue");
       body.push(el("p", {}, "If this e-mail ID is set up, a 6-digit code is on its way to ", el("b", {}, maskMail(S.email)), ". It works for 10 minutes."),
-        el("form", { on: { submit: async (e) => { e.preventDefault(); err.clear(); await window.VL.busy(btn, async () => { try { await api("POST", "/api/auth/verify", { email: S.email, code: cd.value }); S.codeSent = false; await boot(); } catch (x) { err.show(x.message); cd.focus(); } }); } } },
+        el("form", { on: { submit: async (e) => { e.preventDefault(); if (holding()) return; err.clear(); await window.VL.busy(btn, async () => { try { await api("POST", "/api/auth/verify", { email: S.email, code: cd.value }); S.codeSent = false; await boot(); } catch (x) { err.show(x.message); cd.focus(); } }); } } },
           el("label", { for: "cd" }, "The code"), cd, err,
           el("div", { class: "row" }, btn, el("button", { class: "btn ghost", type: "button", on: { click: () => { S.codeSent = false; drawSignIn(); } } }, "Use a different e-mail ID"))));
     }
@@ -135,6 +147,7 @@
   };
   // One action: the server decides. A refusal is shown word for word, the step is marked blocked with that reason, and what the person typed stays where it is.
   async function act(key, err, btn, call, done, clear) {
+    if (holding()) return; // a second click, another button, Enter, or a redrawn copy: send nothing, keep what was typed
     err.clear(); S.writing = (S.writing || 0) + 1;
     try { await window.VL.busy(btn, async () => {
       try { await call(); }
