@@ -83,6 +83,7 @@ export function mountMeetings(M: Mount): void {
   // signing of the result (MT-8): the Organizer asks named people; each signer answers with their own link, code and e-mail ID (no sign-in)
   route("POST", "/api/lists/:sid/meetings/:mid/signing", async (r) => { const c = await staff(r); return json(await signing.askSigners(c, mid(r), await r.body(), r.url.origin), 201); });
   route("GET", "/api/lists/:sid/meetings/:mid/signing", async (r) => json(await signing.showSigning(await staff(r), mid(r))));
+  route("POST", "/api/v/:slug/meetings/:mid/signing/view", async (r) => { const s = await slug(r); const x = await signing.showToSigner(r.env, s, mid(r), await r.body(SIGN_BODY_MAX), r.ip, r.now); return json(x.body, x.status, x.headers); }); // the signer's page: the result to be signed, with the link token alone
   for (const action of ["sign", "decline"] as const) route("POST", `/api/v/:slug/meetings/:mid/signing/${action}`, async (r) => { const s = await slug(r); const x = await signing.answer(r.env, s, mid(r), action, await r.body(SIGN_BODY_MAX), r.ip, r.now); return json(x.body, x.status, x.headers); });
 
   // the minutes and the follow-up actions

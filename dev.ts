@@ -28,6 +28,7 @@ Bun.serve({
     if (url.pathname.startsWith("/api/")) return handle(req, env);
     let p = url.pathname;
     if (/^\/v\/[0-9a-f]{16}\/?$/.test(p)) p = "/v/index.html";
+    if (/^\/sign\/[0-9a-f]{16}\/[^/]+\/?$/.test(p)) p = "/sign/index.html"; // the signer page (public/_redirects does the same on Pages)
     if (p.endsWith("/")) p += "index.html";
     const full = normalize(join("public", p));
     if (!full.startsWith("public") || !existsSync(full)) return new Response("Not found", { status: 404 });

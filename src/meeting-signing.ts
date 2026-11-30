@@ -2,15 +2,16 @@
 // The result is FINAL only when the signatures reach the threshold. Each signature is on the fingerprint of the result as it is now; a changed result makes the earlier signatures stale and signing starts again.
 // The signing rules are the vendored signoff library (src/vendor/signoff, unchanged); the store is src/meeting-signing-store.ts; the database refuses every change to the result once it is FINAL (migration 0027).
 // WORDS: this is an e-mail code confirmation, not a certified electronic signature. "Verify with a local lawyer" whether it counts as a legal signature. Nothing here makes a legal claim.
-// Not built (open items, docs/MEETINGS.md): a page for the signer, sending fresh links to one signer, the code over a second channel, a public status line, reminders, e-mail delivery events, signers chosen from the meeting's roles.
+// The signer's page is public/sign/index.html + public/assets/sign.js, served at /sign/<link>/<meeting>?t=<token>; what it may fetch without a code is `showToSigner` below.
+// Not built (open items, docs/MEETINGS.md): sending fresh links to one signer, the code over a second channel, a public status line, reminders, e-mail delivery events, signers chosen from the meeting's roles.
 import { HttpError, rateLimit, sendMail } from "./auth";
-import { commit, pseudonym, staffActor } from "./audit";
+import { commit, guardMissing, pseudonym, staffActor } from "./audit";
 import type { Env } from "./db";
 import { localToMs } from "./lists";
 import { MSG } from "./meeting-messages";
 import { guardExists } from "./audit";
 import { fingerprintOf, meetingOf, needMeet, notErased, words, whole, type MeetingRow } from "./meeting-core";
-import { Collector, D1SignStore, StaleResultError, resultVersion, signTablesExist, type InvRow, type ReqRow } from "./meeting-signing-store";
+import { Collector, D1SignStore, OpenMotionError, StaleResultError, resultVersion, signTablesExist, type InvRow, type ReqRow } from "./meeting-signing-store";
 import { need, type SocietyRow, type StaffCtx } from "./store";
 import { cleanEmail } from "./text";
 import type { Outcome, RefusalReason } from "./vendor/signoff/types";
@@ -50,6 +51,8 @@ export async function resultOf(env: Env, m0: MeetingRow) {
   return { doc, version, decided: xs.filter((x) => rs.has(x.id as string)).length, fingerprint: await fingerprintOf(doc) };
 }
 
+/** A motion that is moved and has no result yet. While one is open the result cannot be asked for signing and cannot become final (it could then never be decided: a final result cannot change). */
+const openMotions = async (env: Env, meetingId: string) => ((await env.DB.prepare("SELECT COUNT(*) AS n FROM mtg_motions WHERE meeting_id = ? AND status = 'moved'").bind(meetingId).first<{ n: number }>())?.n ?? 0);
 const liveOf = (env: Env, meetingId: string) => env.DB.prepare("SELECT * FROM mtg_sign_requests WHERE meeting_id = ? AND superseded_at IS NULL").bind(meetingId).first<ReqRow>();
 
 /** What the Organizer and the report show about signing. No e-mail ID and no code, ever: the people are "Signer 1", "Signer 2" in the order they were written. Null when signing was never asked or the tables are not there yet. */
@@ -135,6 +138,7 @@ export async function askSigners(ctx: StaffCtx, meetingId: string, raw: unknown,
   const threshold = whole(o.threshold, 1, signers.length, MSG.signBadThreshold);
   const dl = typeof o.deadline === "string" ? localToMs(o.deadline, ctx.society.tz_offset_min) : null;
   if (dl === null || dl < ctx.now + MIN_TTL || dl > ctx.now + MAX_TTL) throw new HttpError(400, MSG.signBadDeadline, "bad_deadline");
+  if (await openMotions(ctx.env, m.id)) throw new HttpError(409, MSG.signMotionOpen, "motion_open");
   const result = await resultOf(ctx.env, m);
   if (result.decided < 1) throw new HttpError(409, MSG.signNothing, "nothing_to_sign");
   const live = await liveOf(ctx.env, m.id);
@@ -155,6 +159,7 @@ export async function askSigners(ctx: StaffCtx, meetingId: string, raw: unknown,
   const db = ctx.env.DB;
   const stmts = [
     guardExists(ctx.env, MSG.signStale, "SELECT 1 WHERE COALESCE((SELECT v FROM mtg_result_versions WHERE meeting_id = ?), 0) = ?", m.id, result.version), // the result must not have changed while the links were made
+    guardMissing(ctx.env, MSG.signMotionOpen, "SELECT 1 FROM mtg_motions WHERE meeting_id = ? AND status = 'moved'", m.id), // and no motion may have been moved in between (the database says the same, migration 0028)
     ...(live ? [db.prepare("UPDATE mtg_sign_requests SET superseded_at = ? WHERE id = ? AND status = 'OPEN' AND superseded_at IS NULL").bind(ctx.now, live.id)] : []),
     db.prepare("INSERT INTO mtg_sign_requests (id, society_id, meeting_id, title, fingerprint, result_version, threshold, signer_count, deadline_at, status, head_hash, row_count, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, 0, ?, ?)")
       .bind(rq.id, ctx.society.id, m.id, rq.title, rq.docFingerprint, result.version, rq.threshold, signers.length, dl, rq.headHash, pid, ctx.now),
@@ -230,9 +235,44 @@ export async function answer(env: Env, society: SocietyRow, meetingId: string, a
       : await sdk.decline({ store, token, code, person: em.value, now });
   } catch (e) {
     if (e instanceof StaleResultError) return refuse("stale-document"); // the database refused the signature: the result changed while this was being checked
+    if (e instanceof OpenMotionError) return { body: { error: MSG.signMotionOpenLater, code: "sign_motion_open" }, status: 409, headers: NO_STORE }; // a motion is still open: never made final
     throw e;
   }
   if (!out.ok) return refuse(out.reason, out.attemptsLeft !== undefined ? { attemptsLeft: out.attemptsLeft } : {});
   const final = out.status === "FINAL";
   return { body: { ok: true, action, status: out.status, final, text: action === "decline" ? MSG.signDeclined : final ? MSG.signSignedFinal : MSG.signSigned, words: MSG.signConfirmWords }, status: 200, headers: NO_STORE };
+}
+
+/** What a signer's page may fetch with the link token alone (no code, no e-mail ID). THE CHOICE (docs/MEETINGS.md): the token alone shows the result to be signed, and only while the link can still be used.
+ *  Why that is safe enough: the token is 128 random bits, kept only as a hash, sent only to the one person, and the code to sign is in the same message, so whoever holds the message can already sign; showing the result adds
+ *  nothing the message does not already give. The result has no e-mail ID, no name and no code in it. A link that was used, replaced, paused, expired, or whose result changed shows only a sentence and never the result.
+ *  It never changes anything, never counts as a try at the code, answers the same for a link of another list or meeting as for no link, is limited per address, and is never cached. */
+export async function showToSigner(env: Env, society: SocietyRow, meetingId: string, raw: unknown, ip: string, now: number): Promise<{ body: Record<string, unknown>; status: number; headers: Record<string, string> }> {
+  notErased(society);
+  const m = await meetingOf(env, society.id, meetingId);
+  if (!(await signTablesExist(env))) throw new HttpError(409, MSG.signNotReady, "not_ready");
+  await rateLimit(env, `sign-view:${ip}`, 60, HOUR, now);
+  await rateLimit(env, `sign-view-meeting:${m.id}`, 600, HOUR, now);
+  const o = asInput(raw);
+  const token = typeof o.token === "string" ? o.token.trim() : "";
+  if (!token || token.length > 100) throw new HttpError(400, MSG.signBadInput, "bad_input");
+  const store = new D1SignStore(env, society.id, m.id);
+  const inv = await store.getInvitationByTokenHash((await libHash()).sha256(token));
+  const rq = inv ? await env.DB.prepare("SELECT * FROM mtg_sign_requests WHERE id = ? AND society_id = ?").bind(inv.requestId, society.id).first<ReqRow>() : null;
+  if (!inv || !rq || rq.meeting_id !== m.id) return { body: { error: MSG.signInvalidLink, code: "sign_invalid_link" }, status: 404, headers: NO_STORE };
+  const only = (state: string, text: string) => ({ body: { state, text, words: MSG.signConfirmWords }, status: 200, headers: NO_STORE });
+  if (inv.state === "used" || inv.state === "declined") return only("used", MSG.signViewUsed);
+  if (rq.status === "FINAL") return only("final", MSG.signViewFinal);
+  if (rq.superseded_at !== null) return only("replaced", MSG.signViewReplaced);
+  if (inv.state === "locked" || inv.attempts >= inv.maxAttempts) return only("locked", MSG.signViewLocked);
+  if (now >= inv.expiresAt || now >= rq.deadline_at) return only("expired", MSG.signViewExpired);
+  const cur = await resultOf(env, m);
+  if (cur.version !== rq.result_version || cur.fingerprint !== rq.fingerprint) return only("stale", MSG.signViewStale);
+  if (await openMotions(env, m.id)) return only("motion_open", MSG.signMotionOpenLater);
+  const { id: _id, ...meeting } = cur.doc.meeting; // the meeting's own id is the address of the page; everything else is exactly what the fingerprint covers
+  const at = (ms: number) => new Date(ms + society.tz_offset_min * 60_000).toISOString().slice(0, 16);
+  return {
+    body: { state: "open", text: MSG.signViewOpen, words: MSG.signConfirmWords, result: { kind: cur.doc.kind, version: cur.doc.version, meeting: { ...meeting, startsAtLocal: at(meeting.startsAt as number) }, decisions: cur.doc.decisions }, fingerprint: cur.fingerprint, deadline: at(rq.deadline_at) },
+    status: 200, headers: NO_STORE,
+  };
 }
