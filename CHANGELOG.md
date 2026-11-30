@@ -2,6 +2,20 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.23.0 - not deployed yet (IST)
+
+The commit field names `deef41d`, the parent of the commit that bumped the version. Release date: blank until it is deployed.
+
+Elections (EL-6, first slice, still dark): the stepwise screens for the election team at `/election/`. No server change, no migration, no new dependency.
+
+- **One page, ten steps**: set up, notice, nominations, final candidates, voting (with the paper desk), count (with paper numbers), challenge, declare, sign (the signing rule and who has signed) and report.
+- **Two sign-ins, as the server has them**: staff for the Organizer and co-organizers; the e-mail code on the common link for the returning officer, counting agents and observers. Buttons are drawn only for a role that may use them; the server refuses the rest and its words are shown as they are.
+- **A second step** before the notice, the final list, opening, closing early, making the voting time longer, a paper ballot, a count or recount, the declaration, a cancellation, a postponement and the signing rule: it names the election, says what happens and that it cannot be undone on this page, and has Go back. No browser dialog, no tick box.
+- **Guards**: one action at a time for the whole page; searchable and paged lists (elections, the paper desk, the report trail); everything per election starts again on a switch and old answers are ignored; a saved change whose reload fails says so and draws no form; a status region and focus on the confirming button.
+- **Ballot secrecy**: only what the server gives that role; no ballot, receipt or vote address is called; the count is read only once the server says there is one.
+- **Open items**: voter screens, Hindi lines, removing a signing rule, an earlier voter list for the notice. A server gap was found and not changed: the staff view of an election carries nominee e-mail IDs unmasked to a co-organizer. See `docs/ELECTIONS.md`.
+- Tests: `test/election-screens.test.ts`, `test/election-screens-second-step.test.ts` (a planted variant for each guard) and `test/election-screens-roles.test.ts`.
+
 ## 0.22.0 - not deployed yet (IST)
 
 The commit field names `a3c6c9c`, the parent of the commit that bumped the version. Release date: blank until it is deployed.

@@ -1,10 +1,16 @@
 {
   "product": "voter-list",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "a3c6c9c",
+  "commit": "deef41d",
   "changes": [
+    {
+      "version": "0.23.0",
+      "commit": "deef41d",
+      "releasedAt": null,
+      "notes": "Elections (still dark, not live): stepwise screens for the election team at /election/ (EL-6, first slice). One page with ten steps: set up, notice, nominations, final candidates, voting, count, challenge, declare, sign and report, on the existing election addresses, sign-ins and roles; no server change, no migration, no new dependency. The Organizer and co-organizers sign in as staff; the returning officer, counting agents and observers sign in with the e-mail code on the common link of the list. Each step says Not started, In progress, Done or Blocked, from facts the server returned, and a server refusal is shown word for word. A second in-page step (naming the election, saying what happens and that it cannot be undone on this page, with Go back, no browser dialog and no tick box) comes before the notice, the final list, opening, closing, making the voting time longer, a paper ballot, a count or recount, the declaration, a cancellation, a postponement and the signing rule. One action at a time for the whole page; the elections and the paper desk are searchable and paged so any item can be chosen; everything per election starts again on a switch and old answers are ignored; if a change is saved but the page cannot be refreshed, it says so and draws no form; a status region and focus handling for screen readers. Ballot secrecy: the page shows only what the server gives that role and never calls a ballot, receipt or vote address. Open items are listed in docs/ELECTIONS.md (voter screens, Hindi lines, removing a signing rule, an earlier voter list for the notice, and a server gap found: the staff view carries nominee e-mail IDs unmasked to a co-organizer)."
+    },
     {
       "version": "0.22.0",
       "commit": "a3c6c9c",
