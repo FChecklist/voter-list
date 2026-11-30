@@ -1,10 +1,16 @@
 {
   "product": "voter-list",
-  "version": "0.18.1",
+  "version": "0.19.0",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "1a020a9",
+  "commit": "58bbe80",
   "changes": [
+    {
+      "version": "0.19.0",
+      "commit": "58bbe80",
+      "releasedAt": null,
+      "notes": "Meetings (still dark, not live): signing of the result of a meeting (MT-8, first slice). The Organizer asks one to ten named people to sign the result as it is now, sets how many signatures are needed and a deadline. Each person gets their own e-mail with a personal link and a 6-digit code (through the outbox; nothing real is sent from a developer machine) and signs, or declines with a reason. The result is final only when the signatures reach the number needed. Each signature is on the fingerprint of the result and is chained into the signed log. A changed result makes earlier signatures stale and signing starts again. After the result is final the database refuses every change to it. This is an e-mail code confirmation, not a certified electronic signature: verify with a local lawyer whether it counts as a legal signature. Migration 0027 (additive; apply it before the code). Vendors the signoff library 0.6.1 unchanged. The Pages setting nodejs_compat is added to wrangler.toml. Not built: a page for the signer, a fresh link for one signer, the code over a second channel, a public status line (open items in docs/MEETINGS.md)."
+    },
     {
       "version": "0.18.1",
       "commit": "1a020a9",
