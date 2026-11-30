@@ -1,10 +1,16 @@
 {
   "product": "voter-list",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "58bbe80",
+  "commit": "7cdbe9c",
   "changes": [
+    {
+      "version": "0.20.0",
+      "commit": "7cdbe9c",
+      "releasedAt": null,
+      "notes": "Meetings (still dark, not live): follow-up to signing of a meeting's result (MT-8). A result with a motion still open is never asked for signing and never made final, checked in the code and in the database (a final result cannot change, so a motion left open could never be decided and the meeting could never be closed). The meeting's number, title, kind and start time are frozen once the result is final. The mailed link now opens a real page for the signer: it shows the result to be signed, takes the e-mail ID and the 6-digit code, and signs or declines with a reason, in plain words, with no tick box and no agree button, with the line that this is an e-mail code confirmation and to verify with a local lawyer, and it works on a phone. The link token alone shows the result only while the link can still be used; it is sent only to this site's own API, never to another site. Migration 0028 (additive, four triggers; apply it before the code; 0027 is untouched). No new dependency."
+    },
     {
       "version": "0.19.0",
       "commit": "58bbe80",

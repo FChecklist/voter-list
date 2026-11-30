@@ -2,6 +2,18 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.20.0 - not deployed yet (IST)
+
+The commit field names `7cdbe9c`, the parent of the commit that bumped the version. Release date: blank until it is deployed.
+
+Meetings (MT-8 follow-up, still dark). Migration `0028_meeting_sign_open_motion.sql`, additive (four triggers, no table or column; apply it before the code; `0027` is not edited). Nothing else changes for older meetings. **This is an e-mail code confirmation, not a certified electronic signature. Verify with a local lawyer whether it counts as a legal signature where you are.**
+
+- **No signing while a motion is open.** The Organizer's ask is refused (409 `motion_open`) while any motion of the meeting is still moved with no result; the same check is made in the database step that writes the request, and the database also refuses a request, a signature row and the FINAL mark while a motion is open. Why: a FINAL result cannot change, so a motion left open could never be decided and the meeting could never be closed. A motion moved while signing never reaches FINAL (tested in a real race and with the version counter turned off). A request made before this change with a motion left open is refused at the signature (409 `sign_motion_open`, the link is given back).
+- **Frozen after FINAL:** `mtg_meetings.number` (with `title`, `meeting_type`, `starts_at`, the id and the list). Closing the meeting stays allowed.
+- **The signer's page** at the mailed link `/sign/<list link>/<meeting id>?t=<token>` (`public/sign/index.html`, `public/assets/sign.js`, a rule in `public/_redirects`). It shows the result to be signed (the same facts the fingerprint covers, with no e-mail ID), takes the e-mail ID and the 6-digit code, and signs or declines with a reason. Plain words, no tick box, no agree button, the e-mail code confirmation line and "Verify with a local lawyer", one column and large controls for a phone. Strict policy as the other pages; no referrer; nothing loaded from another site; the token goes only in the body of a call to this site's own API.
+- **What the token alone may fetch** (`POST /api/v/:slug/meetings/:mid/signing/view`): the result to be signed, only while the link can still be used; any other state of a link shows one plain sentence. It never shows an e-mail ID, a code, a token or another signer, costs no try, is limited per address and is never cached. The choice and its reason are in `docs/MEETINGS.md`.
+- Tests: the open-motion rules (code, database, race, older request, planted variants without each guard), the frozen number, the migration being additive, erase with and without 0028, the view in every state, the page (served headers, wording, a small fake browser that draws it and answers).
+
 ## 0.19.0 - not deployed yet (IST)
 
 The commit field names `58bbe80`, the parent of the commit that bumped the version. Release date: blank until it is deployed.
