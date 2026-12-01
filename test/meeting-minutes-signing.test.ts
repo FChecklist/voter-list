@@ -42,7 +42,8 @@ const rview = (w: W, mid: string, token: string, slug = w.slug) => w.h.call("POS
 const sstatus = async (w: W, mid: string, id: string) => ok(await w.h.call("GET", `${w.base}/${mid}/minutes/${id}/signing`, undefined, w.jar), 200).signing;
 const count = (w: W, t: string) => q(w.h, `SELECT COUNT(*) AS n FROM ${t}`)[0].n as number;
 const MIGRATION = readFileSync("migrations/0030_meeting_minutes_circulation_signing.sql", "utf8");
-const TRIGGERS = [...MIGRATION.matchAll(/CREATE TRIGGER (\w+)/g)].map((x) => x[1]!);
+const MIGRATION_31 = readFileSync("migrations/0031_meeting_minutes_rule_in_force.sql", "utf8"); // 0.26.0: one new trigger, and two of 0030 replaced under the same names
+const TRIGGERS = [...new Set([...(MIGRATION + MIGRATION_31).matchAll(/CREATE TRIGGER (\w+)/g)].map((x) => x[1]!))];
 const drop = (w: W, ...names: string[]) => { for (const n of names) w.h.raw.exec(`DROP TRIGGER ${n}`); };
 
 describe("MT-7: the deadline to circulate (pure, fixed clocks)", () => {
@@ -327,7 +328,7 @@ describe("MT-7: the database says the same, and each guard is falsifiable", () =
   test("every trigger of the migration is listed, and the list is the whole set", async () => {
     const w = await world(); const have = q(w.h, "SELECT name FROM sqlite_master WHERE type = 'trigger' AND (name LIKE 'trg_mtg_mv_%' OR name LIKE 'trg_mtg_msign_%' OR name LIKE 'trg_mtg_minutes_recipients_%' OR name LIKE 'trg_mtg_minutes_approve_%') ORDER BY name").map((x) => x.name as string);
     expect(have).toEqual([...TRIGGERS].sort());
-    expect(TRIGGERS.length).toBe(25);
+    expect(TRIGGERS.length).toBe(26); // 25 of 0030 plus the one new trigger of 0031
     const doc = readFileSync("docs/MEETINGS.md", "utf8"); for (const t of TRIGGERS) expect(doc, t).toContain(t);
   });
 
@@ -457,5 +458,173 @@ describe("MT-7: every address the pages call is a real route", () => {
     expect(has("PUT", `${b}/minutes-rules/annual`)).toBe(true); expect(has("GET", `${b}/minutes-rules`)).toBe(true);
     for (const [m, p] of [["POST", `${b}/mtg_1/minutes/min_1/circulate`], ["POST", `${b}/mtg_1/minutes/min_1/signing`], ["GET", `${b}/mtg_1/minutes/min_1/signing`]] as const) expect(has(m, p), p).toBe(true);
     const sg = readFileSync("public/assets/sign.js", "utf8"); expect(sg).toContain("minutes-signing"); expect(sg).toContain("minutes-read");
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------- 0.26.0: approval needs the signing rule IN FORCE NOW (migration 0031)
+const putRule = (w: W, rule: object) => w.h.call("PUT", `${w.base}/minutes-rules/annual`, rule, w.jar);
+const addPerson = async (w: W, mid: string, role: string, email: string) => ok(await w.h.call("POST", `${w.base}/${mid}/people`, { role, name: "Ms Added Person", email }, w.jar), 201);
+/** Minutes drafted, signed by the chair and the secretary under the first rule (two must sign), request FINAL, and a later meeting ready. */
+async function signedFinal() {
+  const w = await world(); const mid = await closed(w); const d = await draft(w, mid); const l = await later(w);
+  ok(await askSign(w, mid, d.id), 201); ok(await sign(w, mid, "sign", "chair@sample.example"), 200); ok(await sign(w, mid, "sign", "secretary@sample.example"), 200);
+  expect(one(w.h, "SELECT status FROM mtg_msign_requests").status).toBe("FINAL");
+  return { w, mid, d, l };
+}
+const APPROVE_SQL = "UPDATE mtg_minutes SET status = 'approved', approved_by = 'x', approved_at = 1, approved_in_meeting_id = ? WHERE id = ?";
+const THREE = { circulateDays: 14, signRoles: ["chair", "secretary", "validated_by"], signThreshold: 3 };
+
+describe("MT-7 follow-up: a rule raised after FINAL is rechecked at approval", () => {
+  test("REPRODUCTION: two signed under a rule of two; the Organizer then asks for three; approval is refused with the numbers and the way forward (before 0.26.0 it went through)", async () => {
+    const { w, mid, d, l } = await signedFinal();
+    await addPerson(w, mid, "validated_by", "validator@sample.example");
+    ok(await putRule(w, THREE), 200);
+    const r = await approve(w, mid, d.id, l);
+    expect(r.status).toBe(409); expect(r.json.code).toBe("sign_short");
+    expect(r.json.error).toContain("2 signature"); expect(r.json.error).toContain("now ask for 3"); expect(r.json.error).toContain("Ask the signers again"); expect(r.json.error).not.toMatch(/\byour\b/i);
+    expect(count(w, "mtg_minutes WHERE status = 'approved'")).toBe(0);
+    // the screen shows the same truth
+    const st = await sstatus(w, mid, d.id); expect(st).toMatchObject({ state: "short", final: false, short: true, needed: 3, present: 2 }); expect(st.stateText).toBe(r.json.error);
+    expect((await mins(w, mid)).signing).toMatchObject({ state: "short", needed: 3, present: 2 });
+  });
+
+  test("the way out exists: ask again (a FINAL request that is short is replaced), the people sign again, three signatures, and approval works", async () => {
+    const { w, mid, d, l } = await signedFinal();
+    await addPerson(w, mid, "validated_by", "validator@sample.example");
+    ok(await putRule(w, THREE), 200);
+    const a = ok(await askSign(w, mid, d.id), 201); expect(a.replacedEarlier).toBe(true); expect(a.signing).toMatchObject({ state: "open", threshold: 3, askedCount: 3 });
+    expect(q(w.h, "SELECT status, superseded_at IS NOT NULL AS sup FROM mtg_msign_requests ORDER BY created_at, rowid").map((x) => `${x.status}${x.sup ? "+replaced" : ""}`)).toEqual(["FINAL+replaced", "OPEN"]);
+    expect((await approve(w, mid, d.id, l)).json.code).toBe("sign_needed");
+    for (const who of ["chair@sample.example", "secretary@sample.example"]) ok(await sign(w, mid, "sign", who), 200);
+    expect((await approve(w, mid, d.id, l)).json.code).toBe("sign_needed"); // two of three on the new request
+    ok(await sign(w, mid, "sign", "validator@sample.example"), 200);
+    expect(ok(await approve(w, mid, d.id, l), 200).minutes.status).toBe("approved");
+    expect(count(w, "mtg_msign_rows")).toBe(5); // the old signatures are kept; nothing is deleted
+  });
+
+  test("a FINAL request that still satisfies the rule is not replaced, and signing cannot be asked again without cause", async () => {
+    const { w, mid, d } = await signedFinal();
+    expect((await askSign(w, mid, d.id)).json.code).toBe("sign_final");
+    ok(await putRule(w, { circulateDays: 14, signRoles: ["chair", "secretary"], signThreshold: 1 }), 200); // lowered
+    expect((await askSign(w, mid, d.id)).json.code).toBe("sign_final");
+  });
+
+  test("the required roles changed: signers who no longer hold a signing role of the rule do not count, even when the number is the same", async () => {
+    const { w, mid, d, l } = await signedFinal();
+    await addPerson(w, mid, "validated_by", "validator@sample.example");
+    ok(await putRule(w, { circulateDays: 14, signRoles: ["chair", "validated_by"], signThreshold: 2 }), 200); // the secretary's role is no longer a signing role
+    const r = await approve(w, mid, d.id, l); expect(r.json.code).toBe("sign_short"); expect(r.json.error).toContain("1 signature");
+    ok(await askSign(w, mid, d.id), 201); ok(await sign(w, mid, "sign", "chair@sample.example"), 200); ok(await sign(w, mid, "sign", "validator@sample.example"), 200);
+    expect(ok(await approve(w, mid, d.id, l), 200).minutes.status).toBe("approved");
+  });
+
+  test("raising the number with nobody left to ask: the refusal says to name more people; asking is refused plainly; naming them unsticks the minutes", async () => {
+    const { w, mid, d, l } = await signedFinal();
+    ok(await putRule(w, THREE), 200);
+    const r = await approve(w, mid, d.id, l); expect(r.json.code).toBe("sign_short"); expect(r.json.error).toContain("name them first");
+    expect((await askSign(w, mid, d.id)).json.code).toBe("no_people");
+    expect(count(w, "mtg_msign_requests WHERE superseded_at IS NOT NULL")).toBe(0); // the refused ask changed nothing
+    await addPerson(w, mid, "validated_by", "validator@sample.example"); ok(await askSign(w, mid, d.id), 201);
+    for (const who of ["chair@sample.example", "secretary@sample.example", "validator@sample.example"]) ok(await sign(w, mid, "sign", who), 200);
+    expect(ok(await approve(w, mid, d.id, l), 200).minutes.status).toBe("approved");
+  });
+
+  test("lowering the number after FINAL: the signatures present still satisfy it and approval works; with a request still open it keeps its own number until it is asked again", async () => {
+    const a = await signedFinal();
+    ok(await putRule(a.w, { circulateDays: 14, signRoles: ["chair", "secretary"], signThreshold: 1 }), 200);
+    expect(ok(await approve(a.w, a.mid, a.d.id, a.l), 200).minutes.status).toBe("approved");
+    const w = await world(); const mid = await closed(w, THREE); await addPerson(w, mid, "validated_by", "validator@sample.example");
+    const d = await draft(w, mid); const l = await later(w);
+    ok(await askSign(w, mid, d.id), 201); ok(await sign(w, mid, "sign", "chair@sample.example"), 200); ok(await sign(w, mid, "sign", "secretary@sample.example"), 200);
+    ok(await putRule(w, { ...THREE, signThreshold: 2 }), 200);
+    expect((await approve(w, mid, d.id, l)).json.code).toBe("sign_needed");
+    expect(ok(await askSign(w, mid, d.id), 201).signing).toMatchObject({ threshold: 2 }); // allowed because the number moved
+    for (const who of ["chair@sample.example", "secretary@sample.example"]) ok(await sign(w, mid, "sign", who), 200);
+    expect(ok(await approve(w, mid, d.id, l), 200).minutes.status).toBe("approved");
+  });
+
+  test("the rule removed after FINAL: no signing requirement, as before", async () => {
+    const { w, mid, d, l } = await signedFinal();
+    ok(await putRule(w, {}), 200);
+    expect(ok(await approve(w, mid, d.id, l), 200).minutes.status).toBe("approved");
+  });
+
+  test("RACE: the rule is raised at the very moment of approval, after the code looked at it; the approving batch reads the rule itself and refuses; nothing is approved", async () => {
+    const { w, mid, d, l } = await signedFinal(); await addPerson(w, mid, "validated_by", "validator@sample.example");
+    const DB = w.h.env.DB as any, batch = DB.batch.bind(DB); let raised = 0;
+    DB.batch = async (stmts: unknown[]) => { if (!raised) { raised++; w.h.raw.query("UPDATE mtg_minutes_rules SET sign_roles = '[\"chair\",\"secretary\",\"validated_by\"]', sign_threshold = 3").run(); } return batch(stmts); };
+    const r = await approve(w, mid, d.id, l); DB.batch = batch;
+    expect(raised).toBe(1); expect(r.status).toBe(409); expect(MSG.minSignRuleMoved).toContain(r.json.error); expect(r.json.error).toContain("changed while these minutes were being approved");
+    expect(count(w, "mtg_minutes WHERE status = 'approved'")).toBe(0);
+    expect(count(w, "audit_entries WHERE type = 'minutes.approved'")).toBe(0);
+  });
+
+  test("RACE (timing): approval and a rule change started together; whichever wins, approved minutes had the signatures the rule asked for at that moment, and a loser is refused", async () => {
+    for (const delay of [0, 2, 6, 15]) {
+      const { w, mid, d, l } = await signedFinal(); await addPerson(w, mid, "validated_by", "validator@sample.example");
+      const [a, p] = await Promise.all([approve(w, mid, d.id, l), sleep(delay).then(() => putRule(w, THREE))]);
+      expect(p.status).toBe(200);
+      if (a.status === 200) expect(count(w, "mtg_minutes WHERE status = 'approved'")).toBe(1); // the approval came first, under the rule of two
+      else { expect(a.status).toBe(409); expect(count(w, "mtg_minutes WHERE status = 'approved'")).toBe(0); }
+    }
+  });
+
+  test("FALSIFIABLE (the database): with a raised rule the approving row is refused by the trigger of 0031; with that trigger dropped it goes through", async () => {
+    for (const planted of [false, true]) {
+      const { w, mid, l, d } = await signedFinal(); await addPerson(w, mid, "validated_by", "validator@sample.example");
+      ok(await putRule(w, THREE), 200);
+      if (planted) drop(w, "trg_mtg_minutes_approve_rule_in_force");
+      const up = () => w.h.raw.query(APPROVE_SQL).run(l, d.id);
+      if (!planted) expect(up).toThrow(/now asks for more signatures/); else expect(up).not.toThrow();
+    }
+  });
+
+  test("the database: a FINAL request is replaced only when the rule asks for more than it has; a satisfied one stays immutable; once replaced it never changes, and a new request is allowed but never a second live one", async () => {
+    const { w, mid, d } = await signedFinal();
+    const sup = () => w.h.raw.query("UPDATE mtg_msign_requests SET superseded_at = 5 WHERE status = 'FINAL'").run();
+    expect(sup).toThrow(/immutable/); // the rule is still two and two signed
+    await addPerson(w, mid, "validated_by", "validator@sample.example");
+    ok(await putRule(w, THREE), 200);
+    expect(() => w.h.raw.query("UPDATE mtg_msign_requests SET title = 'another title for it', superseded_at = 5 WHERE status = 'FINAL'").run()).toThrow(/immutable/); // nothing else about it may change
+    expect(sup).not.toThrow();
+    expect(() => w.h.raw.query("UPDATE mtg_msign_requests SET superseded_at = 6").run()).toThrow(/immutable/);
+    ok(await askSign(w, mid, d.id), 201); expect(count(w, "mtg_msign_requests WHERE superseded_at IS NULL")).toBe(1);
+  });
+
+  const SUP = "UPDATE mtg_msign_requests SET superseded_at = 5 WHERE status = 'FINAL'";
+  test("APPROVED minutes stay frozen: after approval and a later raised rule, a direct write that marks the FINAL request replaced is refused (the audit finding), and so is asking again through the route; nothing changes", async () => {
+    const { w, mid, d, l } = await signedFinal();
+    ok(await approve(w, mid, d.id, l), 200);
+    await addPerson(w, mid, "validated_by", "validator@sample.example");
+    ok(await putRule(w, THREE), 200);
+    const before = q(w.h, "SELECT id, status, superseded_at, head_hash, row_count FROM mtg_msign_requests");
+    expect(() => w.h.raw.query(SUP).run()).toThrow(/immutable/);
+    const r = await askSign(w, mid, d.id); expect(r.status).toBeGreaterThanOrEqual(400); expect(r.status).toBeLessThan(500);
+    expect(q(w.h, "SELECT id, status, superseded_at, head_hash, row_count FROM mtg_msign_requests")).toEqual(before);
+    expect(count(w, "mtg_minutes WHERE status = 'approved'")).toBe(1);
+    const st = await sstatus(w, mid, d.id); expect(st.state).not.toBe("short"); expect(st.short).not.toBe(true);
+  });
+
+  test("an OLDER version stays frozen: a newer draft exists, the rule is raised, the old FINAL request cannot be marked replaced; a meeting that is no longer closed also freezes it", async () => {
+    const { w, mid } = await signedFinal();
+    ok(await correct(w, mid, BODY + "\n\nCorrected."), 201);
+    await addPerson(w, mid, "validated_by", "validator@sample.example");
+    ok(await putRule(w, THREE), 200);
+    expect(() => w.h.raw.query(SUP).run()).toThrow(/immutable/);
+    const x = await signedFinal(); await addPerson(x.w, x.mid, "validated_by", "validator@sample.example"); ok(await putRule(x.w, THREE), 200);
+    x.w.h.raw.query("UPDATE mtg_meetings SET status = 'open' WHERE id = ?").run(x.mid);
+    expect(() => x.w.h.raw.query(SUP).run()).toThrow(/immutable/);
+  });
+
+  test("the draft case still works: a draft FINAL request that is short may be marked replaced directly, and the route replaces it", async () => {
+    const { w, mid } = await signedFinal(); await addPerson(w, mid, "validated_by", "validator@sample.example"); ok(await putRule(w, THREE), 200);
+    expect(() => w.h.raw.query(SUP).run()).not.toThrow();
+    const y = await signedFinal(); await addPerson(y.w, y.mid, "validated_by", "validator@sample.example"); ok(await putRule(y.w, THREE), 200);
+    expect(ok(await askSign(y.w, y.mid, y.d.id), 201).replacedEarlier).toBe(true);
+  });
+
+  test("the screen: the page code shows the numbers and offers Ask the signers again; the messages are gentle", async () => {
+    const js = readFileSync("public/assets/meeting.js", "utf8"); expect(js).toContain("sg.short"); expect(js).toContain("Ask the signers again");
+    expect(MSG.minSignShort).toContain("Ask the signers again"); expect(MSG.minSignShort).not.toMatch(/\byour\b/i); expect(MSG.minSignRuleMoved).not.toMatch(/\byour\b/i);
   });
 });

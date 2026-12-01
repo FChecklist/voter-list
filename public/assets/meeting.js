@@ -390,7 +390,7 @@
     if (cr && cr.deadline) kids.push(el("p", { class: cr.deadline.state === "overdue" || cr.deadline.state === "circulated_late" ? "note warn" : "note", id: "min-deadline" }, cr.deadline.text));
     if (cr) kids.push(el("p", { class: "small", id: "min-circ-count" }, `Sent to ${cr.sent} of ${cr.entitled} members who have an e-mail ID${cr.failed ? ". Not sent: " + cr.failed : ""}${cr.left ? ". Still to send: " + cr.left : ""}.`));
     if (sg && sg.asked) {
-      kids.push(el("p", { id: "min-sign-state" }, sg.stateText), el("p", { class: "small" }, `${sg.threshold} of ${sg.askedCount} needed. Signed ${sg.counts.signed}, declined ${sg.counts.declined}, waiting ${sg.counts.waiting}.`));
+      kids.push(el("p", { id: "min-sign-state" }, sg.stateText), el("p", { class: "small" }, (sg.short ? `${sg.needed} needed now by the rules of this kind of meeting, ${sg.present} present from the signing roles. Signed ${sg.counts.signed}, declined ${sg.counts.declined}.` : `${sg.threshold} of ${sg.askedCount} needed. Signed ${sg.counts.signed}, declined ${sg.counts.declined}, waiting ${sg.counts.waiting}.`)));
       if (sg.signers) kids.push(el("ul", {}, sg.signers.map((x) => el("li", {}, `${x.label}: ${x.state}${x.reason ? ". Reason: " + x.reason : ""}`))));
       if (sg.words) kids.push(el("p", { class: "note warn" }, sg.words));
     } else if (sg) kids.push(el("p", { class: "small", id: "min-sign-state" }, sg.stateText));

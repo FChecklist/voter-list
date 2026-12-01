@@ -177,6 +177,8 @@ export const MSG = {
   minSignNoRule: "The rules of this kind of meeting do not ask for signatures on the minutes. Please set the signing roles first.",
   minSignNoPeople: "The people named in the signing roles of this meeting are fewer than the number of signatures needed. Please name them first, on the first step.",
   minSignNeeded: "The rules of this kind of meeting ask for signatures on the minutes before they are approved. Please ask the named roles to sign this exact text first.",
+  minSignShort: "These minutes have {have} signature(s) from the signing roles; the rules now ask for {need}. Please choose \"Ask the signers again\" on this step: they sign again. If fewer than {need} are named in those roles, name them first.",
+  minSignRuleMoved: "The signing rule changed while these minutes were being approved, and they no longer have enough signatures. Nothing was approved. Please look at the Minutes step and try again.",
   minSignStale: "The minutes changed after this request was made, so nothing is signed. Please ask for fresh signatures.",
   minSignAlreadyAsked: "Signing was already asked for these minutes and is still waiting. It can be asked again only if nobody has answered, or it ran out of time.",
   minSignFinal: "These minutes already have enough signatures.",
