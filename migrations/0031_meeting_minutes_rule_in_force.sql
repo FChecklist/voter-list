@@ -6,7 +6,7 @@
 --   * minutes cannot become approved unless the number of DIFFERENT people who signed the live FINAL request, and who today hold one of the signing roles of the rule, is at least the rule's number now
 --     (the rule is read inside the approving statement itself, so a rule changed at the same moment cannot slip through)
 --   * a rule removed means no requirement, as before
---   * a FINAL request that no longer satisfies the rule (the number was raised, or its signers no longer hold a signing role) may be REPLACED by a new request, so signatures can be collected again; a FINAL request that still satisfies the rule is never replaced
+--   * a FINAL request that no longer satisfies the rule (the number was raised, or its signers no longer hold a signing role) may be REPLACED by a new request, so signatures can be collected again, but ONLY while the minutes are still the newest DRAFT of a CLOSED meeting (the states in which a new request is possible: same conditions as the insert trigger); a FINAL request that still satisfies the rule is never replaced, and the FINAL request of approved minutes, of an older version, or of a meeting that is no longer closed stays frozen
 --     (0030 refused any change to a FINAL request and any new request once one was FINAL, which left raised-rule minutes stuck)
 -- The count (signers of request :id who hold a role of the rule) is written out in each place because a trigger cannot call a function.
 PRAGMA foreign_keys = ON;
@@ -24,6 +24,10 @@ BEGIN SELECT RAISE(ABORT, 'guard_failed:The rule of this kind of meeting now ask
 DROP TRIGGER trg_mtg_msign_requests_update;
 CREATE TRIGGER trg_mtg_msign_requests_update BEFORE UPDATE ON mtg_msign_requests
 WHEN (OLD.status = 'FINAL' AND NOT (NEW.superseded_at IS NOT NULL AND OLD.superseded_at IS NULL
+        AND (SELECT status FROM mtg_minutes WHERE id = OLD.minutes_id) = 'draft' -- approved minutes are frozen for good: their final request is approval evidence
+        AND (SELECT version FROM mtg_minutes WHERE id = OLD.minutes_id) = (SELECT MAX(version) FROM mtg_minutes WHERE meeting_id = OLD.meeting_id) -- an older version can never be approved, so asking again for it is pointless
+        AND (SELECT status FROM mtg_meetings WHERE id = OLD.meeting_id) = 'closed'
+        AND NOT ((SELECT source FROM mtg_minutes WHERE id = OLD.minutes_id) = 'ai' AND (SELECT accepted_at FROM mtg_minutes WHERE id = OLD.minutes_id) IS NULL) -- the same states the insert trigger below needs, so a request is marked replaced only when a new one can follow
         AND EXISTS (SELECT 1 FROM mtg_minutes_rules r JOIN mtg_meetings m ON m.society_id = r.society_id AND m.meeting_type = r.meeting_type WHERE m.id = OLD.meeting_id AND r.sign_roles IS NOT NULL AND r.sign_threshold IS NOT NULL
           AND r.sign_threshold > (SELECT COUNT(*) FROM mtg_msign_rows sr WHERE sr.request_id = OLD.id AND sr.action = 'sign'
                                    AND EXISTS (SELECT 1 FROM mtg_people p WHERE p.meeting_id = OLD.meeting_id AND p.email = sr.person AND instr(r.sign_roles, '"' || p.role || '"') > 0)))))

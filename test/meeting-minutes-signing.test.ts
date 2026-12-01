@@ -591,6 +591,38 @@ describe("MT-7 follow-up: a rule raised after FINAL is rechecked at approval", (
     ok(await askSign(w, mid, d.id), 201); expect(count(w, "mtg_msign_requests WHERE superseded_at IS NULL")).toBe(1);
   });
 
+  const SUP = "UPDATE mtg_msign_requests SET superseded_at = 5 WHERE status = 'FINAL'";
+  test("APPROVED minutes stay frozen: after approval and a later raised rule, a direct write that marks the FINAL request replaced is refused (the audit finding), and so is asking again through the route; nothing changes", async () => {
+    const { w, mid, d, l } = await signedFinal();
+    ok(await approve(w, mid, d.id, l), 200);
+    await addPerson(w, mid, "validated_by", "validator@sample.example");
+    ok(await putRule(w, THREE), 200);
+    const before = q(w.h, "SELECT id, status, superseded_at, head_hash, row_count FROM mtg_msign_requests");
+    expect(() => w.h.raw.query(SUP).run()).toThrow(/immutable/);
+    const r = await askSign(w, mid, d.id); expect(r.status).toBeGreaterThanOrEqual(400); expect(r.status).toBeLessThan(500);
+    expect(q(w.h, "SELECT id, status, superseded_at, head_hash, row_count FROM mtg_msign_requests")).toEqual(before);
+    expect(count(w, "mtg_minutes WHERE status = 'approved'")).toBe(1);
+    const st = await sstatus(w, mid, d.id); expect(st.state).not.toBe("short"); expect(st.short).not.toBe(true);
+  });
+
+  test("an OLDER version stays frozen: a newer draft exists, the rule is raised, the old FINAL request cannot be marked replaced; a meeting that is no longer closed also freezes it", async () => {
+    const { w, mid } = await signedFinal();
+    ok(await correct(w, mid, BODY + "\n\nCorrected."), 201);
+    await addPerson(w, mid, "validated_by", "validator@sample.example");
+    ok(await putRule(w, THREE), 200);
+    expect(() => w.h.raw.query(SUP).run()).toThrow(/immutable/);
+    const x = await signedFinal(); await addPerson(x.w, x.mid, "validated_by", "validator@sample.example"); ok(await putRule(x.w, THREE), 200);
+    x.w.h.raw.query("UPDATE mtg_meetings SET status = 'open' WHERE id = ?").run(x.mid);
+    expect(() => x.w.h.raw.query(SUP).run()).toThrow(/immutable/);
+  });
+
+  test("the draft case still works: a draft FINAL request that is short may be marked replaced directly, and the route replaces it", async () => {
+    const { w, mid } = await signedFinal(); await addPerson(w, mid, "validated_by", "validator@sample.example"); ok(await putRule(w, THREE), 200);
+    expect(() => w.h.raw.query(SUP).run()).not.toThrow();
+    const y = await signedFinal(); await addPerson(y.w, y.mid, "validated_by", "validator@sample.example"); ok(await putRule(y.w, THREE), 200);
+    expect(ok(await askSign(y.w, y.mid, y.d.id), 201).replacedEarlier).toBe(true);
+  });
+
   test("the screen: the page code shows the numbers and offers Ask the signers again; the messages are gentle", async () => {
     const js = readFileSync("public/assets/meeting.js", "utf8"); expect(js).toContain("sg.short"); expect(js).toContain("Ask the signers again");
     expect(MSG.minSignShort).toContain("Ask the signers again"); expect(MSG.minSignShort).not.toMatch(/\byour\b/i); expect(MSG.minSignRuleMoved).not.toMatch(/\byour\b/i);

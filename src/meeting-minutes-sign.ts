@@ -135,7 +135,8 @@ export async function minutesSigningStatus(env: Env, m: MeetingRow, r: MinutesRo
   const rule = await minRuleOf(env, m.society_id, m.meeting_type);
   const present = live.status === "FINAL" ? await signersInForce(env, m, live.id, rule) : signedN;
   const need = rule?.sign_threshold ?? null;
-  const short = live.status === "FINAL" && !mismatch && need !== null && present < need;
+  const newest = r.status === "draft" && m.status === "closed" && r.version === ((await env.DB.prepare("SELECT MAX(version) AS v FROM mtg_minutes WHERE meeting_id = ?").bind(m.id).first<{ v: number }>())?.v ?? 0); // only minutes that can still be approved can be asked for again; approved, older or reopened ones keep their final request as it is
+  const short = live.status === "FINAL" && !mismatch && need !== null && present < need && newest;
   const verification = await (await lib()).verifyRequest(new MinutesSignStore(env, live.society_id, m.id), live.id);
   const state = mismatch ? "mismatch" : short ? "short" : live.status === "FINAL" ? "final" : stale ? "stale" : pastDeadline ? "expired" : !canReach ? "cannot_reach" : "open";
   const stateText = {
