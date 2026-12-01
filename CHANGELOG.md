@@ -2,6 +2,20 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.26.0 - not deployed yet (IST)
+
+The commit field names `d3015c5`, the parent of the commit that bumped the version. Release date: blank until it is deployed.
+
+Meetings (MT-7 follow-up, still dark): approval of minutes needs the signing rule in force now. One additive migration (`0031_meeting_minutes_rule_in_force.sql`; apply it before the code), no new dependency.
+
+- **The gap**: minutes could reach the final signed state under a rule of two signers, the Organizer could then raise the number to three (or change the signing roles), and approval still succeeded because only "a request for this text is final" was checked.
+- **Now**: approval counts the different people who signed and who hold a signing role of the rule as it is NOW, and refuses with 409 `sign_short` unless there are enough. The message says how many are present and needed and to choose "Ask the signers again" (and to name more people first, if fewer than the number needed are named). The count is checked in the code, again as a statement inside the approving batch (the rule is read there), and by a new trigger `trg_mtg_minutes_approve_rule_in_force`, so a rule raised at the same moment cannot slip through (409, nothing approved).
+- **A way to collect more**: a final request that no longer satisfies the rule can be replaced by asking again (migration 0031 relaxes `trg_mtg_msign_requests_update` and `trg_mtg_msign_requests_insert` for exactly that; a final request that still satisfies the rule stays immutable). The new request is for everyone named in the roles; they sign again. Nothing is deleted. An open request whose number differs from the rule can also be asked again.
+- **Lowering**: signed minutes with enough signatures for the lower number can be approved. **Removing the rule**: no signing requirement, as before. A rule that did not change behaves exactly as before.
+- **The screen**: the Minutes step shows state "short" with the same sentence and the numbers.
+- **Checked, not changed**: EL-7 (election result signing): the rule cannot be changed once signers were asked (trigger `trg_el_sign_rules_upd`), and the election is declared in the same batch as the last signature, so a raised rule cannot be missed. MT-8 (meeting result signing) has no standing rule: the number is typed with each request.
+- Tests: 12 new in `test/meeting-minutes-signing.test.ts`; the trigger list test now lists 26 triggers, and the dropped-trigger variant of the approval test drops the new overlapping trigger too (see KNOWLEDGE.md).
+
 ## 0.25.0 - not deployed yet (IST)
 
 The commit field names `1442cb3`, the parent of the commit that bumped the version. Release date: blank until it is deployed.

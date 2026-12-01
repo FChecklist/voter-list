@@ -31,6 +31,16 @@ export const LINK_DAYS = 30;
 export interface MinRuleRow { society_id: string; meeting_type: string; circulate_days: number | null; sign_roles: string | null; sign_threshold: number | null; clause: string; set_by: string; set_at: number }
 export const minRuleOf = async (env: Env, societyId: string, type: string): Promise<MinRuleRow | null> => (await minTablesExist(env) ? env.DB.prepare("SELECT * FROM mtg_minutes_rules WHERE society_id = ? AND meeting_type = ?").bind(societyId, type).first<MinRuleRow>() : null);
 const rolesOf = (r: MinRuleRow | null): string[] => (r?.sign_roles ? (JSON.parse(r.sign_roles) as string[]) : []);
+/** MT-7 follow-up (migration 0031): how many DIFFERENT people who signed this request hold one of the signing roles of the rule as it is now. The database counts the same way inside approval (the trigger and the guard below). */
+export async function signersInForce(env: Env, m: MeetingRow, requestId: string, rule: MinRuleRow | null): Promise<number> {
+  const roles = rolesOf(rule); if (!roles.length) return 0;
+  const holders = new Set((await peopleOf(env, m.id)).filter((p) => roles.includes(p.role)).map((p) => p.email.toLowerCase()));
+  const signed = (await env.DB.prepare("SELECT person FROM mtg_msign_rows WHERE request_id = ? AND action = 'sign'").bind(requestId).all<{ person: string }>()).results;
+  return new Set(signed.map((x) => x.person.toLowerCase()).filter((x) => holders.has(x))).size;
+}
+/** The same count as a statement for the batch that approves: it returns a row only when the live FINAL request of these minutes has at least as many such signers as the rule says now. The rule and the signers are both read inside the statement. */
+const RULE_MET_SQL = "SELECT 1 FROM mtg_minutes_rules r JOIN mtg_meetings m ON m.society_id = r.society_id AND m.meeting_type = r.meeting_type WHERE m.id = ? AND r.sign_roles IS NOT NULL AND r.sign_threshold IS NOT NULL AND r.sign_threshold <= (SELECT COUNT(*) FROM mtg_msign_rows sr JOIN mtg_msign_requests q ON q.id = sr.request_id WHERE q.minutes_id = ? AND q.status = 'FINAL' AND q.superseded_at IS NULL AND sr.action = 'sign' AND EXISTS (SELECT 1 FROM mtg_people p WHERE p.meeting_id = m.id AND p.email = sr.person AND instr(r.sign_roles, '\"' || p.role || '\"') > 0))";
+const shortText = (have: number, need: number) => MSG.minSignShort.replaceAll("{have}", String(have)).replaceAll("{need}", String(need));
 export const viewMinRule = (r: MinRuleRow | null, type: string) => (r
   ? { type, typeText: TYPE_WORDS[type as keyof typeof TYPE_WORDS] ?? type, set: true, circulateDays: r.circulate_days, signRoles: rolesOf(r).map((x) => ({ role: x, roleText: ROLE_WORDS[x] ?? x })), signThreshold: r.sign_threshold, clause: r.clause, lawyer: MSG.minRuleLawyer }
   : { type, typeText: TYPE_WORDS[type as keyof typeof TYPE_WORDS] ?? type, set: false, lawyer: MSG.minRuleLawyer });
@@ -122,10 +132,15 @@ export async function minutesSigningStatus(env: Env, m: MeetingRow, r: MinutesRo
   const pastDeadline = now >= live.deadline_at;
   const waitingN = pending.filter((v) => v.attempts < v.max_attempts && !pastDeadline).length;
   const canReach = live.status === "FINAL" || signedN + waitingN >= live.threshold;
+  const rule = await minRuleOf(env, m.society_id, m.meeting_type);
+  const present = live.status === "FINAL" ? await signersInForce(env, m, live.id, rule) : signedN;
+  const need = rule?.sign_threshold ?? null;
+  const short = live.status === "FINAL" && !mismatch && need !== null && present < need;
   const verification = await (await lib()).verifyRequest(new MinutesSignStore(env, live.society_id, m.id), live.id);
-  const state = mismatch ? "mismatch" : live.status === "FINAL" ? "final" : stale ? "stale" : pastDeadline ? "expired" : !canReach ? "cannot_reach" : "open";
+  const state = mismatch ? "mismatch" : short ? "short" : live.status === "FINAL" ? "final" : stale ? "stale" : pastDeadline ? "expired" : !canReach ? "cannot_reach" : "open";
   const stateText = {
     mismatch: "Marked final, but the minutes are not the text that was signed. Do not rely on it; please tell the Organizer's support.",
+    short: shortText(present, need ?? 0),
     final: "Signed: the signatures reached the number needed. The minutes can now be approved at a later meeting.",
     stale: "The minutes changed after the request was made, so the earlier signatures no longer count. Ask the signers again.",
     expired: "The deadline has passed before enough signatures. Ask the signers again.",
@@ -133,7 +148,7 @@ export async function minutesSigningStatus(env: Env, m: MeetingRow, r: MinutesRo
     open: "Waiting for signatures.",
   }[state];
   return {
-    asked: true, requestId: live.id, state, stateText, final: live.status === "FINAL" && !mismatch, stale, threshold: live.threshold, askedCount: live.signer_count,
+    asked: true, requestId: live.id, state, stateText, final: live.status === "FINAL" && !mismatch && !short, short, needed: need, present, stale, threshold: live.threshold, askedCount: live.signer_count,
     counts: { signed: signedN, declined: declinedN, waiting: waitingN }, signersCounted: stale ? 0 : signedN,
     deadline: new Date(live.deadline_at + tz * 60_000).toISOString().slice(0, 16), deadlineAt: live.deadline_at, fingerprint: live.fingerprint, currentFingerprint: r.fingerprint,
     signers: invs.map((v) => { const x = byPerson.get(v.person); return { n: v.seq, label: `Signer ${v.seq}`, state: x ? (x.action === "sign" ? "signed" : "declined") : v.attempts >= v.max_attempts ? "paused" : pastDeadline ? "expired" : "waiting", ...(x?.action === "decline" ? { reason: x.reason ?? "" } : {}) }; }),
@@ -164,7 +179,10 @@ export async function approvalGate(ctx: StaffCtx, m: MeetingRow, r: MinutesRow) 
     const have = st && st.asked && !st.stale ? ` So far ${(st as { signersCounted: number }).signersCounted} of ${rule.sign_threshold}.` : "";
     throw new HttpError(409, `${MSG.minSignNeeded}${have}`, "sign_needed");
   }
-  return [guardExists(ctx.env, MSG.minSignStale, "SELECT 1 FROM mtg_msign_requests q WHERE q.minutes_id = ? AND q.status = 'FINAL' AND q.superseded_at IS NULL AND q.fingerprint = ? AND q.text_version = COALESCE((SELECT v FROM mtg_minutes_versions WHERE meeting_id = ?), 0)", r.id, r.fingerprint, m.id)];
+  const have = await signersInForce(ctx.env, m, live.id, rule); // the rule as it is NOW, not as it was when the request was made
+  if (rule.sign_threshold !== null && have < rule.sign_threshold) throw new HttpError(409, shortText(have, rule.sign_threshold), "sign_short");
+  return [guardExists(ctx.env, MSG.minSignRuleMoved, RULE_MET_SQL, m.id, r.id), // and again inside the approving batch: a rule raised at this very moment is read there, so it cannot slip through
+    guardExists(ctx.env, MSG.minSignStale, "SELECT 1 FROM mtg_msign_requests q WHERE q.minutes_id = ? AND q.status = 'FINAL' AND q.superseded_at IS NULL AND q.fingerprint = ? AND q.text_version = COALESCE((SELECT v FROM mtg_minutes_versions WHERE meeting_id = ?), 0)", r.id, r.fingerprint, m.id)];
 }
 
 // ------------------------------------------------------------------------------------------------------------------ circulation
@@ -287,10 +305,11 @@ export async function askMinutesSigners(ctx: StaffCtx, meetingId: string, minute
   if (signers.length < rule.sign_threshold) throw new HttpError(409, MSG.minSignNoPeople, "no_people");
   if (signers.length > 10) throw new HttpError(409, MSG.minSignTooMany, "too_many");
   const live = await liveOf(ctx.env, r.id);
-  if (live?.status === "FINAL") throw new HttpError(409, MSG.minSignFinal, "sign_final");
-  if (live) {
+  const finalShort = live?.status === "FINAL" && rule.sign_threshold !== null && (await signersInForce(ctx.env, m, live.id, rule)) < rule.sign_threshold; // the rule was raised after FINAL: the signatures may be asked for again
+  if (live?.status === "FINAL" && !finalShort) throw new HttpError(409, MSG.minSignFinal, "sign_final");
+  if (live && !finalShort) {
     const st = (await minutesSigningStatus(ctx.env, m, r, ctx.society.tz_offset_min, ctx.now)) as { rows?: number; stale?: boolean; state?: string } | null;
-    if (!(!st || st.rows === 0 || st.stale || st.state === "expired" || st.state === "cannot_reach")) throw new HttpError(409, MSG.minSignAlreadyAsked, "already_asked");
+    if (!(!st || st.rows === 0 || st.stale || st.state === "expired" || st.state === "cannot_reach" || live.threshold !== rule.sign_threshold)) throw new HttpError(409, MSG.minSignAlreadyAsked, "already_asked");
   }
   await rateLimit(ctx.env, `msign-ask:${ctx.society.id}`, 6, HOUR, ctx.now);
   const pid = await pseudonym(ctx.env, ctx.email), col = new Collector();
@@ -300,7 +319,7 @@ export async function askMinutesSigners(ctx: StaffCtx, meetingId: string, minute
     await commit(ctx.env, ctx.society.id, [
       guardExists(ctx.env, MSG.minSignStale, "SELECT 1 WHERE COALESCE((SELECT v FROM mtg_minutes_versions WHERE meeting_id = ?), 0) = ?", m.id, version), // the text must not have changed while the links were made
       guardExists(ctx.env, MSG.minNotNewest, "SELECT 1 FROM mtg_minutes WHERE id = ? AND status = 'draft' AND fingerprint = ? AND version = (SELECT MAX(version) FROM mtg_minutes WHERE meeting_id = ?)", r.id, r.fingerprint, m.id),
-      ...(live ? [db.prepare("UPDATE mtg_msign_requests SET superseded_at = ? WHERE id = ? AND status = 'OPEN' AND superseded_at IS NULL").bind(ctx.now, live.id)] : []),
+      ...(live ? [db.prepare("UPDATE mtg_msign_requests SET superseded_at = ? WHERE id = ? AND status IN ('OPEN', 'FINAL') AND superseded_at IS NULL").bind(ctx.now, live.id)] : []),
       db.prepare("INSERT INTO mtg_msign_requests (id, society_id, meeting_id, minutes_id, title, fingerprint, text_version, threshold, signer_count, deadline_at, status, head_hash, row_count, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, 0, ?, ?)")
         .bind(rq.id, ctx.society.id, m.id, r.id, rq.title, rq.docFingerprint, version, rq.threshold, signers.length, dl, rq.headHash, pid, ctx.now),
       ...col.invitations.map((v, i) => db.prepare("INSERT INTO mtg_msign_invitations (token_hash, request_id, society_id, seq, person, code_salt, code_hash, expires_at, attempts, max_attempts, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'pending')").bind(v.tokenHash, rq.id, ctx.society.id, i + 1, v.person, v.codeSalt, v.codeHash, v.expiresAt, v.maxAttempts)),
