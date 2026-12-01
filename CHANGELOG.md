@@ -2,6 +2,17 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.26.1 - not deployed yet (IST)
+
+The commit field names `ffcda23`, the parent of the commit that bumped the version. Release date: 2026-12-01 (planned; blank in `version.json` until it is deployed).
+
+Elections (EL-7 follow-ups, still dark). Three small fixes, no migration, no new dependency.
+
+- **Docs**: a signer link alone shows the full totals, ties, candidates and turnout of the stored count while the election is still only counted, before it is declared and before anything is public (no ballot, register line, receipt, other signer or e-mail ID). `docs/ELECTIONS.md` now says so exactly, and no longer says the totals are public.
+- **Docs**: "distinct persons" in the signing rule means distinct e-mail IDs. The same ID typed twice (capitals do not matter) is refused; two IDs of one human being count as two people, and the server cannot tell.
+- **Fix**: a signing rule saved at the very same moment the returning officer types DECLARE, when DECLARE wins, used to answer a bare conflict. It now answers 409 `declared`: "The result was declared at the very same moment, so the rule was not saved. Nothing was changed. ..." Nothing is written in that path (no rule, no request, no event, no signed-log entry).
+- Tests: 1 new in `test/election-signing-db.test.ts` that forces the moment (DECLARE runs just before the rule's own write); it fails without the fix.
+
 ## 0.26.0 - not deployed yet (IST)
 
 The commit field names `d3015c5`, the parent of the commit that bumped the version. Release date: blank until it is deployed.

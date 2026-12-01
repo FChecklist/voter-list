@@ -98,6 +98,11 @@ export async function setSigningRule(ctx: StaffCtx, eid: string, raw: unknown) {
       eventStmt(ctx.env, ctx.society.id, e.id, ctx.now, "election.sign_rule_set", "organizer", `The result will be declared only after ${threshold} of ${signers.length} named people confirm it by e-mail code.`),
     ], "election.sign_rule_set", await staffActor(ctx.env, ctx.email, ctx.role), { election: e.id, threshold, signers: signers.length, windowHours: hours, replaced: live ? live.id : null }, ctx.now);
   } catch (err) {
+    if (err instanceof HttpError && err.code === "conflict") {
+      // The batch guard says "changed at the same moment". Look again and say what happened: the result was declared (or the election cancelled) between our read and our write. Nothing was written.
+      const now2 = await getElection(ctx.env, ctx.society.id, eid, ctx.now); assertNotCancelled(now2);
+      if (now2.status === "declared") throw new HttpError(409, EL.signRuleDeclaredNow, "declared");
+    }
     if (err instanceof HttpError) throw err;
     if (/guard_failed|signing rule/.test(String((err as Error)?.message ?? err))) throw new HttpError(409, EL.signRuleLocked, "sign_rule_locked");
     throw err;

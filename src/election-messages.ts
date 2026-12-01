@@ -141,6 +141,7 @@ export const EL = {
   signRuleThreshold: "Please say how many signatures are needed: a whole number from 1 up to the number of people listed.",
   signRuleHours: "Please say how many hours the signers have: a whole number from 1 to 720.",
   signRuleDone: "The rule was saved. When the returning officer types DECLARE, these people are asked to confirm the result, and it is declared only when enough of them have.",
+  signRuleDeclaredNow: "The result was declared at the very same moment, so the rule was not saved. Nothing was changed. The result stands as declared, and a rule can no longer be set for this election.",
   signRuleLocked: "The signing rule cannot be changed now: the result is declared, the election was cancelled, or signers have already answered and the request is still open.",
   signAlreadyAsked: "The signers were asked for this result already and some have answered. It can be asked again after the result changes, after the deadline, or when the number needed can no longer be reached.",
   signStale: "The result changed after this request was made, so nothing is signed. The returning officer must type DECLARE again.",

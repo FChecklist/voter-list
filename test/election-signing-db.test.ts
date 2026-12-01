@@ -241,6 +241,20 @@ describe("a change of the result and a signature, in every order", () => {
     expect((await status(w)).state).toBe("final");
   });
 
+  test("a rule set at the very moment of DECLARE is told 'declared' in plain words, not a bare 'conflict'; nothing is written (the moment is forced, so every run takes this path)", async () => {
+    // The Organizer's rule is read as "not declared yet"; DECLARE (no rule yet) then declares the result; the rule's own batch is refused by its guard ("changed at the same moment"), which the batch layer answers as code "conflict".
+    const w = await counted(); afterWindow(w); const ro = await asMember(w, RO);
+    const db = w.h.env.DB, real = db.batch.bind(db); let fired = false, d: Awaited<ReturnType<typeof declare>> | null = null;
+    (db as any).batch = async (stmts: unknown[]) => { if (!fired) { fired = true; (db as any).batch = real; d = await declare(w, ro); } return real(stmts as never); };
+    const r = await setRule(w);
+    expect(fired).toBe(true); expect(d!.status).toBe(200); expect(d!.json.declared).toBe(true);
+    expect(r.status).toBe(409); expect(r.json).toEqual({ error: EL.signRuleDeclaredNow, code: "declared" });
+    expect(one(w, "SELECT status FROM el_elections").status).toBe("declared");
+    for (const t of ["el_sign_rules", "el_sign_requests", "el_sign_invitations", "el_sign_rows"]) expect(q(w, `SELECT COUNT(*) AS n FROM ${t}`)[0].n, t).toBe(0);
+    expect(q(w, "SELECT COUNT(*) AS n FROM el_events WHERE type = 'election.sign_rule_set'")[0].n).toBe(0);
+    expect(q(w, "SELECT COUNT(*) AS n FROM audit_entries WHERE type = 'election.sign_rule_set'")[0].n).toBe(0);
+  });
+
   test("two signatures at the same moment make exactly one FINAL and one declaration", async () => {
     const w = await asked();
     const [a, b] = await Promise.all([answer(w, "sign", SIGNERS[0]!), answer(w, "sign", SIGNERS[1]!)]);
