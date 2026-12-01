@@ -1,10 +1,16 @@
 {
   "product": "voter-list",
-  "version": "0.26.0",
+  "version": "0.26.1",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "d3015c5",
+  "commit": "ffcda23",
   "changes": [
+    {
+      "version": "0.26.1",
+      "commit": "ffcda23",
+      "releasedAt": null,
+      "notes": "Elections (EL-7 follow-ups, still dark, not deployed; release date 2026-12-01). Three small fixes. (1) The docs now say exactly what a signer link alone shows: the full totals, ties, candidates and turnout of the stored count while the election is only counted, before it is declared and before anything is public; no ballot, register line, receipt, other signer or e-mail ID. (2) The docs now say that distinct persons in the signing rule means distinct e-mail IDs (the same ID typed twice, in any capitals, is refused; two IDs of one human being count as two). (3) When the Organizer saves a signing rule at the very same moment the returning officer types DECLARE and DECLARE wins, the Organizer now reads in plain words that the result was declared at that moment, nothing was changed and a rule can no longer be set (409, code declared), instead of a bare conflict. Nothing is written in that path. No migration, no new dependency. Tests: 1 new, forced moment, in the election signing database file."
+    },
     {
       "version": "0.26.0",
       "commit": "d3015c5",
