@@ -2,6 +2,20 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.27.0 - not deployed yet (IST)
+
+The commit field names `66d4bc3`, the parent of the commit that bumped the version. Release date: 2026-12-02 (planned; blank in `version.json` until it is deployed).
+
+US wording for visitors (owner decision of 1 Dec 2026: the market focus for Townhall is the USA). No migration, no new dependency, payments untouched (still off).
+
+- **Words**: association (was society), unit (was flat), bylaws (was bye-laws), phone number (was mobile), in the pages, the server messages, the e-mails, the sheet template and the PDF register. The Hindi file keys follow the new English text.
+- **Sheets**: the template column is now "Unit / House / Member ID"; a sheet with the old "Flat / House / Member ID" heading (or "Mobile") is still read.
+- **Formats**: dates read "Dec 5, 2026"; the pages use en-US; a US phone number loses a +1 / 1 prefix (an Indian list keeps its own rule).
+- **New lists**: created as a United States list in the browser's time zone; HOA is the first kind offered (the older kinds stay valid for lists that have them). Saving an existing list no longer sends the country, so it is not reset to India.
+- **Not changed on purpose**: stored values (list kind, the document type "Society ID", table names), the database schema, the payment slot (INR order, off), the day-first reading of a written date in an uploaded sheet, and the Hindi language option.
+- **Prices**: none is shown. No approved Townhall US$ price exists yet (the "suggested" prices await the owner's yes), so no figure was written anywhere.
+- **Tests**: new `test/us-wording.test.ts` (no India-only word, no rupee amount, no invented price in visitor text; US date and phone; new lists are United States lists). The old-reader equivalence test maps the new words onto both answers before comparing.
+
 ## 0.26.1 - not deployed yet (IST)
 
 The commit field names `ffcda23`, the parent of the commit that bumped the version. Release date: 2026-12-01 (planned; blank in `version.json` until it is deployed).

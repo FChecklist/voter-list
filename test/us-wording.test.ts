@@ -58,7 +58,7 @@ describe("US wording: nothing India-only in what a visitor reads", () => {
     const hi = read(HINDI);
     const win: any = {}; new Function("window", hi)(win);
     const words = Object.keys(win.VL_LANGS.hi.words);
-    expect(words.some((w) => /\bsocieties\b|\bsociety\b|\bflats?\b|bye-law/i.test(w))).toBe(false);
+    expect(words.filter((w) => w !== "Society ID").some((w) => /\bsocieties\b|\bsociety\b|\bflats?\b|bye-law/i.test(w))).toBe(false);
   });
 });
 

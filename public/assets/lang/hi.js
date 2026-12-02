@@ -276,6 +276,7 @@
     "Rent Agreement": "किरायानामा",
     "Proxy Nomination Form": "प्रॉक्सी नामांकन फ़ॉर्म",
     "Association ID": "सोसाइटी पहचान-पत्र",
+    "Society ID": "सोसाइटी पहचान-पत्र",
     "Registration Paper": "पंजीकरण-पत्र",
     "The record is approved, so its documents are kept as they are. If you want to become a proxy, you can still add the owner's Proxy Nomination Form here; then change the role in Step 4.": "रिकॉर्ड मंज़ूर हो चुका है, इसलिए उसके दस्तावेज़ जैसे हैं वैसे रखे जाते हैं। यदि आप प्रतिनिधि बनना चाहते हैं, तो मालिक का प्रॉक्सी नामांकन फ़ॉर्म यहाँ जोड़ सकते हैं; फिर चरण 4 में भूमिका बदल लीजिए।",
 
