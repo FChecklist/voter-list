@@ -21,7 +21,7 @@ describe("MT-7 page: the deadline and what was sent", () => {
   test("the deadline is shown as the server counted it, with the lawyer line; with no rule nothing about it is drawn; the minutes are read around the browser cache", async () => {
     const w = await world(); const r = await ready(w);
     const p = await runMeeting(w.h, w.jar, { hash: r.hash }); await open(p, "minutes");
-    const t = p.must("min-deadline").textContent; expect(t).toContain("Due on 2026-12-19"); expect(t).toContain("Verify with a local lawyer"); expect(t).not.toMatch(/\b(my|mine|your|yours)\b/i);
+    const t = p.must("min-deadline").textContent; expect(t).toContain("Due on Dec 19, 2026"); expect(t).toContain("Verify with a local lawyer"); expect(t).not.toMatch(/\b(my|mine|your|yours)\b/i);
     expect(p.must("min-circ-count").textContent).toContain("Sent to 0 of 4 members");
     expect(p.calls.filter((c) => c.method === "GET" && /\/minutes$/.test(c.url)).every((c) => c.cache === "no-store")).toBe(true);
     const w2 = await world(); const r2 = await ready(w2, null);
@@ -33,7 +33,7 @@ describe("MT-7 page: the deadline and what was sent", () => {
     const w = await world(); const r = await ready(w);
     w.h.clock.now = Date.UTC(2026, 11, 25, 12); w.jar.vl = (await w.h.staff("organizer@sample.example")).vl; w.coJar.vl = (await w.h.staff("co@sample.example")).vl;
     const p = await runMeeting(w.h, w.coJar, { hash: r.hash }); await open(p, "minutes");
-    expect(p.must("min-deadline").textContent).toMatch(/It was due on 2026-12-19, 6 days ago/); expect(p.must("min-deadline").className).toContain("warn");
+    expect(p.must("min-deadline").textContent).toMatch(/It was due on Dec 19, 2026, 6 days ago/); expect(p.must("min-deadline").className).toContain("warn");
     for (const id of ["min-circ", "min-sign-ask", "mr-go", "min-approve"]) expect(p.by(id), id).toBeNull();
   });
 });
@@ -89,7 +89,7 @@ describe("MT-7 page: a second step before anything is emailed", () => {
     p.set("mr-days", "400"); await p.press("mr-go"); expect(p.must("st-minutes").textContent).toContain("0 to 365");
     p.set("mr-days", "10"); p.set("mr-chair", "yes"); p.set("mr-th", "1"); await p.press("mr-go");
     expect(q(w.h, "SELECT circulate_days, sign_roles, sign_threshold FROM mtg_minutes_rules")[0]).toEqual({ circulate_days: 10, sign_roles: '["chair"]', sign_threshold: 1 });
-    expect(p.must("min-deadline").textContent).toContain("Due on 2026-12-15");
+    expect(p.must("min-deadline").textContent).toContain("Due on Dec 15, 2026");
   });
 
   test("the page code: no box to tick, no markup written from text, no 'your'", () => {

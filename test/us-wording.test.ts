@@ -154,6 +154,17 @@ describe("US wording 0.27.0: the words audit B found", () => {
     expect(BANNED_RE.test("Canceled")).toBe(false);
     expect(allowedBanned("src/elections.ts", "cancelled")).toBe(true);   // the stored status word (a lower-case key) is not touched
   });
+  test("round 3: a calendar day field (appointedOn, expiresOn, any *On) is never shown as it comes (2026-12-05): every use goes through VL.fmtDay", () => {
+    const bad: string[] = [];
+    const RAW_ON = /(fmtDay\()?\b[A-Za-z_]\w*\.((?:[a-z]+ed|expires|starts|ends|due)On)\b/g; // a day field (appointedOn, expiresOn, signedOn, startsOn, dueOn ...: not a switch such as paperOn), used on its own or inside a ${ }; the one wrapped in fmtDay( is fine
+    for (const f of files.filter((x) => x.replace(/\\/g, "/").startsWith("public/assets/"))) {
+      for (const m of read(f).matchAll(RAW_ON)) if (!m[1]) bad.push(`${f}: ${m[0]}`);
+    }
+    expect(bad).toEqual([]);
+    // the scan itself sees a planted raw use and lets a wrapped one pass
+    const probe = (src: string) => [...src.matchAll(RAW_ON)].filter((m) => !m[1]).length;
+    expect(probe("`Form dated ${p.appointedOn}`")).toBe(1); expect(probe("el(\"td\", {}, p.expiresOn)")).toBe(1); expect(probe("`${window.VL.fmtDay(p.expiresOn)}`")).toBe(0);
+  });
   test("round 2: no date is written day-month-year (05-12-2026) or built from three parts joined by hyphens with the year last, in any script or page", () => {
     const bad: string[] = [];
     for (const f of [...files, ...walk("public").filter((x) => x.endsWith(".html"))]) {

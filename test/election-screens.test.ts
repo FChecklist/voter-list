@@ -27,7 +27,10 @@ describe("EL-6: the whole election through the screens", () => {
     const eid = q(b, "SELECT id FROM el_elections")[0].id as string;
     expect(q(b, "SELECT status FROM el_elections")[0].status).toBe("draft");
     expect(st(org, "setup")).toBe("Status: In progress");
-    expect(org.text()).toContain("Committee election 2027"); expect(org.must("lawyer").textContent).toMatch(/verify with a local lawyer/i);
+    expect(org.text()).toContain("Committee election 2027");
+    // round 3: the schedule names the short zone of each day, never the IANA name or a bracket with it
+    expect(org.text()).toMatch(/Nominations open: [A-Z][a-z]{2} \d{1,2}, 2026, \d{1,2}:\d{2} (AM|PM) UTC\+05:30(?!\))/);
+    expect(org.must("lawyer").textContent).toMatch(/verify with a local lawyer/i);
     await stepOpen(org, "notice"); await org.press("notice-go"); await org.press("notice-yes");
     expect(st(org, "notice")).toBe("Status: Blocked: " + EL.needOfficer); expect(q(b, "SELECT status FROM el_elections")[0].status).toBe("draft");
     // the draft is changed (the officials are named), then the notice goes out after the second step

@@ -4,7 +4,7 @@
 // The signing rules are the vendored signoff library (src/vendor/signoff, unchanged); the store is src/meeting-minutes-sign-store.ts; the database refuses a signature or an approval if the text moved (migration 0030).
 // The signer's page is public/sign/index.html + public/assets/sign.js at /sign/<link>/minutes/<meeting>?t=<token>; the reader's page is the same page at /sign/<link>/minutes-read/<meeting>?t=<token>, so both have the same address rule and the same headers.
 // Not built (open items, docs/MEETINGS.md): the regulator filing tracker, sending to people who are not on the roll, reminders, a link that works again after the minutes are approved.
-import { offsetAt, tzOf, usWhen, type Tz } from "./tz";
+import { offsetAt, tzOf, usDay, usWhen, type Tz } from "./tz";
 import { HttpError, rateLimit, sendMail } from "./auth";
 import { commit, guardExists, pseudonym, staffActor } from "./audit";
 import type { Env } from "./db";
@@ -78,23 +78,25 @@ export async function setMinRule(ctx: StaffCtx, type: string, raw: unknown) {
 /** The number of whole days since 1970-01-01 of the DATE in the list's own time zone at that moment. Adding days to it and writing it back as a date keeps month ends and leap years right. */
 export const localDay = (ms: number, tzMin: Tz) => Math.floor((ms + offsetAt(tzMin, ms) * 60_000) / DAY);
 export const dayText = (n: number) => new Date(n * DAY).toISOString().slice(0, 10);
+/** A day number as a US date for a sentence ("Dec 10, 2026"); `dayText` stays the ISO day that is stored and compared. */
+const dayWords = (n: number) => usDay(n * DAY, 0);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 /** Deadline = the date the meeting ended (in the list's own time zone) + the days the Organizer typed; the day itself is the last day. With no days typed there is no deadline and nothing is shown (null): a number is never invented. */
 export function circulationDeadline(o: { days: number | null; endMs: number | null; firstSentAt: number | null; now: number; tz: Tz }) {
   if (o.days === null) return null;
   const rule = `${plural(o.days, "day")} after the meeting ends, counted on dates in the time zone of the list (${tzText(o.tz)}). ${MSG.verifyLawyer}`;
   if (o.endMs === null) return { days: o.days, due: null, state: "not_closed", text: `The minutes are due ${rule} The meeting has not closed yet, so no date is counted.` };
-  const due = localDay(o.endMs, o.tz) + o.days, dueOn = dayText(due);
+  const due = localDay(o.endMs, o.tz) + o.days, dueOn = dayText(due), dueWords = dayWords(due);
   if (o.firstSentAt !== null) {
     const late = localDay(o.firstSentAt, o.tz) - due;
     return late <= 0
-      ? { days: o.days, due: dueOn, state: "circulated_on_time", daysLate: 0, text: `Circulated on ${dayText(localDay(o.firstSentAt, o.tz))}, on or before the due date ${dueOn}. Due ${rule}` }
-      : { days: o.days, due: dueOn, state: "circulated_late", daysLate: late, text: `Circulated on ${dayText(localDay(o.firstSentAt, o.tz))}, ${plural(late, "day")} after the due date ${dueOn}. Due ${rule}` };
+      ? { days: o.days, due: dueOn, state: "circulated_on_time", daysLate: 0, text: `Circulated on ${dayWords(localDay(o.firstSentAt, o.tz))}, on or before the due date ${dueWords}. Due ${rule}` }
+      : { days: o.days, due: dueOn, state: "circulated_late", daysLate: late, text: `Circulated on ${dayWords(localDay(o.firstSentAt, o.tz))}, ${plural(late, "day")} after the due date ${dueWords}. Due ${rule}` };
   }
   const left = due - localDay(o.now, o.tz);
-  if (left > 0) return { days: o.days, due: dueOn, state: "due", daysLeft: left, text: `Not circulated yet. Due on ${dueOn}, in ${plural(left, "day")}. Due ${rule}` };
-  if (left === 0) return { days: o.days, due: dueOn, state: "due_today", daysLeft: 0, text: `Not circulated yet. Due today, ${dueOn}. Due ${rule}` };
-  return { days: o.days, due: dueOn, state: "overdue", daysLate: -left, text: `Not circulated yet. It was due on ${dueOn}, ${plural(-left, "day")} ago. Due ${rule}` };
+  if (left > 0) return { days: o.days, due: dueOn, state: "due", daysLeft: left, text: `Not circulated yet. Due on ${dueWords}, in ${plural(left, "day")}. Due ${rule}` };
+  if (left === 0) return { days: o.days, due: dueOn, state: "due_today", daysLeft: 0, text: `Not circulated yet. Due today, ${dueWords}. Due ${rule}` };
+  return { days: o.days, due: dueOn, state: "overdue", daysLate: -left, text: `Not circulated yet. It was due on ${dueWords}, ${plural(-left, "day")} ago. Due ${rule}` };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ what the Minutes step shows

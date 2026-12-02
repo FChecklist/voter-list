@@ -66,7 +66,7 @@
     };
     return window.VL.table(["For", "Appointed by", "Acts for them", "Said about the role", "Form dated", "Counts until", "State", ""], list.proxies.map((p) => el("tr", {},
       el("td", {}, `${KIND[p.scopeKind]}: ${p.title}`), el("td", {}, `${p.principalUnit}, ${p.principalEmail}`), el("td", {}, p.holderEmail, p.holderOnFinalList === false ? el("div", { class: "note bad tiny" }, "Not on the final list: this proxy will not show in the snapshot.") : p.holderOnFinalList === null ? el("div", { class: "tiny muted" }, "No final list yet.") : null),
-      el("td", {}, el("div", {}, el("b", {}, "Declared: "), p.roleDeclared), el("div", { class: "tiny" }, "Free words: ", p.holderRole || "none said")), el("td", {}, p.appointedOn), el("td", {}, p.expiresOn),
+      el("td", {}, el("div", {}, el("b", {}, "Declared: "), p.roleDeclared), el("div", { class: "tiny" }, "Free words: ", p.holderRole || "none said")), el("td", {}, window.VL.fmtDay(p.appointedOn)), el("td", {}, window.VL.fmtDay(p.expiresOn)),
       el("td", {}, el("span", { class: "badge " + (p.state === "approved" ? "ok" : p.state === "sent" ? "info" : "bad") }, p.stateText), p.reason ? el("div", { class: "tiny" }, p.reason) : null),
       el("td", {}, el("div", { class: "row" },
         p.hasForm ? el("a", { class: "btn ghost small", href: `/api/lists/${sid}/proxies/${p.id}/form`, target: "_blank", rel: "noopener", "aria-label": "Open the form of " + p.principalUnit }, "Open the form") : null,

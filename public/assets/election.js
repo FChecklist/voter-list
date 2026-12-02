@@ -266,7 +266,7 @@
   function summaryBlock() {
     const x = S.d, sc = x.schedule, kids = [];
     kids.push(el("p", {}, el("b", {}, x.title), x.term ? ` (${x.term})` : "", `. ${x.modeText}. Status of the election: ${STATUS[x.status] || x.status}.`));
-    kids.push(el("ul", {}, [["Nominations open", sc.nominationsOpen], ["Nominations close", sc.nominationsClose], ["Last time to withdraw", sc.withdrawalClose], ["Voting opens", sc.votingOpen], ["Voting closes", sc.votingClose]].map(([t, v]) => el("li", {}, `${t}: ${window.VL.localTime(v) || v} (${sc.timeZone})`))));
+    kids.push(el("ul", {}, [["Nominations open", sc.nominationsOpen, "nominationsOpen"], ["Nominations close", sc.nominationsClose, "nominationsClose"], ["Last time to withdraw", sc.withdrawalClose, "withdrawalClose"], ["Voting opens", sc.votingOpen, "votingOpen"], ["Voting closes", sc.votingClose, "votingClose"]].map(([t, v, k]) => el("li", {}, `${t}: ${window.VL.localTime(v) || v} ${(x.scheduleZones && x.scheduleZones[k]) || "(" + sc.timeZone + ")"}`))));
     kids.push(el("h3", {}, "Posts"), el("ul", {}, x.posts.map((p) => el("li", {}, `${p.title}: ${plural(p.seats, "seat")}, ${plural(p.maxVotes, "vote")} each voter${p.kind !== "pending" ? " (" + p.kind + ")" : ""}`))));
     if (x.officials) kids.push(el("h3", {}, "People named for the election"), el("ul", {}, x.officials.map((o) => el("li", {}, `${ROLE_WORDS[o.role] || o.role}: ${o.name}${o.email ? " (" + o.email + ")" : ""}`))));
     if (x.rules && x.rules.words && x.rules.words.length) kids.push(el("h3", {}, "Rules"), el("ul", {}, x.rules.words.map((w) => el("li", {}, w))));
@@ -445,7 +445,7 @@
   }
   function votingBody() {
     const x = S.d, kids = [statusLine("voting")];
-    kids.push(el("p", {}, `Voting opens ${window.VL.localTime(x.schedule.votingOpen) || x.schedule.votingOpen} and closes ${window.VL.localTime(x.schedule.votingClose) || x.schedule.votingClose} (${x.schedule.timeZone}). Voting closes by itself at the stated time.`));
+    kids.push(el("p", {}, `Voting opens ${window.VL.localTime(x.schedule.votingOpen) || x.schedule.votingOpen} and closes ${window.VL.localTime(x.schedule.votingClose) || x.schedule.votingClose} ${(x.scheduleZones && x.scheduleZones.votingClose) || "(" + x.schedule.timeZone + ")"}. Voting closes by itself at the stated time.`));
     if (x.turnout) kids.push(el("p", { id: "turnout" }, `${x.turnout.voted} of ${x.turnout.eligible} people have voted. Only this number is shown while voting is on; what was chosen is never shown.`));
     if (x.next) kids.push(el("p", { class: "small muted" }, x.next));
     if (x.status === "candidates_final") {

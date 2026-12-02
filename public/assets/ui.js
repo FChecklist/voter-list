@@ -67,7 +67,8 @@
   VL.docLabel = (t) => (Object.prototype.hasOwnProperty.call(DOC_LABELS, t) ? DOC_LABELS[t] : t);
   // The time zone of this browser (an IANA name such as America/Chicago), sent when a list is made so that daylight saving is right on every date. Nothing is sent if the browser does not say.
   VL.browserZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch (e) { return undefined; } };
-  VL.fmtDay = (iso) => (iso ? new Date(iso + "T00:00:00").toLocaleDateString("en-US", { day: "2-digit", month: "short", year: "numeric" }) : "");
+  // A day ("2026-12-05", no time, no zone: it is a calendar day and is never shifted) as a US reader writes it: Dec 5, 2026. The day is not padded with a zero.
+  VL.fmtDay = (iso) => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(iso || ""); return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString("en-US", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" }) : (iso || ""); };
   VL.milli = (n) => { const v = n / 1000; return Number.isInteger(v) ? String(v) : v.toFixed(3).replace(/0+$/, ""); };
   VL.plural = (n, a, b) => `${n} ${n === 1 ? a : b || a + "s"}`;
   // modal: fields = [{name,label,type,options,value,help}] -> resolves to {name:value} or null

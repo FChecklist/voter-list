@@ -28,7 +28,7 @@
     if (!rows.length) return el("p", { class: "muted" }, "You have not appointed anyone yet.");
     return el("ul", { class: "docs", style: "list-style:none;padding:0" }, rows.map((p) => el("li", { style: "display:block;margin-bottom:10px" },
       el("div", {}, el("b", {}, p.title || KIND[p.scopeKind]), " ", el("span", { class: "badge " + (p.state === "approved" ? "ok" : p.state === "sent_back" || p.state === "revoked" || p.state === "expired" ? "bad" : "info") }, p.stateText)),
-      el("div", { class: "small" }, "Acts for you: ", el("span", { class: "mono" }, p.holderEmail), `. Form dated ${p.appointedOn}; counts until ${p.expiresOn}.`),
+      el("div", { class: "small" }, "Acts for you: ", el("span", { class: "mono" }, p.holderEmail), `. Form dated ${window.VL.fmtDay(p.appointedOn)}; counts until ${window.VL.fmtDay(p.expiresOn)}.`),
       p.state === "sent_back" && p.reason ? el("div", { class: "note bad" }, el("b", {}, "Why it was sent back: "), p.reason, " Please lodge a new one below.") : null,
       el("div", { class: "row" },
         p.hasForm ? el("a", { class: "btn ghost small", href: A(`/proxies/${p.id}/form`), target: "_blank", rel: "noopener" }, "View the form") : null,
@@ -40,7 +40,7 @@
   function heldList() {
     const rows = P.data.held;
     if (!rows.length) return null;
-    return [el("h3", {}, "Proxies you hold"), el("ul", { class: "small" }, rows.map((p) => el("li", {}, `${p.title || KIND[p.scopeKind]}: you act for the owner of ${p.principalUnit}, until ${p.expiresOn}.`)))];
+    return [el("h3", {}, "Proxies you hold"), el("ul", { class: "small" }, rows.map((p) => el("li", {}, `${p.title || KIND[p.scopeKind]}: you act for the owner of ${p.principalUnit}, until ${window.VL.fmtDay(p.expiresOn)}.`)))];
   }
 
   function form(redraw) {

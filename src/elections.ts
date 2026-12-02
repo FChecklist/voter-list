@@ -3,7 +3,7 @@
 //
 // The election READS the final (frozen) voter list of the same list (a row of `publications` with its `publication_rows`); it never changes it.
 // Everything that changes is written in one batch with its signed audit entry and one line of the public election trail (el_events).
-import { stamp, tzLabel, tzOf, usWhen, whenWords, type Tz } from "./tz";
+import { stamp, tzLabel, tzOf, usWhen, whenWords, zoneName, type Tz } from "./tz";
 import { HttpError, rateLimit } from "./auth";
 import { commit, guardChanged, guardExists, guardMissing, pseudonym, pubUnit, staffActor } from "./audit";
 import { uid, type D1Stmt, type Env } from "./db";
@@ -346,10 +346,12 @@ export async function staffView(ctx: StaffCtx, eid: string) {
 }
 
 function baseView(e: ElectionRow, posts: PostRow[], society: Pick<SocietyRow, "tz_offset_min" | "tz_name" | "name">) {
-  const tz = tzOf(society), L = (ms: number | null) => (ms === null ? null : msToLocal(ms, tz));
+  const tz = tzOf(society), L = (ms: number | null) => (ms === null ? null : msToLocal(ms, tz)), Z = (ms: number | null) => (ms === null ? null : zoneName(tz, ms));
   return {
     id: e.id, title: e.title, term: e.term, mode: e.mode, modeText: MODE_WORDS[e.mode], status: e.status,
     schedule: { timeZone: tzLabel(tz), nominationsOpen: L(e.nominations_open_at), nominationsClose: L(e.nominations_close_at), withdrawalClose: L(e.withdrawal_close_at), votingOpen: L(e.voting_open_at), votingClose: L(e.voting_close_at) },
+    // the short zone name on each of those days ("CST" in December, "CDT" in July), so a page can show it instead of the IANA name
+    scheduleZones: { nominationsOpen: Z(e.nominations_open_at), nominationsClose: Z(e.nominations_close_at), withdrawalClose: Z(e.withdrawal_close_at), votingOpen: Z(e.voting_open_at), votingClose: Z(e.voting_close_at) },
     rules: { weighting: e.weighting, nota: !!e.nota, randomOrder: !!e.random_order, uncontested: e.uncontested, tieRule: e.tie_rule, appealHours: e.appeal_hours, challengeHours: e.challenge_hours, fixed: e.status !== "draft", words: rulesInWords(e, posts, society) },
     posts: posts.map((p) => ({ id: p.id, n: p.n, title: p.title, seats: p.seats, maxVotes: p.max_votes, kind: p.kind })),
     roll: e.roll_pub_id ? { fingerprint: e.roll_fingerprint, voters: e.roll_voters, weightMilli: e.roll_weight_milli, publication: e.roll_pub_id } : null,
