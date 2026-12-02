@@ -39,7 +39,7 @@ export function mountElections(M: Mount): void {
   route("POST", "/api/lists/:sid/elections/:eid/close", async (r) => json(await el.closeVoting(await staff(r), eid(r), await r.body())));
   route("POST", "/api/lists/:sid/elections/:eid/postpone", async (r) => json(await el.postponeElection(await staff(r), eid(r), await r.body())));
   route("POST", "/api/lists/:sid/elections/:eid/cancel", async (r) => json(await el.cancelElection(await staff(r), eid(r), await r.body())));
-  // signing of the declared result (EL-7): the Organizer sets the rule, the team reads the state; DECLARE (below) asks the signers; each signer answers with their own link, code and e-mail ID (no sign-in)
+  // signing of the declared result (EL-7): the Organizer sets the rule, the team reads the state; DECLARE (below) asks the signers; each signer answers with their own link, code and email address (no sign-in)
   route("PUT", "/api/lists/:sid/elections/:eid/signing-rule", async (r) => json(await esign.setSigningRule(await staff(r), eid(r), await r.body())));
   route("GET", "/api/lists/:sid/elections/:eid/signing", async (r) => json(await esign.showSigning(await staff(r), eid(r))));
   route("POST", "/api/lists/:sid/elections/:eid/extend", async (r) => json(await el.extendVoting(await staff(r), eid(r), await r.body())));

@@ -24,11 +24,11 @@ describe("text cleaning", () => {
     expect(cleanMobile("")).toMatchObject({ ok: false, problem: "missing" });
     expect(cleanMobile("+971 50 123 4567", "United Arab Emirates")).toMatchObject({ ok: true, value: "971501234567" });
   });
-  test("e-mail", () => {
+  test("email", () => {
     expect(cleanEmail("  Asha@Sample.Example ")).toMatchObject({ value: "asha@sample.example", ok: true, mended: true });
     expect(cleanEmail("mailto:a@b.co,")).toMatchObject({ value: "a@b.co", ok: true });
     expect(cleanEmail("a@b").ok).toBe(false);
-    expect(cleanEmail("a@b.com; c@d.com")).toMatchObject({ ok: false, problem: "two e-mail IDs in one box" });
+    expect(cleanEmail("a@b.com; c@d.com")).toMatchObject({ ok: false, problem: "two email addresses in one box" });
     expect(cleanEmail("a..b@c.com").ok).toBe(false);
     expect(cleanEmail("").ok).toBe(false);
   });
@@ -51,8 +51,8 @@ describe("text cleaning", () => {
     expect(parseYesNo("Y")).toBe(true); expect(parseYesNo("")).toBeNull(); expect(parseYesNo("maybe")).toBeUndefined(); expect(parseYesNo("No")).toBe(false);
     expect(parseWeight("1")).toBe(1000); expect(parseWeight("2.5")).toBe(2500); expect(parseWeight("1,000")).toBe(1000000); expect(parseWeight("2,5")).toBe(2500);
     expect(parseWeight("0")).toBeUndefined(); expect(parseWeight("-1")).toBeUndefined(); expect(parseWeight("abc")).toBeUndefined(); expect(parseWeight("")).toBeNull();
-    expect(parseDate("15/11/2026")).toBe("2026-11-15"); expect(parseDate("2026-11-15")).toBe("2026-11-15"); expect(parseDate("6 Nov 2026")).toBe("2026-11-06");
-    expect(parseDate("31/02/2026")).toBeUndefined(); expect(parseDate("46000")).toBe("2025-12-09"); expect(parseDate("")).toBeNull(); expect(parseDate("soon")).toBeUndefined();
+    expect(parseDate("15/11/2026", "India")).toBe("2026-11-15"); expect(parseDate("11/15/2026", "United States")).toBe("2026-11-15"); expect(parseDate("15/11/2026")).toBeUndefined(); expect(parseDate("2026-11-15")).toBe("2026-11-15"); expect(parseDate("6 Nov 2026")).toBe("2026-11-06");
+    expect(parseDate("31/02/2026", "India")).toBeUndefined(); expect(parseDate("46000")).toBe("2025-12-09"); expect(parseDate("")).toBeNull(); expect(parseDate("soon")).toBeUndefined();
   });
   test("edit distance", () => { expect(editDistance("asha", "ashaa")).toBe(1); expect(editDistance("abc", "xyz", 1)).toBeGreaterThan(1); });
 });
@@ -155,7 +155,7 @@ describe("importer", () => {
     expect(rep.byCode.E_MOBILE_MISSING).toBe(2); expect(rep.byCode.E_EMAIL_MISSING).toBe(2); expect(rep.canPublish).toBe(false);
   });
   test("unparseable cells are kept and reported by row, not guessed", async () => {
-    const p = await parseUpload({ format: "csv", text: "ID,Name,Phone,E-mail,Weight,Voter\nA-1,Asha,9000000101,a@s.example,heavy,maybe" }, { country: "India", ruleCode: 1 });
+    const p = await parseUpload({ format: "csv", text: "ID,Name,Phone,Email,Weight,Voter\nA-1,Asha,9000000101,a@s.example,heavy,maybe" }, { country: "India", ruleCode: 1 });
     expect(p.problems.map((x) => x.field).sort()).toEqual(["voter", "weight"]);
   });
   test("a heading repeated halfway down is skipped", async () => {

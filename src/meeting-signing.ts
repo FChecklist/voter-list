@@ -1,9 +1,10 @@
-// Signing of the result of a meeting (MT-8, first slice). Named persons confirm the result, each with their own e-mail link and 6-digit code, n of m, or decline with a reason, before a deadline.
+// Signing of the result of a meeting (MT-8, first slice). Named persons confirm the result, each with their own email link and 6-digit code, n of m, or decline with a reason, before a deadline.
 // The result is FINAL only when the signatures reach the threshold. Each signature is on the fingerprint of the result as it is now; a changed result makes the earlier signatures stale and signing starts again.
 // The signing rules are the vendored signoff library (src/vendor/signoff, unchanged); the store is src/meeting-signing-store.ts; the database refuses every change to the result once it is FINAL (migration 0027).
-// WORDS: this is an e-mail code confirmation, not a certified electronic signature. "Verify with a local lawyer" whether it counts as a legal signature. Nothing here makes a legal claim.
+// WORDS: this is an email code confirmation, not a certified electronic signature. "Verify with a local lawyer" whether it counts as a legal signature. Nothing here makes a legal claim.
 // The signer's page is public/sign/index.html + public/assets/sign.js, served at /sign/<link>/<meeting>?t=<token>; what it may fetch without a code is `showToSigner` below.
-// Not built (open items, docs/MEETINGS.md): sending fresh links to one signer, the code over a second channel, a public status line, reminders, e-mail delivery events, signers chosen from the meeting's roles.
+// Not built (open items, docs/MEETINGS.md): sending fresh links to one signer, the code over a second channel, a public status line, reminders, email delivery events, signers chosen from the meeting's roles.
+import { offsetAt, tzOf, usDay, type Tz } from "./tz";
 import { HttpError, rateLimit, sendMail } from "./auth";
 import { commit, guardMissing, pseudonym, staffActor } from "./audit";
 import type { Env } from "./db";
@@ -22,12 +23,12 @@ export const asInput = (v: unknown): Input => (v && typeof v === "object" && !Ar
 export const lib = () => import("./vendor/signoff/signoff");
 export const libHash = () => import("./vendor/signoff/hash");
 export const MAX_SIGNERS = 10;
-/** The two public signing answers carry a link token, a 6-digit code, an e-mail ID and at most a 300-character reason: nothing bigger is read (refused before it is parsed). */
+/** The two public signing answers carry a link token, a 6-digit code, an email address and at most a 300-character reason: nothing bigger is read (refused before it is parsed). */
 export const SIGN_BODY_MAX = 4096;
 export const MIN_TTL = 3_600_000, MAX_TTL = 30 * 86_400_000;
 const HOUR = 3_600_000;
 
-/** The result of a meeting as it is now: the meeting and every motion with its counted result, without a name, an e-mail ID or the time of the day it is read. The fingerprint is on exactly this. */
+/** The result of a meeting as it is now: the meeting and every motion with its counted result, without a name, an email address or the time of the day it is read. The fingerprint is on exactly this. */
 export async function resultOf(env: Env, m0: MeetingRow) {
   const db = env.DB;
   // the version first, then the rows it stands for: a change in between only makes the version older than the rows, which the database refuses later (never the other way round)
@@ -55,8 +56,8 @@ export async function resultOf(env: Env, m0: MeetingRow) {
 const openMotions = async (env: Env, meetingId: string) => ((await env.DB.prepare("SELECT COUNT(*) AS n FROM mtg_motions WHERE meeting_id = ? AND status = 'moved'").bind(meetingId).first<{ n: number }>())?.n ?? 0);
 const liveOf = (env: Env, meetingId: string) => env.DB.prepare("SELECT * FROM mtg_sign_requests WHERE meeting_id = ? AND superseded_at IS NULL").bind(meetingId).first<ReqRow>();
 
-/** What the Organizer and the report show about signing. No e-mail ID and no code, ever: the people are "Signer 1", "Signer 2" in the order they were written. Null when signing was never asked or the tables are not there yet. */
-export async function signingStatus(env: Env, m: MeetingRow, tz: number, now: number) {
+/** What the Organizer and the report show about signing. No email address and no code, ever: the people are "Signer 1", "Signer 2" in the order they were written. Null when signing was never asked or the tables are not there yet. */
+export async function signingStatus(env: Env, m: MeetingRow, tz: Tz, now: number) {
   if (!(await signTablesExist(env))) return null;
   const live = await liveOf(env, m.id);
   const earlier = (await env.DB.prepare("SELECT COUNT(*) AS n FROM mtg_sign_requests WHERE meeting_id = ? AND superseded_at IS NOT NULL").bind(m.id).first<{ n: number }>())?.n ?? 0;
@@ -91,7 +92,7 @@ export async function signingStatus(env: Env, m: MeetingRow, tz: number, now: nu
     asked: true, requestId: live.id, state, stateText, final: live.status === "FINAL" && !mismatch, mismatch, stale, threshold: live.threshold, askedCount: live.signer_count,
     counts: { signed: signedN, declined: declinedN, waiting: waitingN, paused: lockedN },
     signersCounted: stale ? 0 : signedN, // a signature on an older result never counts
-    deadline: new Date(live.deadline_at + tz * 60_000).toISOString().slice(0, 16), deadlineAt: live.deadline_at,
+    deadline: new Date(live.deadline_at + offsetAt(tz, live.deadline_at) * 60_000).toISOString().slice(0, 16), deadlineAt: live.deadline_at,
     fingerprint: live.fingerprint, currentFingerprint: current,
     signers: invs.map((v) => {
       const r = byPerson.get(v.person);
@@ -104,7 +105,7 @@ export async function signingStatus(env: Env, m: MeetingRow, tz: number, now: nu
 
 /** The `signing` part of the meeting page and the report: present only when signing was asked, so every older meeting keeps exactly the shape it had. */
 export async function signingPart(ctx: Pick<StaffCtx, "env" | "society" | "now">, m: MeetingRow): Promise<{ signing?: NonNullable<Awaited<ReturnType<typeof signingStatus>>> }> {
-  const s = await signingStatus(ctx.env, m, ctx.society.tz_offset_min, ctx.now);
+  const s = await signingStatus(ctx.env, m, tzOf(ctx.society), ctx.now);
   return s ? { signing: s } : {};
 }
 
@@ -115,7 +116,7 @@ const composeMail = (society: SocietyRow, m: MeetingRow, threshold: number, coun
     `The Organizer of ${society.name} asks for a confirmation of the result of meeting number ${m.number}, "${m.title}".`,
     `${threshold} of ${count} people are asked to sign. The Organizer can show the result before signing.`, "",
     `Personal link: ${link}`, `Six-digit code: ${code}`, "",
-    `Open the link, type the code and the e-mail ID this message came to, and choose to sign or to decline with a reason. The link works once, until ${new Date(deadline).toISOString().slice(0, 10)} (UTC).`,
+    `Open the link, type the code and the email address this message came to, and choose to sign or to decline with a reason. The link works once, until ${usDay(deadline, "UTC")} (UTC).`,
     "Please do not forward this message: the link and the code are only for the person it was sent to. If it was not expected, it can be ignored.", "",
     MSG.signConfirmWords,
   ].join("\n"),
@@ -136,7 +137,7 @@ export async function askSigners(ctx: StaffCtx, meetingId: string, raw: unknown,
     signers.push(e.value);
   }
   const threshold = whole(o.threshold, 1, signers.length, MSG.signBadThreshold);
-  const dl = typeof o.deadline === "string" ? localToMs(o.deadline, ctx.society.tz_offset_min) : null;
+  const dl = typeof o.deadline === "string" ? localToMs(o.deadline, tzOf(ctx.society)) : null;
   if (dl === null || dl < ctx.now + MIN_TTL || dl > ctx.now + MAX_TTL) throw new HttpError(400, MSG.signBadDeadline, "bad_deadline");
   if (await openMotions(ctx.env, m.id)) throw new HttpError(409, MSG.signMotionOpen, "motion_open");
   const result = await resultOf(ctx.env, m);
@@ -144,11 +145,11 @@ export async function askSigners(ctx: StaffCtx, meetingId: string, raw: unknown,
   const live = await liveOf(ctx.env, m.id);
   if (live?.status === "FINAL") throw new HttpError(409, MSG.signFinal, "sign_final");
   if (live) { // an earlier request is replaced only when nobody has answered it, or its result changed, or it can no longer succeed
-    const st = (await signingStatus(ctx.env, m, ctx.society.tz_offset_min, ctx.now)) as { rows?: number; stale?: boolean; state?: string } | null;
+    const st = (await signingStatus(ctx.env, m, tzOf(ctx.society), ctx.now)) as { rows?: number; stale?: boolean; state?: string } | null;
     const free = !st || st.rows === 0 || st.stale || st.state === "expired" || st.state === "cannot_reach";
     if (!free) throw new HttpError(409, MSG.signAlreadyAsked, "already_asked");
   }
-  await rateLimit(ctx.env, `sign-ask:${ctx.society.id}`, 6, HOUR, ctx.now); // the free e-mail allowance is small: a burst of asks cannot use it up
+  await rateLimit(ctx.env, `sign-ask:${ctx.society.id}`, 6, HOUR, ctx.now); // the free email allowance is small: a burst of asks cannot use it up
   const pid = await pseudonym(ctx.env, ctx.email);
   const col = new Collector();
   const base = `${origin}/sign/${ctx.society.verify_slug}/${m.id}`;
@@ -178,14 +179,14 @@ export async function askSigners(ctx: StaffCtx, meetingId: string, raw: unknown,
     const mail = composeMail(ctx.society, m, rq.threshold, signers.length, msg.link, msg.code, dl);
     try { await sendMail(ctx.env, msg.to, mail.subject, mail.body, "sign-invite", ctx.now); } catch { notSent++; }
   }
-  const status = await signingStatus(ctx.env, m, ctx.society.tz_offset_min, ctx.now);
+  const status = await signingStatus(ctx.env, m, tzOf(ctx.society), ctx.now);
   return { signing: status, mailed: signers.length - notSent, notMailed: notSent, ...(notSent ? { notice: MSG.signMailTrouble } : {}), replacedEarlier: !!live };
 }
 
 export async function showSigning(ctx: StaffCtx, meetingId: string) {
   need(ctx, "view"); notErased(ctx.society);
   const m = await meetingOf(ctx.env, ctx.society.id, meetingId);
-  return { signing: await signingStatus(ctx.env, m, ctx.society.tz_offset_min, ctx.now) };
+  return { signing: await signingStatus(ctx.env, m, tzOf(ctx.society), ctx.now) };
 }
 
 export const REFUSAL: Record<RefusalReason, { status: number; code: string; text: string }> = {
@@ -200,7 +201,7 @@ export const REFUSAL: Record<RefusalReason, { status: number; code: string; text
 };
 export const NO_STORE = { "cache-control": "no-store" };
 
-/** A signer answers with the link token, the 6-digit code and the e-mail ID the link was made for. No sign-in: the link and the code are the proof. Wrong tries are limited per link (5, counted before the code is looked at) and per address. */
+/** A signer answers with the link token, the 6-digit code and the email address the link was made for. No sign-in: the link and the code are the proof. Wrong tries are limited per link (5, counted before the code is looked at) and per address. */
 export async function answer(env: Env, society: SocietyRow, meetingId: string, action: "sign" | "decline", raw: unknown, ip: string, now: number): Promise<{ body: Record<string, unknown>; status: number; headers: Record<string, string> }> {
   notErased(society);
   const m = await meetingOf(env, society.id, meetingId); // a meeting of another list is not found
@@ -243,9 +244,9 @@ export async function answer(env: Env, society: SocietyRow, meetingId: string, a
   return { body: { ok: true, action, status: out.status, final, text: action === "decline" ? MSG.signDeclined : final ? MSG.signSignedFinal : MSG.signSigned, words: MSG.signConfirmWords }, status: 200, headers: NO_STORE };
 }
 
-/** What a signer's page may fetch with the link token alone (no code, no e-mail ID). THE CHOICE (docs/MEETINGS.md): the token alone shows the result to be signed, and only while the link can still be used.
+/** What a signer's page may fetch with the link token alone (no code, no email address). THE CHOICE (docs/MEETINGS.md): the token alone shows the result to be signed, and only while the link can still be used.
  *  Why that is safe enough: the token is 128 random bits, kept only as a hash, sent only to the one person, and the code to sign is in the same message, so whoever holds the message can already sign; showing the result adds
- *  nothing the message does not already give. The result has no e-mail ID, no name and no code in it. A link that was used, replaced, paused, expired, or whose result changed shows only a sentence and never the result.
+ *  nothing the message does not already give. The result has no email address, no name and no code in it. A link that was used, replaced, paused, expired, or whose result changed shows only a sentence and never the result.
  *  It never changes anything, never counts as a try at the code, answers the same for a link of another list or meeting as for no link, is limited per address, and is never cached. */
 export async function showToSigner(env: Env, society: SocietyRow, meetingId: string, raw: unknown, ip: string, now: number): Promise<{ body: Record<string, unknown>; status: number; headers: Record<string, string> }> {
   notErased(society);
@@ -270,7 +271,7 @@ export async function showToSigner(env: Env, society: SocietyRow, meetingId: str
   if (cur.version !== rq.result_version || cur.fingerprint !== rq.fingerprint) return only("stale", MSG.signViewStale);
   if (await openMotions(env, m.id)) return only("motion_open", MSG.signMotionOpenLater);
   const { id: _id, ...meeting } = cur.doc.meeting; // the meeting's own id is the address of the page; everything else is exactly what the fingerprint covers
-  const at = (ms: number) => new Date(ms + society.tz_offset_min * 60_000).toISOString().slice(0, 16);
+  const at = (ms: number) => new Date(ms + offsetAt(tzOf(society), ms) * 60_000).toISOString().slice(0, 16);
   return {
     body: { state: "open", text: MSG.signViewOpen, words: MSG.signConfirmWords, result: { kind: cur.doc.kind, version: cur.doc.version, meeting: { ...meeting, startsAtLocal: at(meeting.startsAt as number) }, decisions: cur.doc.decisions }, fingerprint: cur.fingerprint, deadline: at(rq.deadline_at) },
     status: 200, headers: NO_STORE,

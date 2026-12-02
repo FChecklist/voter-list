@@ -5,7 +5,7 @@ import { enrolVoter, makeHarness, newList, waiting } from "./harness";
 const pdf = btoa("%PDF-1.4 made-up sample letter");
 
 describe("F3: the Organizer is told the truth about the invitation", () => {
-  test("a host invitation says whether the e-mail went", async () => {
+  test("a host invitation says whether the email went", async () => {
     // sign-in codes are not readable outside test mode, so build the list in test mode and then switch the mail on
     const t = await makeHarness(); const { jar, sid } = await newList(t);
     t.env.TEST_MODE = "0"; t.env.RESEND_API_KEY = "k"; t.env.MAIL_DAILY_CAP = "20"; t.env.MAIL_STAFF_RESERVE = "8";

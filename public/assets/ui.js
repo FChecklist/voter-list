@@ -56,8 +56,11 @@
   };
   VL.fail = (e) => VL.toast(e && e.message ? e.message : String(e), true);
   VL.fmtDate = (ms) => (ms ? new Date(ms).toLocaleString("en-US", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
-  // The stored document type "Society ID" (fixed by a database check) is shown to a visitor as "Association ID"; the stored value is not changed.
-  VL.docLabel = (t) => (t === "Society ID" ? "Association ID" : t);
+  // The stored document types stay as they were saved (the database allows only those words); the page shows US words for them.
+  const DOC_LABELS = { "Sale Deed or Share Certificate": "Deed or title", "Allotment or Possession Letter": "Closing statement", "Rent Agreement": "Lease", "Registration Paper": "Recorded document", "Society ID": "HOA welcome letter" };
+  VL.docLabel = (t) => (Object.prototype.hasOwnProperty.call(DOC_LABELS, t) ? DOC_LABELS[t] : t);
+  // The time zone of this browser (an IANA name such as America/Chicago), sent when a list is made so that daylight saving is right on every date. Nothing is sent if the browser does not say.
+  VL.browserZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch (e) { return undefined; } };
   VL.fmtDay = (iso) => (iso ? new Date(iso + "T00:00:00").toLocaleDateString("en-US", { day: "2-digit", month: "short", year: "numeric" }) : "");
   VL.milli = (n) => { const v = n / 1000; return Number.isInteger(v) ? String(v) : v.toFixed(3).replace(/0+$/, ""); };
   VL.plural = (n, a, b) => `${n} ${n === 1 ? a : b || a + "s"}`;
@@ -93,7 +96,7 @@
   // asks for the reason: resolves to {reason, note} or null; never lets "no reason" through
   VL.askReason = async function askReason(title, intro, cur, okLabel, save) {
     for (;;) {
-      const a = await VL.ask(title, intro, [{ name: "reason", type: "select", label: "Why is this person not allowed to vote?", options: [{ value: "", label: "Choose a reason..." }, ...VL.REASONS.map(([value, label]) => ({ value, label }))], value: (cur && cur.reason) || "" }, { name: "note", label: "A few words of explanation (needed for 'Another reason', optional for the others)", max: 120, value: (cur && cur.note) || "", help: "Please do not write phone numbers or e-mail IDs." }], okLabel || "Save");
+      const a = await VL.ask(title, intro, [{ name: "reason", type: "select", label: "Why is this person not allowed to vote?", options: [{ value: "", label: "Choose a reason..." }, ...VL.REASONS.map(([value, label]) => ({ value, label }))], value: (cur && cur.reason) || "" }, { name: "note", label: "A few words of explanation (needed for 'Another reason', optional for the others)", max: 120, value: (cur && cur.note) || "", help: "Please do not write phone numbers or email addresses." }], okLabel || "Save");
       if (!a) return null;
       if (!a.reason) { VL.toast("Please choose a reason from the list.", true); cur = a; continue; }
       if (a.reason === "other" && a.note.trim().length < 3) { VL.toast("Please write the reason in a few words.", true); cur = a; continue; }

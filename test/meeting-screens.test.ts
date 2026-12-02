@@ -27,7 +27,7 @@ describe("MT-13: the full path, from set up to the signed result, closed and min
     expect(p.text()).toContain("Step 1. Set up"); expect(st(p, "setup")).toBe("Status: Not started");
     expect(p.step("agenda")).toContain("Opens after the meeting is set up"); // the next step is not open yet
     // Step 1: create, then name the chair and the secretary
-    p.set("n-title", "Annual General Meeting"); p.set("n-type", "annual"); p.set("n-at", "2026-12-05T18:00"); p.set("n-place", "Club house"); p.set("n-mode", "in_person"); p.set("n-att", aid);
+    p.set("n-title", "Annual meeting"); p.set("n-type", "annual"); p.set("n-at", "2026-12-05T18:00"); p.set("n-place", "Club house"); p.set("n-mode", "in_person"); p.set("n-att", aid);
     await p.press("n-go");
     const mid = (q(w.h, "SELECT id FROM mtg_meetings")[0]).id as string;
     expect(st(p, "setup")).toBe("Status: In progress"); // the meeting exists; the chair and the secretary are not named
@@ -79,7 +79,7 @@ describe("MT-13: the full path, from set up to the signed result, closed and min
     await stepOpen(p, "motions"); p.set("w-2", "The mover took it back."); await p.press("wd-go-2");
     expect(q(w.h, "SELECT status FROM mtg_motions WHERE number = 2")[0].status).toBe("withdrawn");
     await stepOpen(p, "result"); expect(p.must("res-1").textContent).toBe("Passed. For 3, against 0, abstain 0. Show of hands."); expect(p.step("result")).toContain("Done");
-    // Step 9: ask the signers; the page shows "Signer 1" and so on, never an e-mail ID, a code or a link
+    // Step 9: ask the signers; the page shows "Signer 1" and so on, never an email address, a code or a link
     await stepOpen(p, "sign"); p.set("s-emails", SIGNERS.join("\n")); p.set("s-th", "2"); p.set("s-dl", "2026-12-12T18:00"); await p.press("s-go"); await p.press("s-yes");
     expect(st(p, "sign")).toBe("Status: In progress"); expect(p.must("sign-state").textContent).toBe("Waiting for signatures.");
     expect(p.text()).toContain("Signer 1: waiting");

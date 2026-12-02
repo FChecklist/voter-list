@@ -4,10 +4,10 @@ import { MAX_CELL, parseDelimited } from "./csv";
 import { pastLimitCells, readXlsx, unreadableCells } from "./xlsx";
 import type { NewRow } from "./model";
 import { reasonFromSheet } from "./reasons";
-import { cleanEmail, cleanMobile, cleanName, parseCapacity, parseDate, parseWeight, parseYesNo, squeeze, unitDisplay, unitKey } from "./text";
+import { dateExample, cleanEmail, cleanMobile, cleanName, parseCapacity, parseDate, parseWeight, parseYesNo, squeeze, unitDisplay, unitKey } from "./text";
 
 export type Field = "unit" | "name" | "capacity" | "mobile" | "email" | "voter" | "weight" | "attend" | "vote" | "dues" | "reason";
-export const FIELD_LABEL: Record<Field, string> = { unit: "Unit / House / Member ID", name: "Name", capacity: "Capacity", mobile: "Phone", email: "E-mail", voter: "Authorized to vote", weight: "Weight", attend: "Allowed to attend", vote: "Allowed to vote", dues: "Dues paid on", reason: "Reason (if not allowed to vote)" };
+export const FIELD_LABEL: Record<Field, string> = { unit: "Unit / House / Member ID", name: "Name", capacity: "Capacity", mobile: "Phone", email: "Email", voter: "Authorized to vote", weight: "Weight", attend: "Allowed to attend", vote: "Allowed to vote", dues: "Dues paid on", reason: "Reason (if not allowed to vote)" };
 
 /** Rows that were marked "authorized" only because they are alone in the sheet (not because the sheet said Yes). */
 export const autoMarked = new WeakSet<object>();
@@ -157,8 +157,8 @@ export function normalizeRows(raw: RawRow[], hm: HeaderMap, opt: NormalizeOption
       if (v === true || c === true) { rights.push({ field: "reason", why: "contradiction" }); prob(r.sourceRow, "reason", "A reason is given, but the sheet also says this person may vote. Please make the two agree."); }
       else { noVoteReason = rs.code; noVoteNote = rs.note || null; if (v !== false && c !== false) { isVoter = false; bump("reason_marks"); } }
     }
-    let duesPaidOn: string | null = null; const d = isNoValue(r.dues) ? null : parseDate(r.dues);
-    if (lost("dues")) { /* unreadable: reported */ } else if (d === undefined) { rights.push({ field: "dues", why: "unreadable" }); prob(r.sourceRow, "dues", `The date "${squeeze(r.dues).slice(0, 20)}" is not understood. Please write it as 15/11/2026.`); } else { duesPaidOn = d; if (d && squeeze(r.dues) !== d) bump("date_format"); }
+    let duesPaidOn: string | null = null; const d = isNoValue(r.dues) ? null : parseDate(r.dues, opt.country);
+    if (lost("dues")) { /* unreadable: reported */ } else if (d === undefined) { rights.push({ field: "dues", why: "unreadable" }); prob(r.sourceRow, "dues", `The date "${squeeze(r.dues).slice(0, 20)}" is not understood. Please write it as ${dateExample(opt.country)}.`); } else { duesPaidOn = d; if (d && squeeze(r.dues) !== d) bump("date_format"); }
     const out: NewRow = { rowNo: i + 1, unit, unitKey: unitKey(unit), name: nm.value, capacity: capacity ?? null, mobile: mob.value, email: em.value, isVoter, weightMilli, canAttend, canVote, duesPaidOn, noVoteReason, noVoteNote, sourceRow: r.sourceRow };
     if (rights.length) unreadableRights.set(out, rights);
     return out;
@@ -187,7 +187,7 @@ export function normalizeRows(raw: RawRow[], hm: HeaderMap, opt: NormalizeOption
     name_case: "names written in capitals or in small letters now start with capital letters", name_tidy: "names tidied (stray spaces and marks)",
     capacity_blank: "blank capacities left blank (the Checks ask you to choose; one click can fill them all)", capacity_blank_nocol: "rows with no Capacity column left blank (the Checks ask you to choose; one click can fill them all)",
     capacity_words: "capacities written another way (such as 'owner' or 'tenant')", mobile_format: "phone numbers written in a tidier form (no +91 or +1, spaces or dashes)",
-    email_format: "e-mail IDs written in small letters and tidied", date_format: "dates read and written one way",
+    email_format: "email addresses written in small letters and tidied", date_format: "dates read and written one way",
     reason_marks: "people with a reason written but no No in the Yes / No columns: marked not allowed to vote, with that reason",
     voter_single: "units with one person: that person marked as authorized to vote (the Organizer's upload; the Organizer decides this)", weight_inherit: "co-owner lines given the same weight as their unit",
   };
@@ -221,7 +221,7 @@ export interface RightsCheck {
   unreadable: Array<{ field: RightField; rows: number[] }>;
   /** Sheet rows that give a reason for not voting for a person the sheet also says may vote. */
   contradictions: number[];
-  /** Sheet rows of one person (same ID and e-mail ID) that give different answers. */
+  /** Sheet rows of one person (same ID and email address) that give different answers. */
   conflicts: number[];
   /** The right columns in which those rows differ (the other columns agree). */
   conflictFields: RightField[];
@@ -229,7 +229,7 @@ export interface RightsCheck {
 /**
  * Collects, while a route walks the rows it would use, everything that would make the upload lose or invent a right: a value that cannot be read (it is NOT taken as blank, which would mean Yes), two rows of one person that disagree
  * (the first row used to win, in either order, so a No could be lost), a contradiction, two columns for one right. `see(row, first)` takes a row the route would use (`first` unset) or a later row of a person it already has (`first` set).
- * Rows the route leaves out (no e-mail ID, no ID, a person already on the list) are never shown to it, so a footer line or a person already known cannot stop an upload.
+ * Rows the route leaves out (no email address, no ID, a person already on the list) are never shown to it, so a footer line or a person already known cannot stop an upload.
  */
 export function rightsCheck(head: Pick<HeaderMap, "claims" | "pastLimit">, fields: readonly RightField[]) {
   const claims = head.claims;

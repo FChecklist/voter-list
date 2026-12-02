@@ -148,9 +148,9 @@ describe("reconcile reads the signed trail by its fields, not by its spelling", 
   });
 });
 
-// ------------------------------------------------------------------------------------------------------------------ 4. independence of the returning officer
-describe("the returning officer is independent of the people who run the election", () => {
-  test("the Organizer cannot be named the returning officer (set-up and update)", async () => {
+// ------------------------------------------------------------------------------------------------------------------ 4. independence of the inspector of elections
+describe("the inspector of elections is independent of the people who run the election", () => {
+  test("the Organizer cannot be named the inspector of elections (set-up and update)", async () => {
     const b = await base({ voters: 6 });
     const r = await b.h.call("POST", `/api/lists/${b.sid}/elections`, { title: "Committee election", mode: "online", schedule: { nominationsOpen: "2026-11-12T10:00", nominationsClose: "2026-11-14T18:00", withdrawalClose: "2026-11-15T18:00", votingOpen: "2026-11-20T09:00", votingClose: "2026-11-20T18:00" }, posts: [{ title: "President", seats: 1 }], officials: { returningOfficer: { email: b.organizer, name: "The Organizer" } } }, b.jar);
     expect([r.status, r.json.code]).toEqual([409, "officer_is_organizer"]);
@@ -160,14 +160,14 @@ describe("the returning officer is independent of the people who run the electio
     expect(q(w, "SELECT email FROM el_officials WHERE role = 'returning_officer'")).toEqual([{ email: RO }]);
   });
 
-  /** Old data: the returning officer is changed after the notice, the way a database that was made before this rule could hold it. */
+  /** Old data: the inspector of elections is changed after the notice, the way a database that was made before this rule could hold it. */
   const swapOfficer = (w: World, email: string) => {
     for (const t of ["trg_el_officials_frozen_d", "trg_el_officials_frozen_i"]) w.h.raw.query(`DROP TRIGGER ${t}`).run();
     w.h.raw.query("DELETE FROM el_officials WHERE election_id = ? AND role = 'returning_officer'").run(w.eid);
     w.h.raw.query("INSERT INTO el_officials (election_id, email, role, name, added_at) VALUES (?, ?, 'returning_officer', 'X', 1)").run(w.eid, email);
   };
 
-  test("a co-organizer may be the returning officer, but only the Organizer opens the voting", async () => {
+  test("a co-organizer may be the inspector of elections, but only the Organizer opens the voting", async () => {
     const w = await draft(await base({ voters: 8 }), { officials: { returningOfficer: { email: CO, name: "Co Officer" } } });
     expect(q(w, "SELECT email FROM el_officials WHERE role = 'returning_officer'")).toEqual([{ email: CO }]);
     await notice(w); w.h.clock.now = at("2026-11-12T11:00");
@@ -182,7 +182,7 @@ describe("the returning officer is independent of the people who run the electio
     expect(q(w, "SELECT status FROM el_elections WHERE id = ?", w.eid)).toEqual([{ status: "voting" }]);
   });
 
-  test("whoever opens the voting is not the returning officer (old data with the Organizer as officer is stopped at opening)", async () => {
+  test("whoever opens the voting is not the inspector of elections (old data with the Organizer as officer is stopped at opening)", async () => {
     const w = await base({ voters: 8 }).then((b) => draft(b)); await toFinal(w);
     swapOfficer(w, w.organizer);
     w.h.clock.now = at("2026-11-20T09:30"); w.jar = await w.h.staff(w.organizer);
@@ -190,9 +190,9 @@ describe("the returning officer is independent of the people who run the electio
     expect(q(w, "SELECT status, opened_at FROM el_elections WHERE id = ?", w.eid)).toEqual([{ status: "candidates_final", opened_at: null }]);
   });
 
-  test("an appeal is not decided by the returning officer, whoever made the first decision", async () => {
+  test("an appeal is not decided by the inspector of elections, whoever made the first decision", async () => {
     const b = await base({ voters: 8 }); const w = await draft(b);
-    // old data: the returning officer is the Organizer's e-mail ID, and the first decision carries another private code
+    // old data: the inspector of elections is the Organizer's email address, and the first decision carries another private code
     await notice(w); w.h.clock.now = at("2026-11-12T11:00"); const nid = (await nominate(w, 0, 0)).json.nomination.id as string; swapOfficer(w, b.organizer);
     q(w, "UPDATE el_nominations SET status = 'rejected', decided_at = ?, decided_by = 'p_someone_else', decision_reason = 'The seconder is not a voter.', appeal_status = 'open', appeal_text = 'The seconder is a voter.', appealed_at = ? WHERE id = ?", w.h.clock.now, w.h.clock.now, nid);
     const r = await w.h.call("POST", staffUrl(w, `/nominations/${nid}/appeal/decide`), { decision: "upheld", reason: "The seconder is on the list." }, b.jar);

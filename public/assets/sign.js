@@ -1,4 +1,4 @@
-// The signer's page: /sign/<list link>/<meeting>?t=<token> for a meeting, /sign/<list link>/election/<election>?t=<token> for an election. The mailed link opens this page; it shows the result to be confirmed, and takes the e-mail ID, the 6-digit code and the choice.
+// The signer's page: /sign/<list link>/<meeting>?t=<token> for a meeting, /sign/<list link>/election/<election>?t=<token> for an election. The mailed link opens this page; it shows the result to be confirmed, and takes the email address, the 6-digit code and the choice.
 // Plain page, no framework. Every value goes in as text (no innerHTML). The server decides everything; this page only shows its answer.
 // The link token is read from the address and sent only to this site's own API (in the body, never in an address of the API); no resource of another site is loaded.
 (function () {
@@ -66,7 +66,7 @@
     ];
   }
 
-  // the minutes as text, with the meeting's title, number, kind and date: nothing else (no person, no e-mail ID, no action item)
+  // the minutes as text, with the meeting's title, number, kind and date: nothing else (no person, no email address, no action item)
   function minutesBlock(v) {
     const m = v.meeting, n = v.minutes;
     return [
@@ -112,7 +112,7 @@
       send("decline");
     });
     const form = el("form", { novalidate: true, on: { submit: (e) => { e.preventDefault(); send("sign"); } } },
-      el("label", { for: "em" }, "E-mail ID this message came to"), email,
+      el("label", { for: "em" }, "Email address this message came to"), email,
       el("label", { for: "cd" }, "The 6-digit code from the message"), code,
       reasonBox, err, el("div", { class: "row" }, signBtn, declineBtn));
     shell(
@@ -126,7 +126,7 @@
         el("p", { class: "small" }, isMin ? "The confirmation is on exactly this text, shown by this code. If the minutes change, an earlier confirmation no longer counts." : "The confirmation is on exactly this result, shown by this code. If the result changes, an earlier confirmation no longer counts."),
         el("p", { class: "mono tiny", id: "fingerprint", style: "word-break:break-all" }, v.fingerprint)),
       wordsLine(v.words),
-      el("section", { class: "card" }, el("h2", {}, "Confirm by e-mail code"), form, done));
+      el("section", { class: "card" }, el("h2", {}, "Confirm by email code"), form, done));
   }
 
   async function load() {

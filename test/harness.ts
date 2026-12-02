@@ -1,4 +1,4 @@
-// Test harness: the real handler, real migrations on SQLite, a fake clock, cookie jars, and a way to read the e-mailed code from the outbox.
+// Test harness: the real handler, real migrations on SQLite, a fake clock, cookie jars, and a way to read the emailed code from the outbox.
 import { makeD1 } from "../src/db-sqlite";
 import { handle } from "../src/handler";
 import type { Env } from "../src/db";

@@ -4,6 +4,7 @@
 //   * A ballot is made for EVERY contested post of every voter (blank if nothing was chosen), so the number of ballots never tells who skipped what.
 //   * The RECEIPT is a hash of a random code. It is kept in a table of its own that holds nothing else. It proves "a ballot was counted"; it shows no choice.
 //   * Nothing in this file adds up the choices. Counting is in elections-count.ts and cannot run before voting has closed.
+import { tzOf, type Tz } from "./tz";
 import { HttpError, rateLimit, sendMail } from "./auth";
 import { commit, guardChanged, guardExists, pseudonym, pubUnit } from "./audit";
 import type { D1Stmt, Env } from "./db";
@@ -39,8 +40,8 @@ export async function openChoiceWith(key: Bytes, eid: string, ballotId: string, 
 }
 
 /** The only time kept next to a voter: the calendar day in the society's own time zone (YYYY-MM-DD), and the start of that day for the signed trail. Never the hour or the minute. */
-export const dayOf = (now: number, tz: number): string => msToLocal(now, tz).slice(0, 10);
-const dayStartMs = (day: string, tz: number): number => localToMs(`${day}T00:00`, tz)!;
+export const dayOf = (now: number, tz: Tz): string => msToLocal(now, tz).slice(0, 10);
+const dayStartMs = (day: string, tz: Tz): number => localToMs(`${day}T00:00`, tz)!;
 
 const codeHash = (env: Env, eid: string, rollId: number, code: string, proxyId: string | null = null) => hmacHex(env.PEPPER, proxyId ? `elpcode|${eid}|${rollId}|${proxyId}|${code}` : `elcode|${eid}|${rollId}|${code}`);
 const ticketId = (eid: string, ticket: string) => sha256Hex(`elticket|${eid}|${ticket}`);
@@ -104,7 +105,7 @@ const holderProxies = async (env: Env, e: ElectionRow, email: string) => (await 
   .bind(e.society_id, e.id, email.trim().toLowerCase()).all<HeldProxy>()).results;
 /** Why a proxy cannot be used right now (null if it can), read from the register and the election as they are at this moment. */
 async function proxyProblem(env: Env, e: ElectionRow, society: SocietyRow, rules: ProxyRules, p: HeldProxy, now: number): Promise<{ error: HttpError; line: RollLine | null } | null> {
-  const today = dayOf(now, society.tz_offset_min);
+  const today = dayOf(now, tzOf(society));
   const no = (status: number, message: string, code: string, line: RollLine | null = null) => ({ error: proxyErr(status, message, code), line });
   if (p.state === "revoked") return no(409, EL.proxyRevoked, "proxy_revoked");
   if (p.state !== "approved") return no(409, EL.proxyNotApproved, "proxy_not_approved");
@@ -137,7 +138,7 @@ export async function sendBallotCode(m: MemberCtx, eid: string, input: { rollId?
   const e = await getElection(m.env, m.society.id, eid, m.now);
   assertVotingOpen(e, m.now); onlineOnly(e);
   const px = wantProxy(input.proxyId);
-  const held = px ? await usableProxy(m, e, px) : null; // a proxy code is for the holder's e-mail ID and for that one proxy: the same flat's own code is a different thing
+  const held = px ? await usableProxy(m, e, px) : null; // a proxy code is for the holder's email address and for that one proxy: the same flat's own code is a different thing
   const line = held ? held.line : await pickRow(m.env, e, m.email, input.rollId);
   const was = await registered(m.env, e.id, line.id); if (was) throw alreadyIn(was);
   await rateLimit(m.env, held ? `elpcode:${e.id}:${held.p.id}` : `elcode:${e.id}:${line.id}`, 3, HOUR, m.now, EL.tooManyCodes);
@@ -220,7 +221,7 @@ export async function castVote(m: MemberCtx, eid: string, input: { ticket?: unkn
     return { post: p, choice: { s: [...ids].sort(), n: 0 } as Choice };
   });
 
-  const day = dayOf(m.now, m.society.tz_offset_min), weight = weightOf(e, line!), receipt = newReceipt(), pid = await pseudonym(m.env, m.email), db = m.env.DB;
+  const day = dayOf(m.now, tzOf(m.society)), weight = weightOf(e, line!), receipt = newReceipt(), pid = await pseudonym(m.env, m.email), db = m.env.DB;
   const sealed = await Promise.all(picks.map(async (x) => { const id = randomHex(16); return { id, post: x.post.id, sealed: await sealChoice(m.env, e, id, x.post.id, x.choice) }; }));
   const stmts: D1Stmt[] = [
     guardExists(m.env, EL.tooLate, "SELECT 1 FROM el_elections WHERE id = ? AND status = 'voting' AND cancelled_at IS NULL AND voting_open_at <= ? AND voting_close_at > ?", e.id, m.now, m.now),
@@ -241,7 +242,7 @@ export async function castVote(m: MemberCtx, eid: string, input: { ticket?: unkn
   // a proxy vote's entry is the same as an online vote's: same type, same fields, and the pseudonym is that of the person represented (as if they had voted themselves),
   // so an exported trail cannot count proxy votes, nor see that one holder voted several times. Only the register side (el_proxy_voted) keeps the holder.
   const trailPid = held ? await pseudonym(m.env, held.p.principal_email) : pid;
-  try { await commit(m.env, m.society.id, stmts, "election.vote_cast", { pid: trailPid, role: "voter" }, { election: e.id, channel: "online", date: day }, dayStartMs(day, m.society.tz_offset_min)); }
+  try { await commit(m.env, m.society.id, stmts, "election.vote_cast", { pid: trailPid, role: "voter" }, { election: e.id, channel: "online", date: day }, dayStartMs(day, tzOf(m.society))); }
   catch (err) { if (uniqueIn(err, "el_voted")) throw new HttpError(409, EL.alreadyVoted, "already_voted"); if (uniqueIn(err, "el_proxy_voted")) throw new HttpError(409, EL.proxyUsed, "proxy_used"); throw err; }
   return { voted: true, receipt, note: "The vote was put in the box. Keep this receipt to check later that it is there. The receipt does not show what was chosen." };
 }
@@ -289,7 +290,7 @@ async function proxiesView(m: MemberCtx, e: ElectionRow) {
 type Actor = { role: ActorRole; email: string };
 const team = (a: Actor) => { if (a.role !== "returning_officer" && a.role !== "counting_agent") throw new HttpError(403, EL.notTeam, "forbidden"); };
 
-/** The returning officer or a counting agent finds a person on the final voter list at the desk. Shows who has already voted (not what). */
+/** The inspector of elections or a counting agent finds a person on the final voter list at the desk. Shows who has already voted (not what). */
 export async function findOnRoll(env: Env, now: number, society: SocietyRow, actor: Actor, eid: string, find: string) {
   gate(env); team(actor);
   const e = await getElection(env, society.id, eid, now);
@@ -312,7 +313,7 @@ export async function issuePaper(env: Env, now: number, society: SocietyRow, act
   if (!line) throw new HttpError(404, EL.noPerson, "not_found");
   if (e.attendance_session_id && !(await presentInSession(env, society.id, e.attendance_session_id, line.unit_key, line.email, line.unit))) throw new HttpError(409, EL.notPresent, "not_present");
   const was = await registered(env, e.id, line.id); if (was) throw alreadyIn(was);
-  const pid = await pseudonym(env, actor.email), day = dayOf(now, society.tz_offset_min);
+  const pid = await pseudonym(env, actor.email), day = dayOf(now, tzOf(society));
   const stmts: D1Stmt[] = [
     guardExists(env, EL.tooLate, "SELECT 1 FROM el_elections WHERE id = ? AND status = 'voting' AND cancelled_at IS NULL AND voting_open_at <= ? AND voting_close_at > ?", e.id, now, now),
     env.DB.prepare("INSERT INTO el_voted (election_id, roll_row_id, channel, by_pid, voted_at) VALUES (?, ?, 'paper', ?, ?)").bind(e.id, line.id, pid, day),

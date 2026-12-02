@@ -461,7 +461,7 @@ async function meetingSequence(h: Harness, idx: number): Promise<{ fails: string
     const wantTime = pick(r, [[0, 0], [0, 1], [9, 30], [18, 0], [23, 59]] as Array<[number, number]>);
     let startsAt = localText(Math.max(wantDay, today + 1), wantTime[0], wantTime[1]);
     let startsMs = parseLocal(startsAt, tz);
-    const m = expectStatus(s, await h.call("POST", base, { title: "Annual General Meeting", type: "annual", startsAt, place: "Club house", mode: "in_person", visibility: "all", attendanceSessionId: aid }, jar), 201, "create meeting").meeting;
+    const m = expectStatus(s, await h.call("POST", base, { title: "Annual meeting", type: "annual", startsAt, place: "Club house", mode: "in_person", visibility: "all", attendanceSessionId: aid }, jar), 201, "create meeting").meeting;
     const mid = m.id as string, url = (tail = "") => `${base}/${mid}${tail}`;
     const items: string[] = [];
     for (const it of [{ title: "Welcome", kind: "information", minutes: 5 }, { title: "Approve the budget", kind: "decision", minutes: 20 }, { title: "Approve the audit", kind: "decision", minutes: 10 }]) items.push(expectStatus(s, await h.call("POST", url("/agenda"), it, jar), 201, "agenda").agenda.at(-1).id);

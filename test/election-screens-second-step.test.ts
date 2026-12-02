@@ -1,4 +1,4 @@
-// Elections, EL-6 (0.23.0): the second step before every action that sends e-mail, opens or closes voting, counts, declares, cancels or postpones; the page-wide in-flight guard;
+// Elections, EL-6 (0.23.0): the second step before every action that sends email, opens or closes voting, counts, declares, cancels or postpones; the page-wide in-flight guard;
 // saved-but-not-reloaded; focus; every list searchable and paged; state that resets on a switch; ballot secrecy; roles; and a planted variant for each guard (falsifiability).
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";

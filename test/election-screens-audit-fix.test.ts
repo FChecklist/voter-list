@@ -1,5 +1,5 @@
 // Elections page, audit fixes after EL-6 (0.23.0): the page reads around the browser cache, a held Enter does not press Yes, sign-out waits for a write,
-// a 401 in the middle of a visit forgets the person, and a co-organizer sees nominees' e-mail IDs masked. The fake browser keeps a real HTTP cache (public, max-age=30),
+// a 401 in the middle of a visit forgets the person, and a co-organizer sees nominees' email addresses masked. The fake browser keeps a real HTTP cache (public, max-age=30),
 // so the stale answer of the old page is really reproduced. Each test fails on the page or server as it was before these fixes.
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_POSTS, RO, asMember, at, base, draft, nominate, notice, staffUrl, toVoting, voterUrl, standardVotes, type World } from "./elections-world";
@@ -102,7 +102,7 @@ describe("sign out during a write", () => {
 });
 
 describe("a 401 in the middle of a visit forgets the person", () => {
-  test("the e-mail ID typed, the code stage and the election are gone; the sign-in asks again from an empty box; planted keeps the e-mail", async () => {
+  test("the email address typed, the code stage and the election are gone; the sign-in asks again from an empty box; planted keeps the email", async () => {
     for (const planted of [false, true]) {
       const w = await counted(); await asMember(w, RO);
       let lost = 0;
@@ -119,7 +119,7 @@ describe("a 401 in the middle of a visit forgets the person", () => {
   });
 });
 
-describe("a co-organizer sees nominees' e-mail IDs masked", () => {
+describe("a co-organizer sees nominees' email addresses masked", () => {
   async function story() {
     const w = await base({ voters: 8 }).then((b) => draft(b)); expect((await notice(w)).status).toBe(200);
     w.h.clock.now = at("2026-11-12T11:00");
@@ -127,7 +127,7 @@ describe("a co-organizer sees nominees' e-mail IDs masked", () => {
     const emails = q(w, "SELECT DISTINCT email FROM el_nominations").map((r) => r.email as string); expect(emails.length).toBeGreaterThan(2);
     return { w, emails };
   }
-  test("GET election: the Organizer reads full e-mail IDs, a co-organizer reads them masked, exactly as the nominations list does", async () => {
+  test("GET election: the Organizer reads full email addresses, a co-organizer reads them masked, exactly as the nominations list does", async () => {
     const { w, emails } = await story();
     const org = await w.h.call("GET", staffUrl(w), undefined, w.jar), co = await w.h.call("GET", staffUrl(w), undefined, w.coJar);
     expect([org.status, co.status]).toEqual([200, 200]);
@@ -138,7 +138,7 @@ describe("a co-organizer sees nominees' e-mail IDs masked", () => {
     expect(byId(co.json.nominations)).toEqual(byId(list));
     for (const n of co.json.nominations) expect(n.email).toMatch(/\*\*\*\*/);
   });
-  test("no other staff answer carries a nominee's e-mail ID to a co-organizer", async () => {
+  test("no other staff answer carries a nominee's email address to a co-organizer", async () => {
     const { w, emails } = await story();
     const reads = [staffUrl(w), staffUrl(w, "/nominations"), staffUrl(w, "/signing"), `/api/lists/${w.sid}/elections`];
     for (const u of reads) { const r = await w.h.call("GET", u, undefined, w.coJar); expect([u, r.status]).toEqual([u, 200]); for (const e of emails) expect([u, r.text.includes(e)]).toEqual([u, false]); }

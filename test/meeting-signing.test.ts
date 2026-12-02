@@ -1,4 +1,4 @@
-// Meetings, MT-8 first slice: the result of a meeting is signed by named persons (e-mail link + 6-digit code, n of m, decline with a reason, a deadline).
+// Meetings, MT-8 first slice: the result of a meeting is signed by named persons (email link + 6-digit code, n of m, decline with a reason, a deadline).
 // Every clock is fixed (the harness clock). Tests that need to prove a guard is the thing doing the work also run a planted variant without it (falsifiability).
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -14,7 +14,7 @@ import { enrolVoter, makeHarness, newList, waiting, type Harness } from "./harne
 import { COUNTER, DEADLINE, SIGNERS, START, answer, ask, decide, decidedMeeting, links, ok, one, q, status, world, type W } from "./meeting-signing-world";
 
 describe("MT-8: asking and signing", () => {
-  test("the Organizer asks three people with a threshold of 2; nothing real is sent; e-mails and codes are in the outbox only, never in an answer", async () => {
+  test("the Organizer asks three people with a threshold of 2; nothing real is sent; emails and codes are in the outbox only, never in an answer", async () => {
     const w = await world(); const m = await decidedMeeting(w);
     const r = ok(await ask(w, m.mid), 201);
     expect(r).toMatchObject({ mailed: 3, notMailed: 0, replacedEarlier: false });
@@ -22,7 +22,7 @@ describe("MT-8: asking and signing", () => {
     expect(q(w.h, "SELECT status FROM mail_outbox WHERE kind = 'sign-invite'").every((x) => x.status === "queued")).toBe(true); // TEST_MODE: nothing is sent anywhere
     expect(q(w.h, "SELECT COUNT(*) AS n FROM mail_outbox WHERE kind = 'sign-invite'")[0].n).toBe(3);
     const body = q(w.h, "SELECT body FROM mail_outbox WHERE kind = 'sign-invite' LIMIT 1")[0].body as string;
-    expect(body).toContain("e-mail code confirmation"); expect(body).toContain("Verify with a local lawyer"); expect(body).not.toMatch(/\b(my|mine|your|yours)\b/i);
+    expect(body).toContain("email code confirmation"); expect(body).toContain("Verify with a local lawyer"); expect(body).not.toMatch(/\b(my|mine|your|yours)\b/i);
     expect(body).not.toMatch(/legally valid|legally binding/i);
     const all = JSON.stringify(r) + JSON.stringify(await status(w, m.mid)) + JSON.stringify(ok(await w.h.call("GET", `${w.base}/${m.mid}`, undefined, w.jar), 200)) + JSON.stringify(ok(await w.h.call("GET", `${w.base}/${m.mid}/report.json`, undefined, w.jar), 200));
     for (const [who, l] of Object.entries(links(w))) { expect(all).not.toContain(who); expect(all).not.toContain(l.code); expect(all).not.toContain(l.token); }
@@ -75,7 +75,7 @@ describe("MT-8: asking and signing", () => {
     // two of three declined: 2 signatures can no longer be reached
     ok(await answer(w, m.mid, "decline", "bob@sample.example", { reason: "I do not agree with the second motion." }), 200);
     expect((await status(w, m.mid))).toMatchObject({ state: "cannot_reach", final: false });
-    // a reason with a phone number or e-mail ID is refused
+    // a reason with a phone number or email address is refused
     const bad = await answer(w, m.mid, "decline", "cy@sample.example", { reason: "Call me on 9876543210 please" });
     expect(bad.status).toBe(400);
   });
@@ -177,7 +177,7 @@ describe("MT-8: codes, replay, other list", () => {
     const right = await answer(w, m.mid, "sign", "ann@sample.example"); expect(right.status).toBe(429); // the right code is too late
     expect(one(w.h, "SELECT attempts FROM mtg_sign_invitations WHERE person = 'ann@sample.example'").attempts).toBe(5);
     expect((await status(w, m.mid)).signers[0].state).toBe("paused");
-    // another e-mail ID on the same link: refused before a code is tried, and a code with letters or spaces is read as typed
+    // another email address on the same link: refused before a code is tried, and a code with letters or spaces is read as typed
     const other = await w.h.call("POST", `/api/v/${w.slug}/meetings/${m.mid}/signing/sign`, { token: links(w)["bob@sample.example"]!.token, code: links(w)["bob@sample.example"]!.code, email: "ann@sample.example" });
     expect(other.json.code).toBe("sign_wrong_person");
     expect((await w.h.call("POST", `/api/v/${w.slug}/meetings/${m.mid}/signing/sign`, { token: links(w)["bob@sample.example"]!.token, code: ` ${links(w)["bob@sample.example"]!.code.slice(0, 3)} ${links(w)["bob@sample.example"]!.code.slice(3)} `, email: "BOB@sample.example" })).status).toBe(200);
@@ -386,7 +386,7 @@ describe("MT-8: personal data, erasing, older databases, wording", () => {
     const { jar, sid, slug } = await newList(h);
     await enrolVoter(h, slug, "asha@sample.example", { unit: "A-1" });
     ok(await h.call("PUT", `/api/lists/${sid}/meetings/rules/annual`, { noticeDays: 21, quorumPercent: 50 }, jar), 200);
-    const m = ok(await h.call("POST", `/api/lists/${sid}/meetings`, { title: "Annual General Meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person" }, jar), 201).meeting;
+    const m = ok(await h.call("POST", `/api/lists/${sid}/meetings`, { title: "Annual meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person" }, jar), 201).meeting;
     const shown = ok(await h.call("GET", `/api/lists/${sid}/meetings/${m.id}`, undefined, jar), 200);
     expect(shown.signing).toBeUndefined();
     expect(ok(await h.call("GET", `/api/lists/${sid}/meetings/${m.id}/report.json`, undefined, jar), 200).report.signing).toBeUndefined();
@@ -404,11 +404,11 @@ describe("MT-8: personal data, erasing, older databases, wording", () => {
     expect(Object.keys(ok(await w.h.call("GET", `/api/v/${w.slug}/meetings`), 200))).toEqual(["list", "meetings"]);
   });
 
-  test("the words: every new message follows the owner's rules and the signing words say e-mail code confirmation and verify with a local lawyer, with no legal claim", () => {
+  test("the words: every new message follows the owner's rules and the signing words say email code confirmation and verify with a local lawyer, with no legal claim", () => {
     const mine = Object.entries(MSG).filter(([k]) => k.startsWith("sign"));
     expect(mine.length).toBeGreaterThan(20);
     for (const [k, m] of mine) { expect(m, k).not.toMatch(/\b(my|mine|your|yours)\b/i); expect(m.length, k).toBeLessThan(260); expect(m.endsWith("."), k).toBe(true); expect(m, k).not.toMatch(/legally (valid|binding)|legal signature is|is a legal/i); expect(MEETING_MESSAGES).toContain(m); }
-    expect(MSG.signConfirmWords).toMatch(/e-mail code confirmation/); expect(MSG.signConfirmWords).toMatch(/Verify with a local lawyer/); expect(MSG.signConfirmWords).toMatch(/not a certified electronic signature/);
+    expect(MSG.signConfirmWords).toMatch(/email code confirmation/); expect(MSG.signConfirmWords).toMatch(/Verify with a local lawyer/); expect(MSG.signConfirmWords).toMatch(/not a certified electronic signature/);
   });
 });
 
@@ -520,7 +520,7 @@ describe("MT-8: a result that changes while it is being signed is never made fin
     let v = ver(); expect(v).toBeGreaterThan(0); // the motion and its result were written
     w.h.raw.exec("DROP TRIGGER trg_mtg_meetings_fixed"); // an open meeting is fixed by its own trigger; the counter must still follow every input, so this one is removed here
     const bumps = (sql: string, ...a: unknown[]) => { w.h.raw.query(sql).run(...(a as never[])); const n = ver(); const moved = n > v; v = n; return moved; };
-    expect(bumps("UPDATE mtg_meetings SET title = 'Annual General Meeting 2' WHERE id = ?", m.mid)).toBe(true);
+    expect(bumps("UPDATE mtg_meetings SET title = 'Annual meeting 2' WHERE id = ?", m.mid)).toBe(true);
     expect(bumps("UPDATE mtg_meetings SET starts_at = starts_at + 1 WHERE id = ?", m.mid)).toBe(true);
     expect(bumps("UPDATE mtg_meetings SET place = 'Another place' WHERE id = ?", m.mid)).toBe(false); // the place is not in the fingerprint
     const x2 = await openMotion(w, m); expect(ver()).toBeGreaterThan(v); v = ver(); // a motion insert

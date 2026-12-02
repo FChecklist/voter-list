@@ -6,7 +6,7 @@ const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
 
 describe("masks: the public sees only what the owner allowed", () => {
-  test("public list, CSV and proof show last 4 digits of the phone and last 4 characters of the e-mail, and nothing else", async () => {
+  test("public list, CSV and proof show last 4 digits of the phone and last 4 characters of the email, and nothing else", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
     await enrolVoter(h, slug, "somebody.private@sample.example");
     await h.call("POST", `/api/lists/${sid}/records/decide`, { items: await waiting(h, sid, jar), decision: "approve" }, jar);
@@ -63,7 +63,7 @@ describe("language switch: Hindi first, more languages are just more files", () 
   test("the Hindi file has words and patterns, and every step title of the voter page is translated", () => {
     const hi = load(); expect(hi.name).toBeTruthy();
     const voterJs = readFileSync("public/assets/voter.js", "utf8");
-    for (const title of ["Step 1. Sign in", "Step 2. Tell us who you are", "Step 3. Check and send", "Step 4. Information", "Step 5. Documents", "Step 6. Where things stand", "Step 7. The public list", "Send me a code", "E-mail ID"]) {
+    for (const title of ["Step 1. Sign in", "Step 2. Tell us who you are", "Step 3. Check and send", "Step 4. Information", "Step 5. Documents", "Step 6. Where things stand", "Step 7. The public list", "Send me a code", "Email address"]) {
       expect(voterJs).toContain(title); expect(hi.words[title]).toBeTruthy();
     }
     const p = hi.patterns.find(([re]: [RegExp]) => re.test("A-101, Tenant")); expect(p[1]("A-101", "Tenant")).toContain("किरायेदार");
@@ -150,9 +150,9 @@ describe("audit round 8 fixes", () => {
   test("M2: the real Step 7 sentences are translated, and every plain sentence in the voter page has a Hindi line", () => {
     const hi = hiLoad();
     const mk = (s: string, re: RegExp) => { const p = hi.patterns.find(([r]: [RegExp]) => r.test(s)); expect(p).toBeTruthy(); expect(s).toMatch(re); };
-    for (const s of ["Final list for Annual General Meeting 2026, frozen at the cut-off of 12 Nov 2026, 10:00. It cannot change.", "16 people in 14 units. Fingerprint", "1 person. Fingerprint", "Provisional list 2, published 12 Nov. It may still change.", "Final list 3 for AGM, frozen 12 Nov 2026"]) mk(s, /./);
-    for (const s of ["No", "Yes", "Cancel", "Reason:", "What happens next.", ". Names, phone numbers and e-mail IDs are masked.", "Phone", "E-mail ID"]) expect(has(hi, s)).toBe(true);
-    const skip = new Set(["Test mode: the code is", "Ra**** Sh****", "Change:"]); // the last is a prefix of an aria-label, translated by a pattern
+    for (const s of ["Final list for annual meeting 2026, frozen at the cutoff of 12 Nov 2026, 10:00. It cannot change.", "16 people in 14 units. Fingerprint", "1 person. Fingerprint", "Provisional list 2, published 12 Nov. It may still change.", "Final list 3 for AGM, frozen 12 Nov 2026"]) mk(s, /./);
+    for (const s of ["No", "Yes", "Cancel", "Reason:", "What happens next.", ". Names, phone numbers and email addresses are masked.", "Phone", "Email address"]) expect(has(hi, s)).toBe(true);
+    const skip = new Set(["Test mode: the code is", "Ra**** Sh****", "Change:", "Sale Deed or Share Certificate", "Allotment or Possession Letter", "Rent Agreement", "Society ID", "Registration Paper"]); // the five stored document types are database values, never shown as written (VL.docLabel shows their US names, which do have Hindi lines) // the last is a prefix of an aria-label, translated by a pattern
     const miss: string[] = [];
     for (const f of ["voter.js", "ui.js", "steps.js"]) for (const m of readFileSync("public/assets/" + f, "utf8").matchAll(/"((?:[^"\\\n]|\\.)*)"/g)) {
       const s = m[1]!; if (!/^[A-Z][a-z]+[^"]*[ ]/.test(s) || s.length < 8 || /[{}<>=;]/.test(s) || skip.has(s.trim()) || s.startsWith("By pressing the button below") || s === "Terms and Conditions") continue; // owner order 25 Nov 2026: no Hindi consent lines (the consent notice stays in English)

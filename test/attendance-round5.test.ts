@@ -30,7 +30,7 @@ const tick = () => new Promise((r) => setTimeout(r, 5));
 const httpErr = (status: number, message = "x") => Object.assign(new Error(message), { status });
 
 describe("round 5", () => {
-  test("1. organizer sign-in page masks the e-mail ID after the code is sent", async () => {
+  test("1. organizer sign-in page masks the email address after the code is sent", async () => {
     const pg = runPage("public/assets/attendance.js", async (m, p) => { if (p === "/api/attendance/lists") throw httpErr(401); return {}; });
     await tick();
     const input = pg.find((n) => n.tag === "input" && n.attrs.id === "em")[0]; input.value = "alice.smith@example.com";

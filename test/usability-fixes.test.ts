@@ -6,7 +6,7 @@ import { noContactDetails, MAX_SCANNED_CHARS } from "../src/lists";
 import { rightsRefusal } from "../src/error-messages";
 import { makeHarness, newList, type Harness, type Jar } from "./harness";
 
-const HEAD = "Unit / House / Member ID,Name,Capacity,Phone,E-mail,Authorized to vote,Weight,Allowed to attend,Allowed to vote,Dues paid on,Reason";
+const HEAD = "Unit / House / Member ID,Name,Capacity,Phone,Email,Authorized to vote,Weight,Allowed to attend,Allowed to vote,Dues paid on,Reason";
 const line = (unit: string, who: string, o: { voter?: string; weight?: string; attend?: string; vote?: string; dues?: string; reason?: string } = {}) =>
   [unit, `Person ${who}`, "Owner", `90000${String(who.charCodeAt(0)).padStart(5, "0")}`, `${who.toLowerCase()}@sample.example`, o.voter ?? "", o.weight ?? "", o.attend ?? "", o.vote ?? "", o.dues ?? "", o.reason ?? ""].join(",");
 const csv = (...lines: string[]) => [HEAD, ...lines].join("\n");
@@ -20,9 +20,10 @@ describe("dates written with the month in words are read (0.9.0 stored nothing f
     for (const s of ["15-Nov-2026", "15 November 2026", "15 Nov 26", "15-Nov-26", "15/Nov/2026", "15.nov.2026", "15 - Nov - 2026", "  15  NOV  2026 "]) expect(parseDate(s), s).toBe("2026-11-15");
     expect(parseDate("15 Sept 2026")).toBe("2026-09-15");
     expect(parseDate("1 Nov 2026")).toBe("2026-11-01");
+    expect(parseDate("Nov 15, 2026")).toBe("2026-11-15"); expect(parseDate("November 5th, 2026")).toBe("2026-11-05"); // the US way of writing it, read for every country (0.27.0)
   });
   test("what is not a date is still not understood (undefined), and so is a day that does not exist", () => {
-    for (const s of ["Pending", "Paid", "15 Foo 2026", "31 Nov 2026", "30 Feb 2024", "15 Nov", "Nov 15, 2026", "15th Nov 2026", "15 Nov 202", "15-Nov-2026 paid"]) expect(parseDate(s), s).toBeUndefined();
+    for (const s of ["Pending", "Paid", "15 Foo 2026", "31 Nov 2026", "30 Feb 2024", "15 Nov", "15th Nov 2026", "15 Nov 202", "15-Nov-2026 paid"]) expect(parseDate(s), s).toBeUndefined();
   });
   test("through the real upload the date is stored, in a CSV", async () => {
     const w = await world();
@@ -116,6 +117,6 @@ describe("the most text a scan reads is bounded (a 12 MB request used to reach s
     expect(() => noContactDetails("a".repeat(20_000), "the reason")).not.toThrow();
     expect(() => noContactDetails("a".repeat(20_001), "the reason")).toThrow("Please keep the reason under 20,000 letters.");
     expect(() => noContactDetails("1".repeat(12_000_000), "the reason")).toThrow("under 20,000 letters");
-    expect(() => noContactDetails("call 9876543210 " + "a ".repeat(5000), "the reason")).toThrow("Please do not write phone numbers or e-mail IDs in the reason.");
+    expect(() => noContactDetails("call 9876543210 " + "a ".repeat(5000), "the reason")).toThrow("Please do not write phone numbers or email addresses in the reason.");
   });
 });

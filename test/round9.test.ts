@@ -74,7 +74,7 @@ describe("Owner / 1st Name in Registration, and several people in one unit", () 
 
   test("an upload may mark several people in a unit as authorized; people left blank in that unit stay undecided for the Organizer", async () => {
     const { parseUpload } = await import("../src/importer");
-    const csv = ["Unit / House / Member ID,Name,Capacity,Phone,E-mail,Authorized to vote (Yes or leave blank)",
+    const csv = ["Unit / House / Member ID,Name,Capacity,Phone,Email,Authorized to vote (Yes or leave blank)",
       "D-1,Asha One,Owner,9000000301,a1@sample.example,Yes", "D-1,Bela Two,Co-owner,9000000302,b2@sample.example,Yes", "D-1,Chandra Three,Tenant,9000000303,c3@sample.example,",
       "D-2,Dev One,Owner,9000000304,d1@sample.example,", "D-2,Esha Two,Co-owner,9000000305,e2@sample.example,", "D-3,Farid Only,Owner,9000000306,f1@sample.example,"].join("\n");
     const p = await parseUpload({ format: "csv", text: csv }, { country: "India", ruleCode: 2 });
@@ -94,7 +94,7 @@ describe("Owner / 1st Name in Registration, and several people in one unit", () 
     expect(work).not.toContain("A unit has one vote");
   });
 
-  test("the e-mail wording and the text helper map only the first role", async () => {
+  test("the email wording and the text helper map only the first role", async () => {
     const { capLabel } = await import("../src/text");
     expect(capLabel("Owner")).toBe(LABEL);
     expect(capLabel("Co-owner")).toBe("Co-owner"); expect(capLabel("Tenant")).toBe("Tenant"); expect(capLabel("")).toBe(""); expect(capLabel(null)).toBe("");
@@ -156,7 +156,7 @@ describe("Owner / 1st Name in Registration, and several people in one unit", () 
     // the Organizer can
     expect((await h.call("POST", `/api/lists/${sid}/undo`, { key: chosen.key }, jar)).status).toBe(200);
     // an upload by a Host: the "Authorized to vote" column is ignored
-    const csv = ["Unit / House / Member ID,Name,Capacity,Phone,E-mail,Authorized to vote", "D-9,Esha One,Owner,9000000501,e1@sample.example,Yes", "D-9,Farid Two,Co-owner,9000000502,f2@sample.example,"].join("\n");
+    const csv = ["Unit / House / Member ID,Name,Capacity,Phone,Email,Authorized to vote", "D-9,Esha One,Owner,9000000501,e1@sample.example,Yes", "D-9,Farid Two,Co-owner,9000000502,f2@sample.example,"].join("\n");
     expect((await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text: csv }, hostJar)).status).toBe(200);
     expect(h.raw.query("SELECT is_voter FROM voters WHERE unit_key = 'D9' ORDER BY email").all()).toEqual([{ is_voter: null }, { is_voter: null }]);
   });
@@ -198,7 +198,7 @@ describe("Owner / 1st Name in Registration, and several people in one unit", () 
 
   test("an invited person marked Yes by the Organizer's upload who changes the unit in their own record does not carry the mark along", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
-    const csv = ["Unit / House / Member ID,Name,Capacity,Phone,E-mail,Authorized to vote", "G-1,Gita One,Owner,9000000161,gita@sample.example,Yes", "G-1,Hari Two,Co-owner,9000000162,hari@sample.example,"].join("\n");
+    const csv = ["Unit / House / Member ID,Name,Capacity,Phone,Email,Authorized to vote", "G-1,Gita One,Owner,9000000161,gita@sample.example,Yes", "G-1,Hari Two,Co-owner,9000000162,hari@sample.example,"].join("\n");
     expect((await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text: csv }, jar)).status).toBe(200);
     const g = await h.member(slug, "gita@sample.example");
     const rec = (await h.call("GET", `/api/v/${slug}/me`, undefined, g)).json.records[0];
@@ -243,7 +243,7 @@ describe("Owner / 1st Name in Registration, and several people in one unit", () 
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
     await enrolVoter(h, slug, "alice@sample.example", { unit: "E-1", name: "Alice Early", mobile: "9000000171" });
     await h.call("POST", `/api/lists/${sid}/records/decide`, { items: await waiting(h, sid, jar), decision: "approve" }, jar);
-    const csv = ["Unit / House / Member ID,Name,Capacity,Phone,E-mail,Authorized to vote", "E-1,Bob Later,Owner / 1st Name in Registration,9000000172,bob@sample.example,", "E-2,Cara New,Owner,9000000173,cara@sample.example,"].join("\n");
+    const csv = ["Unit / House / Member ID,Name,Capacity,Phone,Email,Authorized to vote", "E-1,Bob Later,Owner / 1st Name in Registration,9000000172,bob@sample.example,", "E-2,Cara New,Owner,9000000173,cara@sample.example,"].join("\n");
     expect((await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text: csv }, jar)).status).toBe(200);
     expect(h.raw.query("SELECT email, capacity, is_voter FROM voters WHERE email IN ('bob@sample.example','cara@sample.example') ORDER BY email").all())
       .toEqual([{ email: "bob@sample.example", capacity: "Owner", is_voter: null }, { email: "cara@sample.example", capacity: "Owner", is_voter: 1 }]); // Bob joins a flat that has Alice: nothing is decided for him; Cara is alone in her flat

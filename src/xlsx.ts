@@ -245,8 +245,8 @@ export async function readXlsx(bytes: Uint8Array): Promise<string[][]> {
 
 // ---------------------------------------------------------------------------------------------------------------------------
 export const TEMPLATE_HEADERS = [
-  "Unit / House / Member ID", "Name", "Capacity (Owner / 1st Name in Registration, Co-owner, Tenant, Member)", "Phone", "E-mail",
-  "Authorized to vote (Yes, or leave blank)", "Weight", "Allowed to attend (Yes / No)", "Allowed to vote (Yes / No)", "Dues paid on (date)", "Reason (if not allowed to vote)",
+  "Unit / House / Member ID", "Name", "Capacity (Owner / 1st Name in Registration, Co-owner, Tenant, Member)", "Phone", "Email",
+  "Authorized to vote (Yes, or leave blank)", "Weight", "Allowed to attend (Yes / No)", "Allowed to vote (Yes / No)", "Dues paid on (month/day/year, for example 12/31/2026)", "Reason (if not allowed to vote)",
 ] as const;
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -257,7 +257,7 @@ const is = (r: number, c: number, text: string, style: number) => `<c r="${colL(
 export function buildTemplateXlsx(opts: { rows?: number; societyName?: string; title?: string } = {}): Uint8Array {
   const n = Math.max(1, Math.min(3000, Math.floor(opts.rows ?? 200)));
   const first = 4, last = first + n;
-  const how = "HOW TO FILL: one person per row. A unit with several people gets one row each, with the same ID; write Yes under 'Authorized to vote' for each person the Organizer authorizes to vote (a unit with one person needs no mark; any number of people in a unit may be authorized). Name, Phone and E-mail are needed for every row. Weight is optional (blank = 1). Write No under 'Authorized to vote' or 'Allowed to vote' only for a person who may not vote, and give the reason in the last column (for example Dues unpaid, Tenant, Co-owner); a No with no reason has to be fixed before the list can be published. Do not change the headings. Save as .xlsx or .csv and upload it.";
+  const how = "HOW TO FILL: one person per row. A unit with several people gets one row each, with the same ID; write Yes under 'Authorized to vote' for each person the Organizer authorizes to vote (a unit with one person needs no mark; any number of people in a unit may be authorized). Name, Phone and Email are needed for every row. Weight is optional (blank = 1). Write dates as month/day/year (12/31/2026), as Dec 31, 2026, or as 2026-12-31. Write No under 'Authorized to vote' or 'Allowed to vote' only for a person who may not vote, and give the reason in the last column (for example Dues unpaid, Tenant, Co-owner); a No with no reason has to be fixed before the list can be published. Do not change the headings. Save as .xlsx or .csv and upload it.";
   const rows: string[] = [];
   rows.push(`<row r="1" ht="22" customHeight="1">${is(1, 0, `Townhall Records | ${opts.title ?? "Voter list template"}${opts.societyName ? " | " + opts.societyName : ""}`, 1)}</row>`);
   rows.push(`<row r="2" ht="64" customHeight="1">${is(2, 0, how, 2)}</row>`);

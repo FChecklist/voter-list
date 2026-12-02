@@ -92,7 +92,7 @@ describe("the cleaners, the heading reader and the CSV reader give what 0.9.0 ga
     for (let i = 0; i < 4000; i++) {
       const s = Array.from({ length: Math.floor(next() * 16) }, () => alphabet[Math.floor(next() * alphabet.length)]).join("");
       expect(cleanName(s), JSON.stringify(s)).toEqual(OLDTEXT.cleanName(s));
-      for (const e of [s, "a@sample.example" + s, "<" + s + "a@sample.example" + s.replace(/@/g, "") + ">", "mailto:" + s.replace(/@/g, "") + "@sample.example" + s.replace(/@/g, "")]) expect(cleanEmail(e), JSON.stringify(e)).toEqual(OLDTEXT.cleanEmail(e));
+      for (const e of [s, "a@sample.example" + s, "<" + s + "a@sample.example" + s.replace(/@/g, "") + ">", "mailto:" + s.replace(/@/g, "") + "@sample.example" + s.replace(/@/g, "")]) expect(legacy(cleanEmail(e)), JSON.stringify(e)).toEqual(legacy(OLDTEXT.cleanEmail(e)));
     }
   });
 
@@ -176,8 +176,8 @@ const toXlsx = (rows: string[][]) => zip(`<worksheet><sheetData>${rows.map((r, r
 /** Where the two answers first differ, with a little text round it. */
 const firstDiff = (i: number, A: unknown, b: unknown) => { const x = JSON.stringify(A), y = JSON.stringify(b); let k = 0; while (k < x.length && x[k] === y[k]) k++; return `${i}: ${x.slice(Math.max(0, k - 25), k + 40)} <> ${y.slice(Math.max(0, k - 25), k + 40)}`; };
 const outcome = (p: Promise<unknown>) => p.then((r) => ({ r }), (e) => ({ e: String((e as Error).message) }));
-/** The US wording of 0.27.0 (flat is unit, mobile is phone) is applied to BOTH answers before they are compared, so a word the old reader says differently is no difference, while every number, row, count and verdict is still compared exactly. */
-const legacy = <T>(v: T, heading = false): T => JSON.parse(JSON.stringify(v, (_k, x) => (typeof x === "string" ? (heading && x === "Mobile" ? "Phone" : x).replace(/Flat \/ House \/ Member ID/g, "Unit / House / Member ID").replace(/\bflats\b/g, "units").replace(/\bflat\b/g, "unit").replace(/\bmobile numbers\b/g, "phone numbers").replace(/\bmobile number\b/g, "phone number").replace(/\(no \+91 or \+1,/g, "(no +91,") : x)));
+/** The US wording of 0.27.0 (flat is unit, mobile is phone, e-mail ID is email address, enrol is enroll, and the date example that says both ways) is applied to BOTH answers before they are compared, so a word the old reader says differently is no difference, while every number, row, count and verdict is still compared exactly. */
+const legacy = <T>(v: T, heading = false): T => JSON.parse(JSON.stringify(v, (_k, x) => (typeof x === "string" ? (heading && x === "Mobile" ? "Phone" : x).replace(/Flat \/ House \/ Member ID/g, "Unit / House / Member ID").replace(/\bflats\b/g, "units").replace(/\bflat\b/g, "unit").replace(/\bmobile numbers\b/g, "phone numbers").replace(/\bmobile number\b/g, "phone number").replace(/\(no \+91 or \+1,/g, "(no +91,").replace(/\bE-mail IDs\b/g, "Email addresses").replace(/\be-mail IDs\b/g, "email addresses").replace(/\bE-mail ID\b/g, "Email address").replace(/\be-mail ID\b/g, "email address").replace(/\bE-mail\b/g, "Email").replace(/\be-mail/g, "email").replace(/write it as 15\/11\/2026\./g, "write it as 15/11/2026 or 2026-11-15.").replace(/\benrol\b/g, "enroll").replace(/\bcut-off\b/g, "cutoff").replace(/\bauthorised\b/g, "authorized").replace(/Dues paid on \(date\)/g, "Dues paid on (month/day/year, for example 12/31/2026)") : x)));
 const strip = (r: unknown) => { const { claims: _c, pastLimit: _p, ...rest } = r as Record<string, unknown>; return rest; };
 
 describe("the whole importer: 0.9.0 and now give the same rows, counts and problems on generated sheets", () => {

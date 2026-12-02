@@ -13,7 +13,7 @@
     "Co-organizers": "सह-आयोजक",
     "A co-organizer was added": "एक सह-आयोजक जोड़ा गया",
     "A co-organizer was removed": "एक सह-आयोजक हटाया गया",
-    "New to Voter List? Townhall Records sets up each Organizer first. Please ask us to add the e-mail ID, and you can begin right away. Co-organizers invited by an Organizer can sign in straight away.": "वोटर लिस्ट में नए हैं? टाउनहॉल रिकॉर्ड्स पहले हर आयोजक को जोड़ता है। कृपया हमसे ई-मेल आईडी जुड़वाइए, फिर आप तुरंत शुरू कर सकते हैं। आयोजक के बुलाए सह-आयोजक सीधे साइन इन कर सकते हैं।",
+    "New to Voter List? Townhall Records sets up each Organizer first. Please ask us to add the email address, and you can begin right away. Co-organizers invited by an Organizer can sign in straight away.": "वोटर लिस्ट में नए हैं? टाउनहॉल रिकॉर्ड्स पहले हर आयोजक को जोड़ता है। कृपया हमसे ई-मेल आईडी जुड़वाइए, फिर आप तुरंत शुरू कर सकते हैं। आयोजक के बुलाए सह-आयोजक सीधे साइन इन कर सकते हैं।",
     "Build, check, publish and freeze the voter list for a meeting or election. For Organizers and Co-organizers.": "बैठक या चुनाव की मतदाता सूची बनाइए, जाँचिए, प्रकाशित कीजिए और बंद कीजिए। आयोजकों और सह-आयोजकों के लिए।",
     "Step 1. Set up the list": "चरण 1. सूची बनाइए",
     "Step 3. Team": "चरण 3. टीम",
@@ -31,9 +31,9 @@
     "A standing seat on every list. It does not use up one of the 10 co-organizer seats.": "हर सूची में एक स्थायी जगह। यह 10 सह-आयोजक जगहों में से एक नहीं घटाती।",
     "Remove this co-organizer?": "इस सह-आयोजक को हटाएँ?",
     "Add this co-organizer": "इस सह-आयोजक को जोड़िए",
-    "Co-organizer added. The e-mail could not be sent today, so please tell them yourself.": "सह-आयोजक जुड़ गया। ई-मेल आज नहीं भेजा जा सका, इसलिए कृपया उन्हें खुद बता दीजिए।",
-    "Co-organizer added. They were told by e-mail.": "सह-आयोजक जुड़ गया। उन्हें ई-मेल से बता दिया गया।",
-    "Add a co-organizer by e-mail ID": "ई-मेल आईडी से सह-आयोजक जोड़िए",
+    "Co-organizer added. The email could not be sent today, so please tell them yourself.": "सह-आयोजक जुड़ गया। ई-मेल आज नहीं भेजा जा सका, इसलिए कृपया उन्हें खुद बता दीजिए।",
+    "Co-organizer added. They were told by email.": "सह-आयोजक जुड़ गया। उन्हें ई-मेल से बता दिया गया।",
+    "Add a co-organizer by email address": "ई-मेल आईडी से सह-आयोजक जोड़िए",
     "A co-organizer checks records for you. You are the one Organizer. You can add up to 10 co-organizers, and Townhall Records keeps one standing co-organizer to help.": "सह-आयोजक रिकॉर्ड जाँचने में मदद करता है। आयोजक केवल एक होता है, और वह आप हैं। आप 10 तक सह-आयोजक जोड़ सकते हैं, और टाउनहॉल रिकॉर्ड्स मदद के लिए एक स्थायी सह-आयोजक रखता है।",
     "This is the team. The Organizer adds and removes co-organizers. Townhall Records keeps one standing co-organizer to help.": "यह टीम है। आयोजक सह-आयोजक जोड़ता और हटाता है। टाउनहॉल रिकॉर्ड्स मदद के लिए एक स्थायी सह-आयोजक रखता है।",
     "Nothing changed: a reviewer cannot decide on their own record, or it changed meanwhile.": "कुछ नहीं बदला: जाँचने वाला उसी के रिकॉर्ड पर फ़ैसला नहीं कर सकता, या वह बीच में बदल गया।",
@@ -42,7 +42,7 @@
     "Units that need a choice": "जिन फ़्लैटों में चुनाव करना है",
     "We look for problems in plain words, so the final list is right. Errors must be fixed. Warnings need an OK.": "हम सरल शब्दों में समस्याएँ बताते हैं, ताकि अंतिम सूची सही हो। गलतियाँ ठीक करनी होंगी। चेतावनियों पर OK देना होगा।",
     "How the details are kept": "जानकारी कैसे रखी जाती है",
-    "Voter details are kept safely with this list, for as long as the association keeps its voter records. If a voter asks for a change, open their record and correct it: every correction is written to the signed trail. The signed trail never shows a name, an e-mail ID or a number. A record that a voter withdraws by their own choice is cleared after 30 days.": "मतदाता की जानकारी इस सूची के साथ सुरक्षित रखी जाती है, जब तक सोसाइटी मतदाता रिकॉर्ड रखती है। यदि मतदाता बदलाव माँगे, तो उसका रिकॉर्ड खोलकर सुधारिए: हर सुधार हस्ताक्षरित निशान में लिखा जाता है। हस्ताक्षरित निशान में नाम, ई-मेल आईडी या नंबर कभी नहीं दिखता। जो रिकॉर्ड मतदाता खुद वापस लेता है, वह 30 दिन बाद मिटा दिया जाता है।",
+    "Voter details are kept safely with this list, for as long as the association keeps its voter records. If a voter asks for a change, open their record and correct it: every correction is written to the signed trail. The signed trail never shows a name, an email address or a number. A record that a voter withdraws by their own choice is cleared after 30 days.": "मतदाता की जानकारी इस सूची के साथ सुरक्षित रखी जाती है, जब तक सोसाइटी मतदाता रिकॉर्ड रखती है। यदि मतदाता बदलाव माँगे, तो उसका रिकॉर्ड खोलकर सुधारिए: हर सुधार हस्ताक्षरित निशान में लिखा जाता है। हस्ताक्षरित निशान में नाम, ई-मेल आईडी या नंबर कभी नहीं दिखता। जो रिकॉर्ड मतदाता खुद वापस लेता है, वह 30 दिन बाद मिटा दिया जाता है।",
     "Cancel": "रद्द करें",
     "What happens next.": "आगे क्या होगा।",
     "Reason:": "कारण:",
@@ -50,9 +50,9 @@
     "Saving…": "सहेजा जा रहा है…",
     "Adding…": "जोड़ा जा रहा है…",
     "Please copy it by hand:": "कृपया इसे हाथ से कॉपी कीजिए:",
-    "Enrolment and changes are open until": "इस समय तक नाम दर्ज कराया और जानकारी बदली जा सकती है:",
+    "Enrollment and changes are open until": "इस समय तक नाम दर्ज कराया और जानकारी बदली जा सकती है:",
     "Many people are saving at the same moment. Nothing was lost; please try again in a few seconds.": "बहुत से लोग एक ही समय सहेज रहे हैं। कुछ भी खोया नहीं है; कृपया कुछ सेकंड बाद फिर कोशिश कीजिए।",
-    ". Names, phone numbers and e-mail IDs are masked.": "। नाम, मोबाइल नंबर और ई-मेल आईडी ढके हुए हैं।",
+    ". Names, phone numbers and email addresses are masked.": "। नाम, मोबाइल नंबर और ई-मेल आईडी ढके हुए हैं।",
     "A tip for busy days: people you upload or add here are already known to the list, so their codes never wait. New people who find the link themselves share 25 codes a day.": "व्यस्त दिनों के लिए एक सुझाव: जिन्हें आप यहाँ अपलोड या जोड़ते हैं वे सूची में पहले से जाने-पहचाने होते हैं, इसलिए उनके कोड को इंतज़ार नहीं करना पड़ता। लिंक खुद ढूँढकर आने वाले नए लोग एक दिन में 25 कोड साझा करते हैं।",
     "Table: scroll sideways to see every column": "तालिका: सभी कॉलम देखने के लिए बगल में खिसकाइए",
     "Please check the details and press Confirm and send.": "कृपया जानकारी जाँचिए और 'पुष्टि करें और भेजें' दबाइए।",
@@ -63,7 +63,7 @@
     "I am the": "मैं हूँ",
     "Please type the Unit / House / Member ID (up to 40 characters).": "कृपया फ़्लैट / मकान / सदस्य क्रमांक लिखिए (अधिकतम 40 अक्षर)।",
     "Please type only the unit or house number, such as A-101 or Tower 2, 304.": "कृपया केवल फ़्लैट या मकान नंबर लिखिए, जैसे A-101 या टावर 2, 304।",
-    "That ID looks like a phone number or an e-mail ID. Please check it and type the unit, house or member ID instead.": "यह क्रमांक फ़ोन नंबर या ई-मेल आईडी जैसा दिखता है। कृपया इसे जाँचिए और फ़्लैट, मकान या सदस्य आईडी लिखिए।",
+    "That ID looks like a phone number or an email address. Please check it and type the unit, house or member ID instead.": "यह क्रमांक फ़ोन नंबर या ई-मेल आईडी जैसा दिखता है। कृपया इसे जाँचिए और फ़्लैट, मकान या सदस्य आईडी लिखिए।",
     "A proxy needs the name of the owner they act for.": "प्रतिनिधि को उस मालिक का नाम देना होगा जिसकी ओर से वे काम करते हैं।",
     "This list has reached its size limit of 6000 records. Please ask the Organizer.": "इस सूची में 6000 रिकॉर्ड की सीमा पूरी हो चुकी है। कृपया आयोजक से कहिए।",
     "You already have a record for this home.": "इस घर के लिए रिकॉर्ड पहले से है।",
@@ -79,16 +79,16 @@
     "This list has used all of its document space. Please ask the Organizer.": "इस सूची की दस्तावेज़ों की पूरी जगह भर चुकी है। कृपया आयोजक से कहिए।",
     "This record is on the list, so its documents are kept. Please ask the list team if one must go.": "यह रिकॉर्ड सूची में है, इसलिए इसके दस्तावेज़ रखे जाते हैं। कोई हटाना ज़रूरी हो तो कृपया सूची टीम से कहिए।",
     "The record is with the list team, which needs this document. Please add the new one first, then remove this one.": "रिकॉर्ड सूची टीम के पास है और उन्हें यह दस्तावेज़ चाहिए। कृपया पहले नया जोड़िए, फिर इसे हटाइए।",
-    "The e-mail could not be sent. Please try again in a few minutes.": "ई-मेल भेजा नहीं जा सका। कृपया कुछ मिनट बाद फिर कोशिश कीजिए।",
+    "The email could not be sent. Please try again in a few minutes.": "ई-मेल भेजा नहीं जा सका। कृपया कुछ मिनट बाद फिर कोशिश कीजिए।",
     "This list has been closed and its details erased.": "यह सूची बंद हो चुकी है और इसकी जानकारी मिटा दी गई है।",
-    "That e-mail ID could not be read.": "वह ई-मेल आईडी पढ़ी नहीं जा सकी।",
+    "That email address could not be read.": "वह ई-मेल आईडी पढ़ी नहीं जा सकी।",
     "This request was not made by the Voter List page.": "यह अनुरोध मतदाता सूची के पन्ने से नहीं किया गया।",
     "This request came from another site.": "यह अनुरोध किसी दूसरी साइट से आया।",
     "That is too large.": "वह बहुत बड़ा है।",
     "The request could not be read.": "अनुरोध पढ़ा नहीं जा सका।",
-    "E-mail is not set up on this server yet.": "इस सर्वर पर ई-मेल अभी चालू नहीं है।",
+    "Email is not set up on this server yet.": "इस सर्वर पर ई-मेल अभी चालू नहीं है।",
     // short labels and the rules a list can choose
-    "Enrol": "दर्ज",
+    "Enroll": "दर्ज",
     "Send": "भेजें",
     "Details": "ब्योरा",
     "Files": "फ़ाइलें",
@@ -98,8 +98,8 @@
     "Change": "बदलें",
     "Only the registered owner may vote.": "केवल पंजीकृत मालिक मतदान कर सकता है।",
     "The owner, or the tenant living in the unit, may vote.": "मालिक, या इकाई में रहने वाला किरायेदार मतदान कर सकता है।",
-    "The owner, or a proxy the owner has authorised.": "मालिक, या मालिक द्वारा अधिकृत प्रतिनिधि।",
-    "The owner, the tenant, or an authorised proxy.": "मालिक, किरायेदार, या अधिकृत प्रतिनिधि।",
+    "The owner, or a proxy the owner has authorized.": "मालिक, या मालिक द्वारा अधिकृत प्रतिनिधि।",
+    "The owner, the tenant, or an authorized proxy.": "मालिक, किरायेदार, या अधिकृत प्रतिनिधि।",
     "Only a member of the association may vote.": "केवल सोसाइटी का सदस्य मतदान कर सकता है।",
     "Language": "भाषा",
     "Skip to the content": "सीधे सामग्री पर जाएँ",
@@ -134,34 +134,34 @@
     "Sent back to you": "वापस भेजा गया",
     "On the list": "सूची में शामिल",
     "Need help? Please ask the person who shared this link with you.": "सहायता चाहिए? कृपया जिन्होंने आपको यह लिंक भेजा है, उनसे पूछ लीजिए।",
-    "This list is final. Enrolment is closed.": "यह सूची अंतिम हो चुकी है। नाम दर्ज कराना बंद है।",
-    "Enrolment has closed.": "नाम दर्ज कराने का समय पूरा हो गया है।",
-    "Enrolment is closed for this list.": "इस सूची के लिए नाम दर्ज कराना बंद है।",
+    "This list is final. Enrollment is closed.": "यह सूची अंतिम हो चुकी है। नाम दर्ज कराना बंद है।",
+    "Enrollment has closed.": "नाम दर्ज कराने का समय पूरा हो गया है।",
+    "Enrollment is closed for this list.": "इस सूची के लिए नाम दर्ज कराना बंद है।",
     "This link is not valid": "यह लिंक सही नहीं है",
     "Please ask the person who shared it for the correct link.": "कृपया जिन्होंने भेजा है, उनसे सही लिंक माँग लीजिए।",
     "This list is closed and its personal details have been erased as planned.": "यह सूची बंद हो चुकी है और इसकी व्यक्तिगत जानकारी योजना के अनुसार मिटा दी गई है।",
 
     // sign-in
     "Send me a code": "मुझे कोड भेजिए",
-    "We will e-mail you a 6-digit code. There is no password to remember.": "हम आपको 6 अंकों का कोड ई-मेल करेंगे। कोई पासवर्ड याद रखने की ज़रूरत नहीं।",
-    "The e-mail ID": "ई-मेल आईडी",
+    "We will email you a 6-digit code. There is no password to remember.": "हम आपको 6 अंकों का कोड ई-मेल करेंगे। कोई पासवर्ड याद रखने की ज़रूरत नहीं।",
+    "The email address": "ई-मेल आईडी",
     "What happens next: you enter the code here, and stay signed in for 8 hours on this device.": "आगे क्या होगा: आप कोड यहाँ डालेंगे और इस उपकरण पर 8 घंटे तक साइन इन रहेंगे।",
     "A 6-digit code is on its way to": "6 अंकों का कोड भेजा जा रहा है:",
     ". It works for 10 minutes. Nothing after a few minutes? Please check Spam, or try again later (a busy day can delay codes). If you cannot see it, please look in Spam or Promotions.": "। यह 10 मिनट तक चलेगा। कुछ मिनट में न आए तो कृपया स्पैम या प्रमोशन देख लीजिए, या थोड़ी देर बाद फिर कोशिश कीजिए (व्यस्त दिन में कोड देर से आ सकता है)।",
     "The code": "कोड",
     "You can paste it, with or without spaces.": "आप इसे खाली जगह सहित या उसके बिना चिपका सकते हैं।",
-    "Use a different e-mail ID": "दूसरी ई-मेल आईडी इस्तेमाल करें",
+    "Use a different email address": "दूसरी ई-मेल आईडी इस्तेमाल करें",
     "Checking…": "जाँच हो रही है…",
     "Sending…": "भेजा जा रहा है…",
     "Voter List for an association": "सोसाइटी की मतदाता सूची",
     "Voters do not sign in here. They use the link you share with them.": "मतदाता यहाँ साइन इन नहीं करते। वे साझा किए गए लिंक का उपयोग करते हैं।",
     "Please complete the small safety check first, then ask for the code.": "कृपया पहले छोटी सुरक्षा जाँच पूरी कीजिए, फिर कोड माँगिए।",
-    "Please type the voter's e-mail ID. It is how they will see their record.": "कृपया मतदाता की ई-मेल आईडी लिखिए। इसी से रिकॉर्ड देखा जा सकेगा।",
+    "Please type the voter's email address. It is how they will see their record.": "कृपया मतदाता की ई-मेल आईडी लिखिए। इसी से रिकॉर्ड देखा जा सकेगा।",
     "The safety box did not pass. Please try it once more.": "सुरक्षा जाँच पूरी नहीं हुई। कृपया एक बार और कोशिश कीजिए।",
-    "Please type a proper e-mail ID.": "कृपया सही ई-मेल आईडी लिखिए।",
+    "Please type a proper email address.": "कृपया सही ई-मेल आईडी लिखिए।",
     "That code is not right, or it has expired. Please ask for a new one.": "यह कोड सही नहीं है, या इसका समय पूरा हो गया है। कृपया नया कोड माँग लीजिए।",
-    "E-mail is taking a short rest. Please try again a little later, or tomorrow.": "ई-मेल थोड़ा आराम कर रहा है। कृपया थोड़ी देर बाद, या कल फिर कोशिश कीजिए।",
-    "Please sign in with the code sent to the e-mail ID.": "कृपया ई-मेल आईडी पर आए कोड से साइन इन कीजिए।",
+    "Email is taking a short rest. Please try again a little later, or tomorrow.": "ई-मेल थोड़ा आराम कर रहा है। कृपया थोड़ी देर बाद, या कल फिर कोशिश कीजिए।",
+    "Please sign in with the code sent to the email address.": "कृपया ई-मेल आईडी पर आए कोड से साइन इन कीजिए।",
     "Please sign in.": "कृपया साइन इन कीजिए।",
     "The connection dropped. Nothing was changed. Please try again.": "कनेक्शन टूट गया। कुछ भी नहीं बदला है। कृपया फिर कोशिश कीजिए।",
     "Something went wrong.": "कुछ गड़बड़ हो गई।",
@@ -174,7 +174,7 @@
     "You are a member of the association": "आप सोसाइटी के सदस्य हैं",
     "Please say true or false.": "कृपया सही या ग़लत बताइए।",
     "Approved": "स्वीकृत",
-    "This looks like a phone number, an e-mail ID or a link. Please leave those out of the reason (write long numbers with words between them).": "यह फ़ोन नंबर, ई-मेल आईडी या लिंक जैसा लगता है। कृपया इन्हें कारण में न लिखिए (लंबे अंक शब्दों के बीच में लिखिए)।",
+    "This looks like a phone number, an email address or a link. Please leave those out of the reason (write long numbers with words between them).": "यह फ़ोन नंबर, ई-मेल आईडी या लिंक जैसा लगता है। कृपया इन्हें कारण में न लिखिए (लंबे अंक शब्दों के बीच में लिखिए)।",
     "Choose a reason...": "कोई कारण चुनिए...",
     "The Organizer has decided about the vote for this unit, so the unit cannot be changed here. Please ask the Organizer.": "इस फ़्लैट के लिए वोट का फ़ैसला आयोजक ने किया है, इसलिए यहाँ फ़्लैट नहीं बदला जा सकता। कृपया आयोजक से कहिए।",
     "As the list stands now, you are allowed to vote.": "सूची की मौजूदा स्थिति के अनुसार, आप वोट देने के लिए अधिकृत हैं।",
@@ -197,10 +197,10 @@
     "Another reason (I will write it below)": "कोई और कारण (मैं नीचे लिखूँगा)",
     "Why is this person not allowed to vote?": "यह व्यक्ति वोट क्यों नहीं दे सकता?",
     "A few words of explanation (needed for 'Another reason', optional for the others)": "कुछ शब्दों में समझाइए ('कोई और कारण' के लिए ज़रूरी, बाकी के लिए वैकल्पिक)",
-    "Please do not write phone numbers or e-mail IDs.": "कृपया फ़ोन नंबर या ई-मेल आईडी न लिखिए।",
+    "Please do not write phone numbers or email addresses.": "कृपया फ़ोन नंबर या ई-मेल आईडी न लिखिए।",
     "Please write the reason in a few words.": "कृपया कारण कुछ शब्दों में लिखिए।",
     "Please choose a reason from the list.": "कृपया सूची में से कोई कारण चुनिए।",
-    "Please leave out e-mail IDs, links and phone numbers from the reason.": "कृपया कारण में ई-मेल आईडी, लिंक और फ़ोन नंबर न लिखिए।",
+    "Please leave out email addresses, links and phone numbers from the reason.": "कृपया कारण में ई-मेल आईडी, लिंक और फ़ोन नंबर न लिखिए।",
     "The Organizer gave the reason this person may not vote, so only the Organizer can change it.": "इस व्यक्ति के वोट न दे पाने का कारण आयोजक ने दिया है, इसलिए केवल आयोजक ही इसे बदल सकता है।",
     "This person is allowed to vote, so there is no reason to give.": "यह व्यक्ति वोट दे सकता है, इसलिए कारण देने की ज़रूरत नहीं।",
     "Please choose what the public list may say about people who are not allowed to vote.": "कृपया चुनिए कि जो लोग वोट नहीं दे सकते, उनके बारे में सार्वजनिक सूची क्या बता सकती है।",
@@ -217,7 +217,7 @@
     "Role": "भूमिका",
     "Phone": "मोबाइल",
     "Phone number": "मोबाइल नंबर",
-    "E-mail ID": "ई-मेल आईडी",
+    "Email address": "ई-मेल आईडी",
     "May vote": "मतदान कर सकते हैं",
     "Name of the owner you act for": "जिस मालिक की ओर से आप काम करते हैं, उनका नाम",
     "Full name, as in the deed or association record": "नाम, जैसा बिक्री-पत्र या सोसाइटी रिकॉर्ड में है",
@@ -271,13 +271,12 @@
     "You have added the most documents allowed. Remove one to add another.": "आप अनुमत सीमा तक दस्तावेज़ जोड़ चुके हैं। नया जोड़ने के लिए कोई एक हटाइए।",
     "What is this document?": "यह कौन-सा दस्तावेज़ है?",
     "The file": "फ़ाइल",
-    "Sale Deed or Share Certificate": "बिक्री-पत्र या शेयर प्रमाणपत्र",
-    "Allotment or Possession Letter": "आवंटन या कब्ज़ा-पत्र",
-    "Rent Agreement": "किरायानामा",
+    "Deed or title": "डीड या स्वामित्व-पत्र",
+    "Closing statement": "संपत्ति-हस्तांतरण (क्लोज़िंग) का विवरण",
+    "Lease": "किरायानामा (लीज़)",
     "Proxy Nomination Form": "प्रॉक्सी नामांकन फ़ॉर्म",
-    "Association ID": "सोसाइटी पहचान-पत्र",
-    "Society ID": "सोसाइटी पहचान-पत्र",
-    "Registration Paper": "पंजीकरण-पत्र",
+    "HOA welcome letter": "एचओए का स्वागत-पत्र",
+    "Recorded document": "दर्ज किया हुआ दस्तावेज़",
     "The record is approved, so its documents are kept as they are. If you want to become a proxy, you can still add the owner's Proxy Nomination Form here; then change the role in Step 4.": "रिकॉर्ड मंज़ूर हो चुका है, इसलिए उसके दस्तावेज़ जैसे हैं वैसे रखे जाते हैं। यदि आप प्रतिनिधि बनना चाहते हैं, तो मालिक का प्रॉक्सी नामांकन फ़ॉर्म यहाँ जोड़ सकते हैं; फिर चरण 4 में भूमिका बदल लीजिए।",
 
     // step 6: where things stand
@@ -296,7 +295,7 @@
     "A change by the list team was undone": "सूची टीम का एक बदलाव वापस ले लिया गया",
     "History": "इतिहास",
     "Withdraw this record?": "यह रिकॉर्ड वापस लें?",
-    "It will no longer be considered for the list, and its details are cleared after 30 days. You can enrol again before the closing time.": "इसके बाद यह सूची के लिए नहीं गिना जाएगा और इसकी जानकारी 30 दिन बाद मिटा दी जाएगी। समय पूरा होने से पहले आप फिर से नाम दर्ज करा सकते हैं।",
+    "It will no longer be considered for the list, and its details are cleared after 30 days. You can enroll again before the closing time.": "इसके बाद यह सूची के लिए नहीं गिना जाएगा और इसकी जानकारी 30 दिन बाद मिटा दी जाएगी। समय पूरा होने से पहले आप फिर से नाम दर्ज करा सकते हैं।",
     "Yes, withdraw": "हाँ, वापस लें",
     "Withdraw the record": "रिकॉर्ड वापस लें",
     "Fix the details": "जानकारी सुधारें",
@@ -334,8 +333,8 @@
     "Not found.": "नहीं मिला।",
     // Attendance pages (new). A native Hindi reader should review these once. No consent line has a Hindi entry, by the owner's rule.
     "Send a code": "कोड भेजें",
-    "We will e-mail a 6-digit code. There is no password.": "हम 6 अंकों का कोड ई-मेल करेंगे। कोई पासवर्ड नहीं है।",
-    "If this e-mail ID is set up, a 6-digit code is on its way to": "यदि यह ई-मेल आईडी जुड़ी है, तो 6 अंकों का कोड यहाँ भेजा जा रहा है:",
+    "We will email a 6-digit code. There is no password.": "हम 6 अंकों का कोड ई-मेल करेंगे। कोई पासवर्ड नहीं है।",
+    "If this email address is set up, a 6-digit code is on its way to": "यदि यह ई-मेल आईडी जुड़ी है, तो 6 अंकों का कोड यहाँ भेजा जा रहा है:",
     ". It works for 10 minutes.": "। यह 10 मिनट तक चलता है।",
     "Attendance": "उपस्थिति",
     "Please type a title of 2 to 80 letters.": "कृपया 2 से 80 अक्षरों का शीर्षक लिखिए।",
@@ -347,14 +346,14 @@
     "This session is not online. Please ask the Organizer or a co-organizer to mark you present.": "यह सत्र ऑनलाइन नहीं है। कृपया आयोजक या सह-आयोजक से उपस्थिति दर्ज करने को कहिए।",
     "This session has not started yet. Please try again 15 minutes before it starts.": "यह सत्र अभी शुरू नहीं हुआ है। कृपया शुरू होने से 15 मिनट पहले फिर कोशिश कीजिए।",
     "This session ended more than 12 hours ago. Please ask the Organizer or a co-organizer to mark you present.": "यह सत्र 12 घंटे से भी पहले खत्म हो चुका है। कृपया आयोजक या सह-आयोजक से उपस्थिति दर्ज करने को कहिए।",
-    "This e-mail ID is not on the list for this session.": "यह ई-मेल आईडी इस सत्र की सूची में नहीं है।",
-    "This e-mail ID is on the list more than once. Please say which one.": "यह ई-मेल आईडी सूची में एक से ज़्यादा बार है। कृपया बताइए कि कौन सी है।",
-    "New lists are started by Organizers that Townhall Records has set up. Please ask us to add the e-mail ID, and you can begin right away.": "नई सूची वे आयोजक शुरू करते हैं जिन्हें टाउनहॉल रिकॉर्ड्स ने जोड़ा है। कृपया हमसे ई-मेल आईडी जुड़वा लीजिए, फिर आप तुरंत शुरू कर सकते हैं।",
+    "This email address is not on the list for this session.": "यह ई-मेल आईडी इस सत्र की सूची में नहीं है।",
+    "This email address is on the list more than once. Please say which one.": "यह ई-मेल आईडी सूची में एक से ज़्यादा बार है। कृपया बताइए कि कौन सी है।",
+    "New lists are started by Organizers that Townhall Records has set up. Please ask us to add the email address, and you can begin right away.": "नई सूची वे आयोजक शुरू करते हैं जिन्हें टाउनहॉल रिकॉर्ड्स ने जोड़ा है। कृपया हमसे ई-मेल आईडी जुड़वा लीजिए, फिर आप तुरंत शुरू कर सकते हैं।",
     "Choose an Excel file, a CSV file or paste the list.": "कृपया एक्सेल फ़ाइल, CSV फ़ाइल चुनिए या सूची चिपकाइए।",
     "Please type a name for this list, 2 to 80 letters.": "कृपया इस सूची का नाम लिखिए, 2 से 80 अक्षर।",
     "There is nothing to bring in: every row had a problem.": "जोड़ने के लिए कुछ नहीं है: हर पंक्ति में कोई समस्या थी।",
     "A list can hold up to 6000 people.": "एक सूची में अधिकतम 6000 लोग हो सकते हैं।",
-    "One person can organise up to 10 lists here.": "एक व्यक्ति यहाँ अधिकतम 10 सूचियाँ चला सकता है।",
+    "One person can organize up to 10 lists here.": "एक व्यक्ति यहाँ अधिकतम 10 सूचियाँ चला सकता है।",
     "Too many tries. Please wait a little and try again.": "बहुत बार कोशिश हो चुकी है। कृपया थोड़ी देर रुककर फिर कोशिश कीजिए।",
     "This role cannot do this. Please ask the Organizer.": "यह काम इस भूमिका से नहीं हो सकता। कृपया आयोजक से कहिए।",
     "This list has been closed. Nothing can be marked here.": "यह सूची बंद हो चुकी है। यहाँ किसी की उपस्थिति दर्ज नहीं हो सकती।",
@@ -377,7 +376,7 @@
     "Paste the rows": "पंक्तियाँ चिपकाइए",
     "CSV file": "CSV फ़ाइल",
     "Excel file": "Excel फ़ाइल",
-    "Unit / House / Member ID, Name, E-mail ID": "फ़्लैट / मकान / सदस्य आईडी, नाम, ई-मेल आईडी",
+    "Unit / House / Member ID, Name, Email address": "फ़्लैट / मकान / सदस्य आईडी, नाम, ई-मेल आईडी",
     "Please choose a file.": "कृपया फ़ाइल चुनिए।",
     "The list is ready.": "सूची तैयार है।",
     "Check the sheet": "शीट जाँचिए",
@@ -387,7 +386,7 @@
     "How to bring in the rows": "पंक्तियाँ कैसे लानी हैं",
     "Rows": "पंक्तियाँ",
     "Or choose a file": "या फ़ाइल चुनिए",
-    "Each row needs a Unit / House / Member ID, a Name and an e-mail ID. The e-mail ID is how a person signs in.": "हर पंक्ति में फ़्लैट / मकान / सदस्य आईडी, नाम और ई-मेल आईडी चाहिए। ई-मेल आईडी से ही व्यक्ति साइन इन करता है।",
+    "Each row needs a Unit / House / Member ID, a Name and an email address. The email address is how a person signs in.": "हर पंक्ति में फ़्लैट / मकान / सदस्य आईडी, नाम और ई-मेल आईडी चाहिए। ई-मेल आईडी से ही व्यक्ति साइन इन करता है।",
     "Get the template:": "टेम्पलेट लीजिए:",
     "Excel": "Excel",
     "CSV": "CSV",
@@ -425,34 +424,34 @@
     "Nobody can be marked after it is closed.": "बंद होने के बाद किसी को दर्ज नहीं किया जा सकता।",
     "Yes, close it": "हाँ, बंद कीजिए",
     "Session closed.": "सत्र बंद हो गया।",
-    "This e-mail ID is not on the list.": "यह ई-मेल आईडी सूची में नहीं है।",
+    "This email address is not on the list.": "यह ई-मेल आईडी सूची में नहीं है।",
     "There is no open session now.": "अभी कोई खुला सत्र नहीं है।",
     "This session is not online. Please ask the Organizer or a co-organizer to mark present.": "यह सत्र ऑनलाइन नहीं है। कृपया आयोजक या सह-आयोजक से उपस्थित दर्ज करने को कहिए।",
     "Already marked present.": "उपस्थित पहले ही दर्ज है।",
     "will be added.": "जोड़े जाएँगे।",
     "will be left out.": "छोड़ दिए जाएँगे।",
-    "No e-mail ID, or the e-mail ID is not valid. The e-mail ID is how a person is verified.": "ई-मेल आईडी नहीं है, या मान्य नहीं है। ई-मेल आईडी से ही व्यक्ति की पहचान होती है।",
+    "No email address, or the email address is not valid. The email address is how a person is verified.": "ई-मेल आईडी नहीं है, या मान्य नहीं है। ई-मेल आईडी से ही व्यक्ति की पहचान होती है।",
     "No Unit / House / Member ID.": "फ़्लैट / मकान / सदस्य आईडी नहीं है।",
-    "The Unit / House / Member ID looks wrong (for example a phone number or an e-mail ID).": "फ़्लैट / मकान / सदस्य आईडी गलत लगती है (जैसे फ़ोन नंबर या ई-मेल आईडी)।",
+    "The Unit / House / Member ID looks wrong (for example a phone number or an email address).": "फ़्लैट / मकान / सदस्य आईडी गलत लगती है (जैसे फ़ोन नंबर या ई-मेल आईडी)।",
     "No name, or the name is too long.": "नाम नहीं है, या नाम बहुत लंबा है।",
-    "The same ID and e-mail ID appear earlier.": "यही आईडी और ई-मेल आईडी पहले आ चुकी हैं।",
+    "The same ID and email address appear earlier.": "यही आईडी और ई-मेल आईडी पहले आ चुकी हैं।",
 
     // ---- NEEDS NATIVE REVIEW (version 0.3.3) ----------------------------------------------------------------------------------------
     // Every Hindi line added in version 0.3.3 was written without a native Hindi reader, and a native Hindi reader must read each one before release.
     // This includes the patterns at the end of this file for the place, title and name messages, the country list message and "N of M". They are plain and
     // polite like the rest of the file. None of them is a consent line: the owner allows no Hindi on a consent line. The English of each line is listed here
     // ("3 of 10" stands for the pattern that turns "N of M" into "M में से N"):
-    //   1. "This e-mail ID has already marked one person present in this session. An e-mail ID counts as one person, even on more than one unit. To mark someone else, please ask the Organizer or a co-organizer."
+    //   1. "This email address has already marked one person present in this session. An email address counts as one person, even on more than one unit. To mark someone else, ask the Organizer or a co-organizer."
     //   2. "This session was closed at the same moment."
     //   3. "This session is already closed."
-    //   4. "Several codes were sent to this e-mail ID already. Please check the inbox (and the spam folder), or try again in an hour."
-    //   5. "This e-mail ID has had all its codes for today. Please try again tomorrow."
+    //   4. "Several codes were sent to this email address already. Please check the inbox (and the spam folder), or try again in an hour."
+    //   5. "This email address has had all its codes for today. Please try again tomorrow."
     //   6. "Someone else changed this at the same moment. Please look again and try once more."
     //   7. "Something went wrong on our side. Nothing was lost; please try again."
     //   8. "That record is fixed and cannot be changed."
-    //   9. "Please do not write phone numbers or e-mail IDs in the title."
-    //   10. "Please do not write phone numbers or e-mail IDs in the place."
-    //   11. "Please do not write phone numbers or e-mail IDs in the name."
+    //   9. "Please do not write phone numbers or email addresses in the title."
+    //   10. "Please do not write phone numbers or email addresses in the place."
+    //   11. "Please do not write phone numbers or email addresses in the name."
     //   12. "We could not find the heading row. The first column should be called 'Unit / House / Member ID' (or 'ID'). Please use the template."
     //   13. "The Excel file is empty."
     //   14. "There is nothing to read. Please choose a file or paste the list."
@@ -477,9 +476,9 @@
     //   33. "United Kingdom"
     //   34. "United States"
     //   35. "3 of 10"
-    //   36. "Limited view: names and e-mail IDs are partly hidden, here and in the downloaded sheet. Only the Organizer sees them in full."
-    //   37. "Full view: names and e-mail IDs are shown in full, here and in the downloaded sheet."
-    //   38. "This e-mail ID is on more than one unit. It counts as one person, so it can mark one person present in each session. To mark someone else, please ask the Organizer or a co-organizer."
+    //   36. "Limited view: names and email addresses are partly hidden, here and in the downloaded sheet. Only the Organizer sees them in full."
+    //   37. "Full view: names and email addresses are shown in full, here and in the downloaded sheet."
+    //   38. "This email address is on more than one unit. It counts as one person, so it can mark one person present in each session. To mark someone else, please ask the Organizer or a co-organizer."
     //   39. "This page could not be opened just now. Nothing was changed. Please try again."
     //   40. "Try again"
     // ---- END NEEDS NATIVE REVIEW ----------------------------------------------------------------------------------------------------
@@ -492,11 +491,11 @@
     //   6. "A row has more than 1,000 columns. Please remove the extra columns."
     // ---- end of the version 0.10.0 lines ----
     // Server messages built in the sign-in code, the signed log and the sheet reader (a native Hindi reader should check these too)
-    "This e-mail ID has already marked one person present in this session. An e-mail ID counts as one person, even on more than one unit. To mark someone else, please ask the Organizer or a co-organizer.": "इस ई-मेल आईडी से इस सत्र में एक व्यक्ति की उपस्थिति पहले ही दर्ज हो चुकी है। एक ई-मेल आईडी एक व्यक्ति गिनी जाती है, चाहे वह एक से ज़्यादा फ़्लैट में हो। किसी और की उपस्थिति दर्ज कराने के लिए कृपया आयोजक या सह-आयोजक से कहिए।",
+    "This email address has already marked one person present in this session. An email address counts as one person, even on more than one unit. To mark someone else, ask the Organizer or a co-organizer.": "इस ई-मेल आईडी से इस सत्र में एक व्यक्ति की उपस्थिति पहले ही दर्ज हो चुकी है। एक ई-मेल आईडी एक व्यक्ति गिनी जाती है, चाहे वह एक से ज़्यादा फ़्लैट में हो। किसी और की उपस्थिति दर्ज कराने के लिए कृपया आयोजक या सह-आयोजक से कहिए।",
     "This session was closed at the same moment.": "यह सत्र ठीक उसी समय बंद कर दिया गया।",
     "This session is already closed.": "यह सत्र पहले ही बंद हो चुका है।",
-    "Several codes were sent to this e-mail ID already. Please check the inbox (and the spam folder), or try again in an hour.": "इस ई-मेल आईडी पर कई कोड पहले ही भेजे जा चुके हैं। कृपया इनबॉक्स (और स्पैम फ़ोल्डर) देखिए, या एक घंटे बाद फिर कोशिश कीजिए।",
-    "This e-mail ID has had all its codes for today. Please try again tomorrow.": "इस ई-मेल आईडी के लिए आज के सभी कोड भेजे जा चुके हैं। कृपया कल फिर कोशिश कीजिए।",
+    "Several codes were sent to this email address already. Please check the inbox (and the spam folder), or try again in an hour.": "इस ई-मेल आईडी पर कई कोड पहले ही भेजे जा चुके हैं। कृपया इनबॉक्स (और स्पैम फ़ोल्डर) देखिए, या एक घंटे बाद फिर कोशिश कीजिए।",
+    "This email address has had all its codes for today. Please try again tomorrow.": "इस ई-मेल आईडी के लिए आज के सभी कोड भेजे जा चुके हैं। कृपया कल फिर कोशिश कीजिए।",
     "Someone else changed this at the same moment. Please look again and try once more.": "उसी समय किसी और ने इसे बदल दिया। कृपया फिर से देखिए और एक बार और कोशिश कीजिए।",
     "Something went wrong on our side. Nothing was lost; please try again.": "हमारी तरफ़ से कुछ गड़बड़ हो गई। कुछ भी खोया नहीं है; कृपया फिर कोशिश कीजिए।",
     "That record is fixed and cannot be changed.": "यह रिकॉर्ड पक्का हो चुका है और इसे बदला नहीं जा सकता।",
@@ -531,9 +530,9 @@
     "United Kingdom": "यूनाइटेड किंगडम",
     "United States": "संयुक्त राज्य अमेरिका",
     // Attendance pages: the view of a co-organizer and of the Organizer, the one-person rule, and the kind error with a retry
-    "Limited view: names and e-mail IDs are partly hidden, here and in the downloaded sheet. Only the Organizer sees them in full.": "सीमित दृश्य: यहाँ और डाउनलोड की गई शीट में नाम और ई-मेल आईडी आंशिक रूप से ढके हैं। उन्हें पूरा केवल आयोजक देखता है।",
-    "Full view: names and e-mail IDs are shown in full, here and in the downloaded sheet.": "पूरा दृश्य: यहाँ और डाउनलोड की गई शीट में नाम और ई-मेल आईडी पूरे दिखते हैं।",
-    "This e-mail ID is on more than one unit. It counts as one person, so it can mark one person present in each session. To mark someone else, please ask the Organizer or a co-organizer.": "यह ई-मेल आईडी एक से ज़्यादा फ़्लैट में है। यह एक व्यक्ति गिनी जाती है, इसलिए हर सत्र में एक व्यक्ति की उपस्थिति दर्ज कर सकती है। किसी और की उपस्थिति दर्ज कराने के लिए कृपया आयोजक या सह-आयोजक से कहिए।",
+    "Limited view: names and email addresses are partly hidden, here and in the downloaded sheet. Only the Organizer sees them in full.": "सीमित दृश्य: यहाँ और डाउनलोड की गई शीट में नाम और ई-मेल आईडी आंशिक रूप से ढके हैं। उन्हें पूरा केवल आयोजक देखता है।",
+    "Full view: names and email addresses are shown in full, here and in the downloaded sheet.": "पूरा दृश्य: यहाँ और डाउनलोड की गई शीट में नाम और ई-मेल आईडी पूरे दिखते हैं।",
+    "This email address is on more than one unit. It counts as one person, so it can mark one person present in each session. To mark someone else, please ask the Organizer or a co-organizer.": "यह ई-मेल आईडी एक से ज़्यादा फ़्लैट में है। यह एक व्यक्ति गिनी जाती है, इसलिए हर सत्र में एक व्यक्ति की उपस्थिति दर्ज कर सकती है। किसी और की उपस्थिति दर्ज कराने के लिए कृपया आयोजक या सह-आयोजक से कहिए।",
     "This page could not be opened just now. Nothing was changed. Please try again.": "यह पन्ना अभी खुल नहीं सका। कुछ भी नहीं बदला है। कृपया फिर कोशिश कीजिए।",
     "Try again": "फिर कोशिश कीजिए",
   },
@@ -550,7 +549,7 @@
     [/^(.+) - not allowed to vote$/, (n) => n + " - वोट देने की अनुमति नहीं"],
     [/^(.+) - not allowed to vote under this list's rule$/, (r) => window.VL.tr(r) + " - इस सूची के नियम के अनुसार वोट देने की अनुमति नहीं"],
     [/^(\d+) (person|people)(?: in (\d+) (?:unit|units))?\. Fingerprint$/, (n, _p, f) => n + " व्यक्ति" + (f ? " (" + f + " फ़्लैट में)" : "") + "। फ़िंगरप्रिंट:"],
-    [/^Final list for (.+), frozen at the cut-off of (.+)\. It cannot change\.$/, (e, d) => "अंतिम सूची (" + e + "), " + d + " की अंतिम समय-सीमा पर बंद की गई। इसमें बदलाव नहीं हो सकता।"],
+    [/^Final list for (.+), frozen at the cutoff of (.+)\. It cannot change\.$/, (e, d) => "अंतिम सूची (" + e + "), " + d + " की अंतिम समय-सीमा पर बंद की गई। इसमें बदलाव नहीं हो सकता।"],
     [/^Final list (\d+)(?: for (.+))?, frozen (.+)$/, (n, e, d) => "अंतिम सूची " + n + (e ? " (" + e + ")" : "") + ", " + d + " को बंद की गई"],
     [/^(Change|Open): (.+)$/, (a, rest) => (a === "Change" ? "बदलें: " : "खोलें: ") + window.VL.tr(rest)],
     [/^(\d+) added$/, (n) => n + " जोड़े गए"],
@@ -559,11 +558,11 @@
     [/^Show more \((\d+) left\)$/, (n) => "और दिखाइए (" + n + " बाकी)"],
     [/^(\d+) (person|people)$/, (n) => n + " व्यक्ति"],
     [/^Provisional list (\d+), published (.+)\. It may still change\.$/, (n, d) => "अनंतिम सूची " + n + ", प्रकाशित " + d + "। इसमें अभी बदलाव हो सकता है।"],
-    [/^Final list (\d+) for (.+), frozen at the cut-off of (.+)\. It cannot change\.$/, (n, e, d) => "अंतिम सूची " + n + " (" + e + "), " + d + " की अंतिम समय-सीमा पर बंद की गई। इसमें बदलाव नहीं हो सकता।"],
-    [/^Final list (\d+), frozen at the cut-off of (.+)\. It cannot change\.$/, (n, d) => "अंतिम सूची " + n + ", " + d + " की अंतिम समय-सीमा पर बंद की गई। इसमें बदलाव नहीं हो सकता।"],
+    [/^Final list (\d+) for (.+), frozen at the cutoff of (.+)\. It cannot change\.$/, (n, e, d) => "अंतिम सूची " + n + " (" + e + "), " + d + " की अंतिम समय-सीमा पर बंद की गई। इसमें बदलाव नहीं हो सकता।"],
+    [/^Final list (\d+), frozen at the cutoff of (.+)\. It cannot change\.$/, (n, d) => "अंतिम सूची " + n + ", " + d + " की अंतिम समय-सीमा पर बंद की गई। इसमें बदलाव नहीं हो सकता।"],
     [/^You can add up to (\d+) documents \(PDF, JPG or PNG, 400 KB each\)\. Please cover any Social Security number or other ID number before you add a photo or scan\.$/, (n) => "आप अधिकतम " + n + " दस्तावेज़ जोड़ सकते हैं (PDF, JPG या PNG, प्रत्येक 400 KB तक)। फ़ोटो या स्कैन जोड़ने से पहले कृपया आधार या किसी अन्य पहचान-संख्या को ढक दीजिए।"],
-    [/^One e-mail ID can enrol up to (\d+) homes\.$/, (n) => "एक ई-मेल आईडी से अधिकतम " + n + " घर दर्ज हो सकते हैं।"],
-    [/^Enrolment and changes are open until (.+)$/, (d) => d + " तक नाम दर्ज कराया और जानकारी बदली जा सकती है"],
+    [/^One email address can enroll up to (\d+) homes\.$/, (n) => "एक ई-मेल आईडी से अधिकतम " + n + " घर दर्ज हो सकते हैं।"],
+    [/^Enrollment and changes are open until (.+)$/, (d) => d + " तक नाम दर्ज कराया और जानकारी बदली जा सकती है"],
     // Attendance pages (new)
     [/^(\d+) of (\d+) present\.$/, (a, b) => b + " में से " + a + " उपस्थित।"],
     [/^(\d+) sessions?$/, (n) => n + " सत्र"],
@@ -571,6 +570,6 @@
     [/^(\d+) rows?$/, (n) => n + " पंक्तियाँ"],
     // Added in version 0.3.3 (needs a native Hindi reader, see the list above): the sessions table count, and the place, title and name messages
     [/^(\d+) of (\d+)$/, (a, b) => b + " में से " + a],
-    [/^Please do not write phone numbers or e-mail IDs in the (title|place|name)\.$/, (w) => "कृपया " + ({ title: "शीर्षक", place: "स्थान", name: "नाम" })[w] + " में फ़ोन नंबर या ई-मेल आईडी न लिखिए।"],
+    [/^Please do not write phone numbers or email addresses in the (title|place|name)\.$/, (w) => "कृपया " + ({ title: "शीर्षक", place: "स्थान", name: "नाम" })[w] + " में फ़ोन नंबर या ई-मेल आईडी न लिखिए।"],
   ],
 };

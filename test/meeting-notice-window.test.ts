@@ -101,7 +101,7 @@ const need = (r: { status: number; json: any; text: string }, status: number) =>
 const rule = (w: Wd, o: Record<string, unknown> = {}, type = "annual") => w.h.call("PUT", `${w.base}/rules/${type}`, { quorumPercent: 0, clause: "Bylaw 12", ...o }, w.jar);
 /** A draft with one agenda item and the given start (list time). */
 async function draft(w: Wd, startsAt: string, visibility = "private") {
-  const mid = need(await w.h.call("POST", w.base, { title: "Annual General Meeting", type: "annual", startsAt, place: "Club house", mode: "in_person", visibility }, w.jar), 201).meeting.id as string;
+  const mid = need(await w.h.call("POST", w.base, { title: "Annual meeting", type: "annual", startsAt, place: "Club house", mode: "in_person", visibility }, w.jar), 201).meeting.id as string;
   need(await w.h.call("POST", `${w.base}/${mid}/agenda`, { title: "Welcome", kind: "information" }, w.jar), 201);
   return mid;
 }
@@ -247,20 +247,20 @@ describe("a notice outside the window is refused", () => {
   });
 });
 
-describe("who was entitled to each notice, and what happened to the e-mail", () => {
-  test("one row for each person on the roll with an e-mail ID, per version; Meetings sends no e-mail, so each says not attempted", async () => {
+describe("who was entitled to each notice, and what happened to the email", () => {
+  test("one row for each person on the roll with an email address, per version; Meetings sends no email, so each says not attempted", async () => {
     const w = await world(3);
     need(await rule(w, { noticeDays: 7, noticeDaysMax: 30, dayType: "calendar" }), 200);
     const mid = await draft(w, "2026-11-25T18:00");
     const outbox = count(w, "SELECT COUNT(*) AS n FROM mail_outbox");
     const n = need(await notice(w, mid), 201);
     expect(n.notice.recipients).toBe(3);
-    expect(count(w, "SELECT COUNT(*) AS n FROM mail_outbox")).toBe(outbox); // not one e-mail was queued, sent or capped
+    expect(count(w, "SELECT COUNT(*) AS n FROM mail_outbox")).toBe(outbox); // not one email was queued, sent or capped
     const v1 = need(await w.h.call("GET", `${w.base}/${mid}/notice-recipients`, undefined, w.jar), 200);
     expect(v1.version).toBe(1); expect(v1.delivery).toEqual({ entitled: 3, sent: 0, failed: 0, notAttempted: 3 });
     expect(v1.recipients.map((x: any) => x.status)).toEqual(["not_attempted", "not_attempted", "not_attempted"]);
     expect(v1.recipients.map((x: any) => x.email).sort()).toEqual(["asha@sample.example", "bharat@sample.example", "chitra@sample.example"]);
-    expect(v1.recipients[0].statusText).toContain("does not send e-mail");
+    expect(v1.recipients[0].statusText).toContain("does not send email");
     // a postponement is a new version with its own record, the first is untouched
     need(await w.h.call("POST", `${w.base}/${mid}/postpone`, { startsAt: "2026-11-26T18:00", reason: "Hall not free" }, w.jar), 201);
     const v2 = need(await w.h.call("GET", `${w.base}/${mid}/notice-recipients`, undefined, w.jar), 200);
@@ -282,7 +282,7 @@ describe("who was entitled to each notice, and what happened to the e-mail", () 
     expect(count(w, "SELECT COUNT(*) AS n FROM mtg_notice_recipients")).toBe(0);
   });
 
-  test("the team sees who; a co-organizer sees them masked; the public sees counts only and never a name or an e-mail ID", async () => {
+  test("the team sees who; a co-organizer sees them masked; the public sees counts only and never a name or an email address", async () => {
     const w = await world(3);
     need(await rule(w, { noticeDays: 7, noticeDaysMax: 30, dayType: "calendar" }), 200);
     const mid = await draft(w, "2026-11-25T18:00", "notice");

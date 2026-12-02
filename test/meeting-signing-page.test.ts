@@ -141,7 +141,7 @@ describe("MT-8 follow-up: a motion still open is never asked for signing", () =>
 
 describe("MT-8 follow-up: what the link token alone may fetch", () => {
   const BAD = /sample\.example|@|Signer \d/;
-  test("the token alone shows the result to be signed: the very facts the fingerprint covers, no e-mail ID, no code, no token, no other signer; never cached, no referrer", async () => {
+  test("the token alone shows the result to be signed: the very facts the fingerprint covers, no email address, no code, no token, no other signer; never cached, no referrer", async () => {
     const w = await world(); const m = await decidedMeeting(w); ok(await ask(w, m.mid), 201);
     const r = await view(w, m.mid, "ann@sample.example");
     expect(r.status).toBe(200); expect(r.json.state).toBe("open"); expect(r.json.text).toBe(MSG.signViewOpen); expect(r.json.words).toBe(MSG.signConfirmWords);
@@ -288,15 +288,15 @@ describe("MT-8 follow-up: the signer page", () => {
     expect(js).not.toMatch(/url\([^)]*token/);
   });
 
-  test("the words of the page: no my / mine / your / yours, no tick box, no agree or accept button, the e-mail code confirmation line and the lawyer line come from the server", () => {
+  test("the words of the page: no my / mine / your / yours, no tick box, no agree or accept button, the email code confirmation line and the lawyer line come from the server", () => {
     const shown = [...js.matchAll(/(["`])((?:\\.|(?!\1)[^\\\n])*)\1/g)].map((m) => m[2]!).join("\n") + "\n" + textOf(html);
     expect(shown).not.toMatch(/\b(my|mine|your|yours)\b/i);
     expect(js + html).not.toMatch(/checkbox|type="radio"|type: "radio"|<select/i);
     expect(shown).not.toMatch(/\b(agree|accept|consent|I confirm|I understand|binding)\b/i);
     expect(js).toContain('"Sign with this code"'); expect(js).toContain('"Decline instead"'); expect(js).toContain("The reason for declining");
-    expect(MSG.signConfirmWords).toMatch(/e-mail code confirmation/); expect(MSG.signConfirmWords).toMatch(/Verify with a local lawyer/);
+    expect(MSG.signConfirmWords).toMatch(/email code confirmation/); expect(MSG.signConfirmWords).toMatch(/Verify with a local lawyer/);
     expect(js).toContain("wordsLine(v.words)"); // the line is the server's one sentence
-    // for a phone: input sizes (44 px high, 16 px or more where typing), a code box for digits, e-mail keyboard
+    // for a phone: input sizes (44 px high, 16 px or more where typing), a code box for digits, email keyboard
     expect(js).toContain('inputmode: "numeric"'); expect(js).toContain('autocomplete: "one-time-code"'); expect(js).toContain('inputmode: "email"'); expect(js).toContain('autocapitalize: "off"');
     const css = readFileSync("public/assets/app.css", "utf8"); expect(css).toMatch(/input,select\{min-height:44px\}/); expect(css).toMatch(/\.btn\.big\{font-size:17px/);
   });
@@ -342,12 +342,12 @@ describe("MT-8 follow-up: the signer page", () => {
   }
   const bridge = (w: W) => async (url: string, b: any) => { const r = await w.h.call("POST", url, b); return { status: r.status, json: r.json }; };
 
-  test("the page really draws the result and answers: it shows the facts, takes the e-mail ID and the code, declines with a reason or signs, shows the server's words, and sends the token only in the body to its own API", async () => {
+  test("the page really draws the result and answers: it shows the facts, takes the email address and the code, declines with a reason or signs, shows the server's words, and sends the token only in the body to its own API", async () => {
     const w = await world(); const m = await decidedMeeting(w); ok(await ask(w, m.mid), 201);
     const L = links(w); const ann = L["ann@sample.example"]!, bob = L["bob@sample.example"]!;
     const pa = await run("?t=" + ann.token, new URL(ann.link).pathname, bridge(w));
     const text = pa.app.textContent;
-    for (const s of ["Annual General Meeting", "Meeting number 1", "Starts 05-12-2026 18:00", "Answer before 12-12-2026 18:00", "That the budget for the year is approved as circulated.", "For 3, against 0, abstain 0. Passed.", MSG.signViewOpen, MSG.signConfirmWords, (await status(w, m.mid)).fingerprint]) expect(text, s).toContain(s);
+    for (const s of ["Annual meeting", "Meeting number 1", "Starts 05-12-2026 18:00", "Answer before 12-12-2026 18:00", "That the budget for the year is approved as circulated.", "For 3, against 0, abstain 0. Passed.", MSG.signViewOpen, MSG.signConfirmWords, (await status(w, m.mid)).fingerprint]) expect(text, s).toContain(s);
     expect(pa.calls.length).toBe(1);
     expect(pa.calls[0]).toMatchObject({ url: `/api/v/${w.slug}/meetings/${m.mid}/signing/view`, body: { token: ann.token }, headers: { "x-vl": "1" } });
     expect(pa.calls[0]!.url).not.toContain(ann.token);

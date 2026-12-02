@@ -1,4 +1,4 @@
-// The whole journey through the real handler: one common link, e-mail + code, enrol, confirm, check (approve / not approved / resubmit),
+// The whole journey through the real handler: one common link, email + code, enrol, confirm, check (approve / not approved / resubmit),
 // draft publication, frozen publication at a cut-off, the public masked page and its proof.
 import { describe, expect, test } from "bun:test";
 import { TERMS_VERSION } from "../src/records";
@@ -29,7 +29,7 @@ describe("the list, the common link and the standing host", () => {
 });
 
 describe("the voter's journey", () => {
-  test("sign in with e-mail + six-digit code, enrol, confirm, see status", async () => {
+  test("sign in with email + six-digit code, enrol, confirm, see status", async () => {
     const h = await makeHarness(); const { slug } = await newList(h);
     const { jar, rec } = await enrolVoter(h, slug, "asha@sample.example");
     expect(rec.status).toBe("submitted");
@@ -117,7 +117,7 @@ describe("the check loop: approve, or not approved -> back with a reason -> resu
     expect(me.timeline.map((t: any) => t.what)).toEqual(["created", "confirmed", "sent_back", "edited", "resubmitted", "approved"]);
   });
 
-  test("a send-back needs a reason, and no phone number or e-mail ID in it", async () => {
+  test("a send-back needs a reason, and no phone number or email address in it", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
     await enrolVoter(h, slug, "asha@sample.example");
     const w = await waiting(h, sid, jar);
@@ -189,7 +189,7 @@ describe("publishing: draft first, then frozen at a date-and-time cut-off", () =
   test("frozen needs the cut-off, FREEZE typed, an acknowledgement of anything pending, and then it is immutable and signed", async () => {
     const { h, jar, sid, slug } = await approvedList();
     const stuck = await enrolVoter(h, slug, "late@sample.example", { unit: "Z-9", name: "Late Voter", mobile: "9000000199" }); void stuck;
-    const body = { eventName: "Annual General Meeting 2026", eventType: "meeting", confirm: "FREEZE" };
+    const body = { eventName: "Annual meeting 2026", eventType: "meeting", confirm: "FREEZE" };
     const noCut = await h.call("POST", `/api/lists/${sid}/publish/frozen`, body, jar);
     expect(noCut.status).toBe(409); expect(noCut.json.code).toBe("before_cutoff");
     const set = await h.call("PATCH", `/api/lists/${sid}`, { cutoff: "2026-11-15T18:00" }, jar); expect(set.status).toBe(200);

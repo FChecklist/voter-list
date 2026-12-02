@@ -29,7 +29,7 @@ describe("the people named for one election", () => {
     for (const row of SIGNED_IN) expect([row.join(" "), turnedAway(await call(w, voter, row))]).toEqual([row.join(" "), false]); // a voter reaches these: the answer may refuse the details, never the person
   });
 
-  test("an observer only reads; a counting agent works at the desk and counts but cannot decide, answer or declare; the returning officer can do all", async () => {
+  test("an observer only reads; a counting agent works at the desk and counts but cannot decide, answer or declare; the inspector of elections can do all", async () => {
     const w = await world(); const observer = await asMember(w, OBSERVER), agent = await asMember(w, AGENT), ro = await asMember(w, RO);
     for (const row of [...RO_ONLY, ...TEAM]) expect([row.join(" "), (await call(w, observer, row)).status]).toEqual([row.join(" "), 403]);
     for (const row of ALL_OFFICIALS) expect([row.join(" "), allowed((await call(w, observer, row)).status)]).toEqual([row.join(" "), true]);

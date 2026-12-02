@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.27.0",
   "type": "module",
-  "description": "Townhall Records Voter List: build, clean, review, publish and freeze a society's voter list, with a signed audit trail.",
+  "description": "Townhall Records Voter List: build, clean, review, publish and freeze an association's voter list, with a signed audit trail.",
   "scripts": {
     "dev": "bun run dev.ts",
     "test": "bun test --isolate --timeout 60000",

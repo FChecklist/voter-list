@@ -32,7 +32,7 @@ describe("the shape of the database", () => {
 });
 
 describe("after real votes, nothing in the database joins a voter to a choice", () => {
-  test("the vote side of the database holds no e-mail ID; ballot ids, receipt codes and choices are written in one place only", async () => {
+  test("the vote side of the database holds no email address; ballot ids, receipt codes and choices are written in one place only", async () => {
     const w = await story(); const votes = await standardVotes(w);
     const emails = votes.map((_, i) => emailOf(i)); const pids = await Promise.all(emails.map((e) => pseudonym(w.h.env, e)));
     const side = ["el_ballots", "el_receipts", "el_voted", "el_tickets", "el_codes", "el_counts", "el_challenges", "el_events", "audit_entries"];
@@ -98,7 +98,7 @@ describe("nothing is added up before voting closes", () => {
   test("no address, for no person, shows a count, a result, a report or a challenge list while the box is open", async () => {
     const w = await story(); await castAs(w, emailOf(0), pick(w, { 1: [1], 2: [3, 4] })); await castAs(w, emailOf(1), pick(w, { 1: [1] }));
     const ro = await asMember(w, RO), agent = await asMember(w, AGENT), observer = await asMember(w, OBSERVER), voter = await asMember(w, emailOf(2));
-    for (const [who, jar] of [["returning officer", ro], ["counting agent", agent], ["observer", observer], ["voter", voter], ["signed out", {}]] as const) {
+    for (const [who, jar] of [["inspector of elections", ro], ["counting agent", agent], ["observer", observer], ["voter", voter], ["signed out", {}]] as const) {
       for (const p of ["/results", "/report", "/challenges"]) expect([who, p, (await w.h.call("GET", voterUrl(w, p), undefined, jar as any)).json.code]).toEqual([who, p, "results_locked"]);
       const view = await w.h.call("GET", voterUrl(w, "/count"), undefined, jar as any); expect([who, view.status === 403 || view.status === 401 || (view.status === 409 && view.json.code === "results_locked")]).toEqual([who, true]);
       const post = await w.h.call("POST", voterUrl(w, "/count"), {}, jar as any); expect([who, post.status === 403 || post.status === 401 || (post.status === 409 && post.json.code === "not_closed")]).toEqual([who, true]);

@@ -4,8 +4,8 @@
 // from facts the server returned (the election's status, the signing state), and a button is drawn only for a person whose role may use it.
 // Ballot secrecy: the page shows only what the existing answers give that person. It never asks for a ballot, a receipt or a running count; the count is read only once the server's
 // status says there is one, and what the server refuses to a role is never drawn.
-// Two sign-ins, as the server has them: the Organizer and co-organizers sign in as staff (#/<list>/<election>); the returning officer, a counting agent and an observer sign in with the
-// e-mail code on the list's common link (#/v/<link>/<election>).
+// Two sign-ins, as the server has them: the Organizer and co-organizers sign in as staff (#/<list>/<election>); the inspector of elections, a counting agent and an observer sign in with the
+// email code on the list's common link (#/v/<link>/<election>).
 (function () {
   const { el } = window.VL;
   // Every read and write of this page goes around the browser cache: the public answers may be kept for 30 seconds, and this page reads right after its own writes.
@@ -30,7 +30,7 @@
   const STATUS = { draft: "Draft (not public)", notice: "Notice issued, nominations", candidates_final: "Final candidate list published", voting: "Voting", closed: "Voting closed, waiting for the count", counted: "Counted, time for challenges", declared: "Result declared", cancelled: "Cancelled" };
   const RANK = { draft: 0, notice: 1, candidates_final: 2, voting: 3, closed: 4, counted: 5, declared: 6 };
   const MODES = [["online", "Online"], ["in_person", "In person"], ["offline", "Offline (paper)"], ["mixed", "Mixed: online and in person"]];
-  const ROLE_WORDS = { returning_officer: "returning officer", counting_agent: "counting agent", observer: "observer" };
+  const ROLE_WORDS = { returning_officer: "inspector of elections", counting_agent: "counting agent", observer: "observer" };
   const opts = (pairs, cur) => pairs.map(([v, t]) => el("option", { value: v, selected: v === cur }, t));
   const field = (id, label, input, help) => [el("label", { for: id }, label), input, help ? el("p", { class: "tiny muted" }, help) : null];
   const text = (id, o) => el("input", { id, type: "text", autocomplete: "off", ...(o || {}) });
@@ -41,7 +41,7 @@
   const plural = (n, a, b) => `${n} ${n === 1 ? a : b || a + "s"}`;
   const none = (why) => el("p", { class: "note" }, why);
   const onlyOrganizer = () => none("Only the Organizer can do this part. A co-organizer can read it here.");
-  const onlyRO = () => none("Only the returning officer can do this part.");
+  const onlyRO = () => none("Only the inspector of elections can do this part.");
   const electionName = () => `"${S.d.title}"`;
   const setHash = () => { try { location.hash = S.mode === "official" ? `#/v/${S.slug}${S.eid ? "/" + S.eid : ""}` : S.sid ? `#/${S.sid}${S.eid ? "/" + S.eid : ""}` : ""; } catch { /* the address bar is only a convenience */ } };
 
@@ -111,7 +111,7 @@
     if (!keep || !cur || cur.state === "locked" || cur.state === "done") S.open = (p.find((s) => s.state === "now") || p[0]).key;
   }
   async function reload(msg) { S.R = {}; announce(msg || ""); await (S.eid ? loadElection(true) : loadList()); if (S.eid && !S.d) return; window.VL.focusStep(S.open); }
-  // The sign-in has ended (a 401 in the middle of a visit): forget everything held for that person, the e-mail ID typed too, and show the sign-in screen.
+  // The sign-in has ended (a 401 in the middle of a visit): forget everything held for that person, the email address typed too, and show the sign-in screen.
   function sessionEnded() {
     const m = S.mode, eid = S.eid; resetList(); S.eid = eid; /* the address of the election stays, so signing in again comes back to it */ S.me = null; S.sid = null; S.d = null; S.email = ""; S.codeSent = false; S.link = ""; S.signed = false; S.signKind = m === "official" ? "official" : "staff"; S.busy = false; root.setAttribute("aria-busy", "false"); drawSignIn();
   }
@@ -129,7 +129,7 @@
   // ------------------------------------------------------------------------------------------------ sign in
   function drawSignIn() {
     const kind = S.signKind || (S.mode === "official" ? "official" : "staff"), err = window.VL.err(), body = [];
-    const pick = el("div", { class: "row" }, ...[["staff", "Organizer or co-organizer"], ["official", "Returning officer, counting agent or observer"]].map(([k, t]) =>
+    const pick = el("div", { class: "row" }, ...[["staff", "Organizer or co-organizer"], ["official", "Inspector of elections, counting agent or observer"]].map(([k, t]) =>
       el("button", { class: "btn " + (kind === k ? "brass" : "ghost"), type: "button", id: "kind-" + k, "aria-pressed": String(kind === k), on: { click: () => { S.signKind = k; S.codeSent = false; drawSignIn(); } } }, t)));
     const link = el("input", { id: "l-link", type: "text", autocomplete: "off", value: S.slug || S.link || "", placeholder: "The common link of the list" });
     const needLink = kind === "official" && !(S.mode === "official" && S.slug);
@@ -137,23 +137,23 @@
     if (!S.codeSent) {
       const em = el("input", { id: "em", type: "email", autocomplete: "email", required: true, value: S.email, placeholder: "name@example.com" });
       const btn = el("button", { class: "btn brass big", type: "submit", id: "em-go" }, "Send a code"); const cap = window.VL.captcha();
-      body.push(el("p", { class: "muted" }, "We will e-mail a 6-digit code. There is no password."),
+      body.push(el("p", { class: "muted" }, "We will email a 6-digit code. There is no password."),
         el("form", { on: { submit: (e) => { e.preventDefault(); if (S.busy) return; err.clear(); S.email = em.value.trim(); S.link = link.value; const slug = slugNow();
           if (kind === "official" && !slug) { err.show("Please paste the common link of the list. It ends with 16 letters and numbers."); return; }
           S.busy = true; window.VL.busy(btn, async () => { try {
             if (kind === "staff") await api("POST", "/api/auth/start", { email: S.email, turnstileToken: cap.token() }); else await api("POST", `/api/v/${slug}/start`, { email: S.email, turnstileToken: cap.token() });
             S.codeSent = true; if (kind === "official") S.slug = slug; drawSignIn(); } catch (x) { err.show(x.message); cap.reset(); } }).finally(() => { S.busy = false; }); } } },
-          kind === "official" && needLink ? field("l-link", "Common link of the list", link, "The returning officer, a counting agent or an observer signs in on the link of the list.") : null,
-          el("label", { for: "em" }, "E-mail ID"), em, cap.node, err, el("div", { class: "row" }, btn)));
+          kind === "official" && needLink ? field("l-link", "Common link of the list", link, "The inspector of elections, a counting agent or an observer signs in on the link of the list.") : null,
+          el("label", { for: "em" }, "Email address"), em, cap.node, err, el("div", { class: "row" }, btn)));
     } else {
       const cd = el("input", { id: "cd", class: "codebox", type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "14", required: true, placeholder: "000000" });
       const btn = el("button", { class: "btn brass big", type: "submit", id: "cd-go" }, "Continue");
-      body.push(el("p", {}, "If this e-mail ID is set up, a 6-digit code is on its way to ", el("b", {}, maskMail(S.email)), ". It works for 10 minutes."),
+      body.push(el("p", {}, "If this email address is set up, a 6-digit code is on its way to ", el("b", {}, maskMail(S.email)), ". It works for 10 minutes."),
         el("form", { on: { submit: (e) => { e.preventDefault(); if (S.busy) return; err.clear(); S.busy = true; window.VL.busy(btn, async () => { try {
           if (kind === "staff") await api("POST", "/api/auth/verify", { email: S.email, code: cd.value }); else await api("POST", `/api/v/${S.slug}/verify`, { email: S.email, code: cd.value });
           S.codeSent = false; S.signKind = null; if (kind === "official") { S.mode = "official"; setHash(); } S.busy = false; await boot(); } catch (x) { err.show(x.message); cd.focus(); } }).finally(() => { S.busy = false; }); } } },
           el("label", { for: "cd" }, "The code"), cd, err,
-          el("div", { class: "row" }, btn, el("button", { class: "btn ghost", type: "button", on: { click: () => { S.codeSent = false; drawSignIn(); } } }, "Use a different e-mail ID"))));
+          el("div", { class: "row" }, btn, el("button", { class: "btn ghost", type: "button", on: { click: () => { S.codeSent = false; drawSignIn(); } } }, "Use a different email address"))));
     }
     root.replaceChildren(el("div", { class: "page" }, el("div", { class: "hero" }, el("h1", {}, "Elections"), el("p", { class: "muted" }, "Step by step: set up an election, send the notice, run the voting and the count, and keep the record.")),
       el("section", { class: "step now" }, el("header", {}, el("span", { class: "dot now" }, "1"), el("h2", {}, "Sign in")), el("div", { class: "body" }, pick, body))));
@@ -168,7 +168,7 @@
     const S_ = (key, short, title, o) => ({ key, short, title, ...o });
     const blocked = (key, why) => ({ word: "Blocked", reason: S.R[key] || why });
     const lock = (why) => ({ lock: why });
-    const need = (r, why) => (!has_ ? lock("Opens after an election is chosen or set up") : cancelled ? lock("This election was cancelled") : rank < r ? lock(why) : null);
+    const need = (r, why) => (!has_ ? lock("Opens after an election is chosen or set up") : cancelled ? lock("This election was canceled") : rank < r ? lock(why) : null);
     const out = [
       S_("setup", "Set up", "Step 1. Set up", !has_ ? { word: "Not started", done: false } : cancelled ? { word: "Cancelled", done: false } : S.R.setup ? blocked("setup") : rank === 0 ? { word: "In progress", done: false } : { word: "Done", done: true }),
       S_("notice", "Notice", "Step 2. Notice", need(0) || (S.R.notice ? blocked("notice") : rank === 0 ? { word: "Not started" } : { word: "Done", done: true })),
@@ -178,7 +178,7 @@
       S_("count", "Count", "Step 6. Count", need(4, "Opens after voting has closed") || (S.R.count ? blocked("count") : rank === 4 ? { word: "Not started" } : { word: "Done", done: true })),
       S_("challenge", "Challenge", "Step 7. Challenges", need(5, "Opens after the count") || (S.R.challenge ? blocked("challenge") : rank === 5 ? { word: "In progress", reason: waiting ? plural(waiting, "challenge is", "challenges are") + " waiting for an answer" : "" } : { word: "Done", done: true })),
       S_("declare", "Declare", "Step 8. Declare the result", need(5, "Opens after the count") || (S.R.declare ? blocked("declare") : rank === 6 ? { word: "Done", done: true } : (sg && sg.asked) || S.answer ? { word: "In progress", reason: "waiting for signatures" } : { word: "Not started" })),
-      S_("sign", "Sign", "Step 9. Signing rule and signatures", !has_ ? lock("Opens after an election is chosen or set up") : cancelled ? lock("This election was cancelled")
+      S_("sign", "Sign", "Step 9. Signing rule and signatures", !has_ ? lock("Opens after an election is chosen or set up") : cancelled ? lock("This election was canceled")
         : S.R.sign ? blocked("sign") : sg && (sg.state === "mismatch" || sg.state === "stale" || sg.state === "expired" || sg.state === "cannot_reach") ? blocked("sign", sg.stateText) : sg && sg.final ? { word: "Done", done: true } : sg && sg.asked ? { word: "In progress", reason: "waiting for signatures" } : sg && sg.rule ? { word: "In progress", reason: "the rule is set; the signers are asked when the result is declared" } : rank === 6 ? { word: "Not used", done: true } : { word: "Not started" }),
       S_("report", "Report", "Step 10. Report", need(6, "Opens after the result is declared") || { word: "Ready", done: true }),
     ];
@@ -220,7 +220,7 @@
     } finally { S.busy = false; root.setAttribute("aria-busy", "false"); }
   }
 
-  // The second step before anything that sends e-mail, opens or closes voting, counts, declares, cancels, postpones or cannot be taken back: it names the election, says what will
+  // The second step before anything that sends email, opens or closes voting, counts, declares, cancels, postpones or cannot be taken back: it names the election, says what will
   // happen and that it cannot be undone on this page, and offers a way back. No browser dialog and no tick box. Focus goes to the button that confirms.
   function confirmPanel(key, id, question, lines, yesText, run) {
     const err = window.VL.err();
@@ -271,7 +271,7 @@
     if (x.officials) kids.push(el("h3", {}, "People named for the election"), el("ul", {}, x.officials.map((o) => el("li", {}, `${ROLE_WORDS[o.role] || o.role}: ${o.name}${o.email ? " (" + o.email + ")" : ""}`))));
     if (x.rules && x.rules.words && x.rules.words.length) kids.push(el("h3", {}, "Rules"), el("ul", {}, x.rules.words.map((w) => el("li", {}, w))));
     kids.push(el("p", { class: "note warn", id: "lawyer" }, LAWYER));
-    if (x.cancelled) kids.push(el("p", { class: "note bad", id: "cancelled-note" }, `This election was cancelled. Reason: ${x.cancelled.reason}`));
+    if (x.cancelled) kids.push(el("p", { class: "note bad", id: "cancelled-note" }, `This election was canceled. Reason: ${x.cancelled.reason}`));
     if (x.next) kids.push(el("p", { class: "small muted", id: "next-words" }, x.next));
     return kids;
   }
@@ -289,7 +289,7 @@
     const rn = text("d-ro-name", { maxlength: "80", value: ro ? ro.name : "" }), re = el("input", { id: "d-ro-email", type: "email", autocomplete: "off", maxlength: "254", value: ro ? ro.email : "" });
     const ag = el("textarea", { id: "d-agents", rows: "3", spellcheck: "false", value: agents }), ob = el("textarea", { id: "d-obs", rows: "2", spellcheck: "false", value: obs });
     const btn = el("button", { class: "btn brass", type: "submit", id: "d-go" }, x ? "Save the draft" : "Create the draft");
-    const people = (s, what) => lines(s).map((l, i) => { const p = l.split("|").map((y) => y.trim()); if (p.length !== 2 || !p[0] || !p[1]) throw new Error(`Line ${i + 1} of the ${what} could not be read. Write one person on each line as: name | e-mail ID.`); return { name: p[0], email: p[1] }; });
+    const people = (s, what) => lines(s).map((l, i) => { const p = l.split("|").map((y) => y.trim()); if (p.length !== 2 || !p[0] || !p[1]) throw new Error(`Line ${i + 1} of the ${what} could not be read. Write one person on each line as: name | email address.`); return { name: p[0], email: p[1] }; });
     return el("form", { novalidate: true, on: { submit: (e) => { e.preventDefault(); let body;
       try {
         const ps = lines(posts.value).map((l, i) => { const p = l.split("|").map((y) => y.trim()); const seats = Number(p[1]), mv = p[2] === undefined || p[2] === "" ? seats : Number(p[2]); if (!p[0] || p.length < 2 || p.length > 3 || !Number.isFinite(seats) || !Number.isFinite(mv)) throw new Error(`Line ${i + 1} of the posts could not be read. Write one post on each line as: title | seats | votes for each voter.`); return { title: p[0], seats, maxVotes: mv }; });
@@ -304,14 +304,14 @@
       field("d-chal", "Hours for challenges after the count (optional)", ch), field("d-appeal", "Hours to appeal a rejected nomination (optional)", ap),
       ...SCHED.flatMap(([k, k2, label]) => field("d-" + k2, label, tx[k], k === "nominationsOpen" ? "Times are in the list's own time zone." : "")),
       field("d-posts", "Posts, one on each line: title | seats | votes for each voter", posts), el("h3", {}, "People named for the election"),
-      field("d-ro-name", "Name of the returning officer", rn), field("d-ro-email", "E-mail ID of the returning officer", re, "The returning officer must be a different person from the Organizer."),
-      field("d-agents", "Counting agents, one on each line: name | e-mail ID", ag), field("d-obs", "Observers, one on each line: name | e-mail ID", ob), err, el("div", { class: "row" }, btn));
+      field("d-ro-name", "Name of the inspector of elections", rn), field("d-ro-email", "Email address of the inspector of elections", re, "The inspector of elections must be a different person from the Organizer."),
+      field("d-agents", "Counting agents, one on each line: name | email address", ag), field("d-obs", "Observers, one on each line: name | email address", ob), err, el("div", { class: "row" }, btn));
   }
   function postponePanel() {
     const x = S.d, sc = x.schedule;
     if (asking("postpone")) {
       const b = S.ask.body, ch = Object.entries(b.schedule).map(([k, v]) => `${SCHED.find((s) => s[0] === k)[2]}: from ${window.VL.localTime(sc[k]) || sc[k]} to ${window.VL.localTime(v) || v}`);
-      return confirmPanel("setup", "postpone", `Move the dates of ${electionName()} now?`, [ch.length ? ch.join(". ") + "." : "No date was changed; the server will say so.", "The reason is public and a new notice version is made. No e-mail is sent by this version.", UNDONE], "Yes, move the dates",
+      return confirmPanel("setup", "postpone", `Move the dates of ${electionName()} now?`, [ch.length ? ch.join(". ") + "." : "No date was changed; the server will say so.", "The reason is public and a new notice version is made. No email is sent by this version.", UNDONE], "Yes, move the dates",
         (err, yes) => act("setup", err, yes, () => api("POST", url("/postpone"), b), "The dates were moved.", /^p-/));
     }
     const err = window.VL.err(), tx = {}; for (const [k, k2] of SCHED) tx[k] = when("p-" + k2, sc[k]);
@@ -322,7 +322,7 @@
   }
   function cancelPanel() {
     if (asking("cancel")) return confirmPanel("setup", "cancel", `Cancel ${electionName()} for good?`, ["No vote will be counted and no result will be declared. The reason is public.", "Ballots already cast stay sealed and are never counted. " + UNDONE], "Yes, cancel the election",
-      (err, yes) => act("setup", err, yes, () => api("POST", url("/cancel"), { confirm: "CANCEL", reason: S.ask.reason }), "The election was cancelled.", /^cx-/));
+      (err, yes) => act("setup", err, yes, () => api("POST", url("/cancel"), { confirm: "CANCEL", reason: S.ask.reason }), "The election was canceled.", /^cx-/));
     const err = window.VL.err(), why = text("cx-reason", { maxlength: "300" });
     return el("div", {}, el("h3", {}, "Cancel the election"), el("p", { class: "small muted" }, "Possible before the votes are counted. It is final."), ...field("cx-reason", "Reason (10 to 300 letters)", why), err, el("div", { class: "row" }, goBtn("cancel-go", "Cancel the election", () => askFor("setup", "cancel", { reason: why.value.trim() }), "btn ghost")));
   }
@@ -353,10 +353,10 @@
     kids.push(el("p", {}, "The notice fixes the rules and links the latest frozen voter list of this list, so everyone can see who may vote and who may stand."));
     if (!isOrg()) { kids.push(onlyOrganizer()); return kids; }
     if (asking("notice")) { kids.push(...confirmPanel("notice", "notice", `Issue the notice of ${electionName()} now?`,
-      ["The rules, the posts and the people named become fixed, and the latest frozen voter list is linked. The notice is public on the common link of the list.", "This version sends no e-mail to the voters; the server's answer says so. " + UNDONE], "Yes, issue the notice",
+      ["The rules, the posts and the people named become fixed, and the latest frozen voter list is linked. The notice is public on the common link of the list.", "This version sends no email to the voters; the server's answer says so. " + UNDONE], "Yes, issue the notice",
       (err, yes) => act("notice", err, yes, () => api("POST", url("/notice"), { confirm: "NOTICE" }), (r) => "The notice was issued. " + (r && r.note ? r.note : "")))); return kids; }
     const err = window.VL.err();
-    kids.push(el("p", { class: "small muted" }, "The server checks that the posts, a returning officer and a frozen voter list are there, and says why if the notice cannot go out."), err, el("div", { class: "row" }, goBtn("notice-go", "Issue the notice", () => askFor("notice", "notice"))));
+    kids.push(el("p", { class: "small muted" }, "The server checks that the posts, an inspector of elections and a frozen voter list are there, and says why if the notice cannot go out."), err, el("div", { class: "row" }, goBtn("notice-go", "Issue the notice", () => askFor("notice", "notice"))));
     return kids;
   }
 
@@ -365,7 +365,7 @@
     const post = S.d.posts.find((p) => p.id === n.post), kids = [el("h3", {}, `${n.name}, ${n.unit}`), el("p", { class: "small" }, `Post: ${post ? post.title : ""}. Status: ${n.status}.`)];
     if (n.statement) kids.push(el("p", {}, n.statement));
     if (n.decisionReason) kids.push(el("p", { class: "small muted" }, "Reason given: " + n.decisionReason));
-    if (n.email) kids.push(el("p", { class: "tiny muted" }, "E-mail ID: " + n.email));
+    if (n.email) kids.push(el("p", { class: "tiny muted" }, "Email address: " + n.email));
     if (n.appeal) kids.push(el("p", { class: "small" }, `Appeal: ${n.appeal.status}. ${n.appeal.text || ""}${n.appeal.reason ? " Decision reason: " + n.appeal.reason : ""}`));
     const err = window.VL.err(), why = text("nm-why-" + n.id, { maxlength: "400" });
     if (isRO() && S.d.status === "notice" && n.status === "submitted") {
@@ -385,8 +385,8 @@
     if (!S.noms) { kids.push(none("The nominations are shown to the Organizer, the co-organizers and the people named for the election.")); return kids; }
     kids.push(S.noms.length ? el("p", { id: "nom-count" }, `${plural(S.noms.length, "nomination")} received.`) : el("p", { class: "muted", id: "nom-count" }, "No nomination has been sent yet."));
     for (const n of S.noms) kids.push(nominationCard(n));
-    if (staff() && !isOrg()) kids.push(none("Accepting or rejecting a nomination is for the returning officer. Deciding an appeal is for the Organizer."));
-    if (!staff() && !isRO()) kids.push(none("Only the returning officer accepts or rejects a nomination."));
+    if (staff() && !isOrg()) kids.push(none("Accepting or rejecting a nomination is for the inspector of elections. Deciding an appeal is for the Organizer."));
+    if (!staff() && !isRO()) kids.push(none("Only the inspector of elections accepts or rejects a nomination."));
     return kids;
   }
 
@@ -412,7 +412,7 @@
   }
 
   // ------------------------------------------------------------------------------------------------ Step 5: voting
-  // The desk: the returning officer or a counting agent finds a person on the final voter list and gives a paper ballot. The server returns at most 20 matches for what is typed, so a
+  // The desk: the inspector of elections or a counting agent finds a person on the final voter list and gives a paper ballot. The server returns at most 20 matches for what is typed, so a
   // longer or more exact search narrows it; any person can be reached by typing more of the flat number or the name. A failed read can be tried again; an old answer is ignored.
   function loadRoll() {
     const f = S.F, gen = ++f.gen, g = S.gen; f.state = "loading";
@@ -460,7 +460,7 @@
       if (!isOrg()) { if (staff()) kids.push(onlyOrganizer()); return kids; }
       if (asking("close")) { kids.push(...confirmPanel("voting", "close", `Close the voting of ${electionName()} now?`, ["No more votes are taken once it is closed. If the stated closing time has not come, the reason typed is public.", UNDONE], "Yes, close the voting",
         (err, yes) => act("voting", err, yes, () => api("POST", url("/close"), { confirm: "CLOSE", reason: S.ask.reason }), "Voting was closed.", /^cl-/))); return kids; }
-      if (asking("extend")) { kids.push(...confirmPanel("voting", "extend", `Make the voting time of ${electionName()} longer?`, [`Voting will stay open until ${window.VL.localTime(S.ask.until) || S.ask.until}. The reason is public. Ballots already cast stay sealed and valid. No e-mail is sent by this version.`, UNDONE], "Yes, make it longer",
+      if (asking("extend")) { kids.push(...confirmPanel("voting", "extend", `Make the voting time of ${electionName()} longer?`, [`Voting will stay open until ${window.VL.localTime(S.ask.until) || S.ask.until}. The reason is public. Ballots already cast stay sealed and valid. No email is sent by this version.`, UNDONE], "Yes, make it longer",
         (err, yes) => act("voting", err, yes, () => api("POST", url("/extend"), { until: S.ask.until, reason: S.ask.reason }), "The voting time was made longer.", /^ex-/))); return kids; }
       const err = window.VL.err(), cr = text("cl-reason", { maxlength: "300" }), eu = when("ex-until", ""), er = text("ex-reason", { maxlength: "300" });
       kids.push(el("h3", {}, "Close early"), el("p", { class: "small muted" }, "Voting closes by itself at the stated time. To close earlier, a written reason is needed."), ...field("cl-reason", "Reason for closing early", cr), el("div", { class: "row" }, goBtn("close-go", "Close the voting", () => askFor("voting", "close", { reason: cr.value.trim() }), "btn ghost")),
@@ -505,8 +505,8 @@
   function countBody() {
     const x = S.d, kids = [statusLine("count")];
     if (S.cnt) kids.push(...countView());
-    if (staff()) { kids.push(none("Counting is done by the returning officer or a counting agent, who sign in on the common link of the list. The Organizer and the co-organizers read the declared result in the report.")); return kids; }
-    if (!isTeam()) { if (!S.cnt) kids.push(none("Only the returning officer and the counting agents count. An observer reads the count here once there is one.")); return kids; }
+    if (staff()) { kids.push(none("Counting is done by the inspector of elections or a counting agent, who sign in on the common link of the list. The Organizer and the co-organizers read the declared result in the report.")); return kids; }
+    if (!isTeam()) { if (!S.cnt) kids.push(none("Only the inspector of elections and the counting agents count. An observer reads the count here once there is one.")); return kids; }
     const recount = x.status === "counted";
     if (asking("count")) { kids.push(...confirmPanel("count", "count", `${recount ? "Count again" : "Count the votes of"} ${electionName()} now?`,
       [recount ? "A recount keeps the earlier counts and needs the reason typed. The challenge time starts again." : "The sealed ballots are opened and added up for the first time, together with the paper counts typed here. The numbers are then shown to the people named for the election.", S.ask.body.paper ? "Paper counts typed on this page are sent with it." : "No paper counts are sent.", UNDONE], recount ? "Yes, count again" : "Yes, count the votes",
@@ -525,7 +525,7 @@
   // ------------------------------------------------------------------------------------------------ Step 7: challenges
   function challengeBody() {
     const x = S.d, kids = [statusLine("challenge")];
-    kids.push(el("p", { class: "small muted" }, `Any person on the voter list can send a question about the count for ${plural(x.rules.challengeHours, "hour")} after the count. The returning officer answers each one in writing. Sending a challenge is not on this page yet.`));
+    kids.push(el("p", { class: "small muted" }, `Any person on the voter list can send a question about the count for ${plural(x.rules.challengeHours, "hour")} after the count. The inspector of elections answers each one in writing. Sending a challenge is not on this page yet.`));
     if (!S.chal) { kids.push(none("The challenges are shown once there is a count.")); return kids; }
     kids.push(S.chal.length ? el("p", { id: "chal-count" }, `${plural(S.chal.length, "challenge")}.`) : el("p", { class: "muted", id: "chal-count" }, "No challenge has been sent."));
     for (const c of S.chal) {
@@ -534,7 +534,7 @@
       kids.push(el("section", { class: "card" }, el("h3", {}, `Challenge ${c.n}`), el("p", {}, c.text), el("p", { class: "small muted" }, `Sent ${c.filedAt}. ${c.status === "open" ? "Waiting for an answer." : "Answered " + c.answeredAt + "."}`), c.answer ? el("p", { id: "ch-ans-" + c.n }, "Answer: " + c.answer) : null,
         isRO() && c.status === "open" && x.status === "counted" ? [...field("ch-a-" + c.n, "The answer (10 to 600 letters)", ans), err, el("div", { class: "row" }, send)] : null));
     }
-    if (!isRO() && S.chal.some((c) => c.status === "open")) kids.push(none("Only the returning officer answers a challenge."));
+    if (!isRO() && S.chal.some((c) => c.status === "open")) kids.push(none("Only the inspector of elections answers a challenge."));
     return kids;
   }
 
@@ -542,12 +542,12 @@
   function declareBody() {
     const x = S.d, kids = [statusLine("declare")];
     if (x.status === "declared") { kids.push(el("p", { id: "declared-line" }, `The result was declared${x.signoff && x.signoff.by ? " (" + x.signoff.by + ")" : ""}. It is in the report.`)); return kids; }
-    kids.push(el("p", {}, "The returning officer declares the result once the challenge time is over, every challenge has an answer, and a fresh look at the box matches the stored count. With a signing rule, the named signers are asked first and the result is declared only when enough of them sign."));
+    kids.push(el("p", {}, "The inspector of elections declares the result once the challenge time is over, every challenge has an answer, and a fresh look at the box matches the stored count. With a signing rule, the named signers are asked first and the result is declared only when enough of them sign."));
     if (S.answer) kids.push(el("div", { class: "note ok", id: "declare-answer" }, el("p", {}, S.answer.text), S.answer.line ? el("p", { class: "small" }, S.answer.line) : null));
-    if (!isRO()) { kids.push(staff() ? none("The returning officer declares the result. The Organizer and the co-organizers read the state here.") : onlyRO()); return kids; }
+    if (!isRO()) { kids.push(staff() ? none("The inspector of elections declares the result. The Organizer and the co-organizers read the state here.") : onlyRO()); return kids; }
     if (asking("declare")) { kids.push(...confirmPanel("declare", "declare", `Declare the result of ${electionName()} now?`,
-      ["If the Organizer has set a signing rule, an e-mail with a personal link and a code goes to each named signer and the result is declared only when enough of them sign. If there is no rule, the result is declared at once and becomes public.", UNDONE], "Yes, declare the result",
-      (err, yes) => act("declare", err, yes, async () => { const r = await api("POST", `/api/v/${S.slug}/elections/${S.eid}/declare`, { confirm: "DECLARE" }); S.answer = r.declared ? null : { text: r.text || "The signers were asked.", line: `${r.mailed} e-mails were sent${r.notMailed ? ", " + r.notMailed + " could not be sent" : ""}.${r.notice ? " " + r.notice : ""}` }; return r; }, (r) => (r.declared ? "The result was declared." : "The signers were asked. " + (r.text || ""))))); return kids; }
+      ["If the Organizer has set a signing rule, an email with a personal link and a code goes to each named signer and the result is declared only when enough of them sign. If there is no rule, the result is declared at once and becomes public.", UNDONE], "Yes, declare the result",
+      (err, yes) => act("declare", err, yes, async () => { const r = await api("POST", `/api/v/${S.slug}/elections/${S.eid}/declare`, { confirm: "DECLARE" }); S.answer = r.declared ? null : { text: r.text || "The signers were asked.", line: `${r.mailed} emails were sent${r.notMailed ? ", " + r.notMailed + " could not be sent" : ""}.${r.notice ? " " + r.notice : ""}` }; return r; }, (r) => (r.declared ? "The result was declared." : "The signers were asked. " + (r.text || ""))))); return kids; }
     const err = window.VL.err();
     kids.push(err, el("div", { class: "row" }, goBtn("declare-go", "Declare the result", () => askFor("declare", "declare"))));
     return kids;
@@ -556,21 +556,21 @@
   // ------------------------------------------------------------------------------------------------ Step 9: signing
   function signBody() {
     const x = S.d, sg = S.sg, kids = [statusLine("sign")];
-    kids.push(el("p", { class: "note warn", id: "sign-words" }, (sg && sg.words) || "A confirmation by e-mail code is not a certified electronic signature. Please verify with a local lawyer whether it counts as a signature where you are."));
-    if (!staff()) { kids.push(none("The signing rule is set by the Organizer, and the state is shown to the Organizer and the co-organizers. The returning officer's answer to DECLARE shows who was asked.")); return kids; }
+    kids.push(el("p", { class: "note warn", id: "sign-words" }, (sg && sg.words) || "A confirmation by email code is not a certified electronic signature. Please verify with a local lawyer whether it counts as a signature where you are."));
+    if (!staff()) { kids.push(none("The signing rule is set by the Organizer, and the state is shown to the Organizer and the co-organizers. The inspector of elections's answer to DECLARE shows who was asked.")); return kids; }
     if (sg) {
       if (sg.rule) kids.push(el("p", { id: "sign-rule" }, `Rule: ${sg.rule.threshold} of ${plural(sg.rule.signers, "person", "people")} must sign. The links last ${plural(sg.rule.windowHours, "hour")}.`));
       kids.push(el("p", { id: "sign-state" }, sg.stateText));
       if (sg.counts) kids.push(el("p", { class: "small" }, `${sg.threshold} of ${sg.askedCount} needed. Signed ${sg.counts.signed}, declined ${sg.counts.declined}, waiting ${sg.counts.waiting}.`));
       if (sg.signers) kids.push(el("ul", {}, sg.signers.map((s) => el("li", {}, `${s.label}: ${s.state}${s.reason ? ". Reason: " + s.reason : ""}`))));
-    } else kids.push(el("p", { class: "muted", id: "sign-state" }, "No signing rule is set. The returning officer's DECLARE then declares the result at once."));
+    } else kids.push(el("p", { class: "muted", id: "sign-state" }, "No signing rule is set. The inspector of elections's DECLARE then declares the result at once."));
     if (!isOrg()) { kids.push(onlyOrganizer()); return kids; }
     if (x.status === "declared" || (sg && sg.final)) return kids;
     if (asking("rule")) { const n = S.ask.n; kids.push(...confirmPanel("sign", "rule", `Save the signing rule of ${electionName()} now?`,
-      [`${n} ${n === 1 ? "person" : "people"} will be asked by e-mail, with a personal link and a code, when the returning officer declares the result. The e-mail IDs typed are not shown again here. Nothing is e-mailed by saving the rule.`, "An earlier request that nobody has answered is replaced. A rule cannot be removed on this page. " + UNDONE], "Yes, save the rule",
+      [`${n} ${n === 1 ? "person" : "people"} will be asked by email, with a personal link and a code, when the inspector of elections declares the result. The email addresses typed are not shown again here. Nothing is emailed by saving the rule.`, "An earlier request that nobody has answered is replaced. A rule cannot be removed on this page. " + UNDONE], "Yes, save the rule",
       (err, yes) => act("sign", err, yes, () => api("PUT", url("/signing-rule"), S.ask.body), "The signing rule was saved.", /^g-/))); return kids; }
     const err = window.VL.err(), em = el("textarea", { id: "g-emails", rows: "4", autocomplete: "off", spellcheck: "false" }), th = num("g-th", { min: "1" }), hr = num("g-hrs", { min: "1", max: "720" });
-    kids.push(el("h3", {}, sg && sg.rule ? "Change the rule" : "Set the rule"), ...field("g-emails", "E-mail IDs of the signers, one on each line (1 to 10)", em), ...field("g-th", "How many must sign", th), ...field("g-hrs", "Hours the links last (1 to 720)", hr), err,
+    kids.push(el("h3", {}, sg && sg.rule ? "Change the rule" : "Set the rule"), ...field("g-emails", "Email addresses of the signers, one on each line (1 to 10)", em), ...field("g-th", "How many must sign", th), ...field("g-hrs", "Hours the links last (1 to 720)", hr), err,
       el("div", { class: "row" }, goBtn("g-go", "Save the rule", () => { const signers = em.value.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean); askFor("sign", "rule", { n: signers.length, body: { signers, threshold: intOrUndef(th.value), windowHours: intOrUndef(hr.value) } }); })));
     return kids;
   }
@@ -607,7 +607,7 @@
     const steps = plan().map((s) => ({ ...s, body: () => BODIES[s.key]() }));
     const pick = staff() && S.me.lists.length > 1 ? el("p", {}, el("label", { for: "list-pick" }, "List "), el("select", { id: "list-pick", on: { change: async (e) => { if (S.busy) { e.currentTarget.value = S.sid; return; } resetList(); S.sid = e.currentTarget.value; S.slug = String(list().link || "").split("/").pop(); setHash(); await loadList().catch((x) => drawFailed(x, loadList)); } } }, S.me.lists.map((x) => el("option", { value: x.id, selected: x.id === S.sid }, x.name)))) : null;
     const role = staff() ? (l.role === "organizer" ? "Organizer" : "Co-organizer") : S.roles.length ? S.roles.map((r) => ROLE_WORDS[r] || r).join(", ") : "not named for this election";
-    const note = S.d && S.d.status === "cancelled" ? el("p", { class: "note warn", role: "status" }, "This election was cancelled.") : null;
+    const note = S.d && S.d.status === "cancelled" ? el("p", { class: "note warn", role: "status" }, "This election was canceled.") : null;
     root.replaceChildren(el("div", { class: "page" }, el("div", { class: "hero" }, el("h1", {}, "Elections"), el("p", { class: "muted" }, staff() ? l.name : "", staff() ? " (" + role + ")" : "Signed in as: " + role, S.d ? ": " + S.d.title : "")), pick,
       note, window.VL.stepbar(steps, go), window.VL.stepcards(steps, go),
       el("section", { class: "card", id: "not-yet" }, el("h2", {}, "Not on this page yet"), el("p", { class: "small" }, "Sending a nomination, withdrawing it, appealing a rejection, voting online, the receipt check, sending a challenge, choosing an earlier frozen voter list for the notice, removing a signing rule, proxy ballots and a Hindi version are not on this page yet. The server has most of them.")),

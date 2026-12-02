@@ -43,7 +43,7 @@ describe("undo", () => {
 });
 
 describe("import: an uploaded list invites people; they confirm; the team checks", () => {
-  const csv = "Unit,Name,Capacity,Phone,E-mail\nB-101,Bina Sample,Owner,9000000201,bina@sample.example\nB-102,Chetan Sample,Owner,9000000202,chetan@sample.example\nB-101,Bina Sample,Owner,9000000201,bina@sample.example\n";
+  const csv = "Unit,Name,Capacity,Phone,Email\nB-101,Bina Sample,Owner,9000000201,bina@sample.example\nB-102,Chetan Sample,Owner,9000000202,chetan@sample.example\nB-101,Bina Sample,Owner,9000000201,bina@sample.example\n";
   test("a dry run changes nothing; the real import creates invited records, skips duplicates, and the voter finds their details ready", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
     const dry = await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text: csv, dryRun: true }, jar);
@@ -148,7 +148,7 @@ describe("closing time and the doors", () => {
 });
 
 describe("the signed log and privacy", () => {
-  test("no phone number, e-mail ID or name ever reaches the signed log, and the chain verifies", async () => {
+  test("no phone number, email address or name ever reaches the signed log, and the chain verifies", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
     const v = await enrolVoter(h, slug, "private.person@sample.example", { name: "Private Person", mobile: "9876500123", unit: "A-9" });
     await h.call("POST", `/api/lists/${sid}/records/decide`, { items: await waiting(h, sid, jar), decision: "approve" }, jar);

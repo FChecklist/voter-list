@@ -28,7 +28,7 @@ describe("1. adding a person has no tick box and no consent flag", () => {
   });
   test("the dialog has a plain notice with the Terms link, no checkbox field, and no need_agreed code is left", () => {
     const js = read("public/assets/organizer-work.js");
-    expect(js).toContain("The person will see this record when they sign in with this e-mail ID, under the ");
+    expect(js).toContain("The person will see this record when they sign in with this email address, under the ");
     expect(js).toContain('href: "/terms/"');
     expect(js).not.toContain('name: "agreed"');
     expect(read("src/review.ts")).not.toContain("need_agreed");

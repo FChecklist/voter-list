@@ -1,4 +1,4 @@
-// Meetings, MT-13 (0.22.0), the audit fixes: a second step before e-mail goes out or the meeting closes, any approved voter can be chosen on a long list,
+// Meetings, MT-13 (0.22.0), the audit fixes: a second step before email goes out or the meeting closes, any approved voter can be chosen on a long list,
 // per-list and per-meeting state starts again on a switch, a saved change is never reported as "nothing changed", focus and the status region stay, typed text survives a redraw.
 // Each test fails on the page as it was before these fixes.
 import { describe, expect, test } from "bun:test";
@@ -25,7 +25,7 @@ const more = (w: W, n: number) => { // n more approved voters, copied from a rea
   }
 };
 
-describe("MT-13 second step: nothing is e-mailed or closed on one click", () => {
+describe("MT-13 second step: nothing is emailed or closed on one click", () => {
   test("Send the notice: the first click only asks; the question names the meeting and says it cannot be taken back here; Go back sends nothing; Yes sends", async () => {
     const w = await world(); const m = await draft(w);
     const p = await runMeeting(w.h, w.jar, { hash: hash(w, m) }); await open(p, "notice");
@@ -38,13 +38,13 @@ describe("MT-13 second step: nothing is e-mailed or closed on one click", () => 
     expect(posts(p, "/notice").length).toBe(1); expect(q(w.h, "SELECT status FROM mtg_meetings")[0].status).toBe("noticed");
   });
 
-  test("Ask the signers: the first click only asks and says how many e-mail IDs were typed; Go back keeps what was typed; Yes sends", async () => {
+  test("Ask the signers: the first click only asks and says how many email addresses were typed; Go back keeps what was typed; Yes sends", async () => {
     const w = await world(); const { mid } = await decidedMeeting(w);
     const p = await runMeeting(w.h, w.jar, { hash: hash(w, mid) }); await open(p, "sign");
     p.set("s-emails", SIGNERS.join("\n")); p.set("s-th", "2"); p.set("s-dl", "2026-12-12T18:00");
     await p.press("s-go");
     expect(posts(p, "/signing").length).toBe(0); expect(q(w.h, "SELECT COUNT(*) AS n FROM mtg_sign_requests")[0].n).toBe(0);
-    const t = p.must("s-ask").textContent; expect(t).toContain('"Annual General Meeting" (meeting number 1)'); expect(t).toContain("each of the 3 e-mail IDs"); expect(t).toContain("cannot be taken back on this page");
+    const t = p.must("s-ask").textContent; expect(t).toContain('"Annual meeting" (meeting number 1)'); expect(t).toContain("each of the 3 email addresses"); expect(t).toContain("cannot be taken back on this page");
     for (const s of SIGNERS) expect(p.text()).not.toContain(s);
     await p.press("s-back"); expect(p.must("s-emails").value).toBe(SIGNERS.join("\n")); expect(p.must("s-th").value).toBe("2");
     await p.press("s-go"); await p.press("s-yes");
@@ -55,12 +55,12 @@ describe("MT-13 second step: nothing is e-mailed or closed on one click", () => 
     const w = await world(); const { mid } = await decidedMeeting(w);
     const p = await runMeeting(w.h, w.jar, { hash: hash(w, mid) }); await open(p, "close");
     await p.press("close-ask"); const t = p.must("close-ask").textContent;
-    expect(t).toContain('"Annual General Meeting" (meeting number 1)'); expect(t).toContain("no motion can be moved"); expect(t).toContain("cannot be reopened on this page");
+    expect(t).toContain('"Annual meeting" (meeting number 1)'); expect(t).toContain("no motion can be moved"); expect(t).toContain("cannot be reopened on this page");
     expect(p.calls.filter((c) => c.url.endsWith("/close")).length).toBe(0);
     // leave this meeting and come back: the question is not still waiting
     await p.press("close-ask"); await open(p, "setup");
     const choose = p.all().find((e) => e.tagName === "button" && e.textContent === "Choose another meeting")!; await p.fire(choose, "click");
-    const again = p.all().find((e) => e.tagName === "button" && /Annual General Meeting/.test(e.textContent))!; await p.fire(again, "click");
+    const again = p.all().find((e) => e.tagName === "button" && /Annual meeting/.test(e.textContent))!; await p.fire(again, "click");
     await open(p, "close"); expect(p.by("close-yes")).toBeNull(); expect(p.by("close-ask")).not.toBeNull();
   });
 });

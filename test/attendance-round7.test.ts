@@ -1,6 +1,6 @@
 // Round 7 fixes for Attendance chunks 1-2 (version 0.3.3). One block per audit finding, numbered as in the order that came with this round.
 //   1 the public session list shows no title or place for a Voter List link      4 Hindi for the texts the server builds (never on a consent line)
-//   2 one e-mail ID marks one person in a session, even on several flats        5 no my / mine / your / yours in any text the server builds
+//   2 one email address marks one person in a session, even on several flats        5 no my / mine / your / yours in any text the server builds
 //   3 the co-organizer's view (CSV, find box, page label)                        6 a failed first load shows a kind error with a retry
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -9,13 +9,13 @@ import { zipStored } from "../src/vendor/zip";
 import { enrolVoter, makeHarness, newList, waiting } from "./harness";
 import { ALLOWED_SENTENCE, callLiterals, filesUnder, isPinnedVendored, pageTexts, possessivesIn, read, sentences, stringLiterals } from "./scan";
 
-// ------------------------------------------------------------------------------------------------------------------ a society with one e-mail ID on two flats
+// ------------------------------------------------------------------------------------------------------------------ a society with one email address on two flats
 const START = Date.UTC(2026, 11, 5, 12, 30); // 2026-12-05T18:00 in India
 async function society() {
   const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
   await enrolVoter(h, slug, "asha@sample.example", { unit: "A-1", name: "Asha Sample", mobile: "9000000201" });
   await enrolVoter(h, slug, "bharat@sample.example", { unit: "B-2", name: "Bharat Sample", mobile: "9000000202" });
-  await enrolVoter(h, slug, "family@sample.example", { unit: "C-3", name: "Chitra Family", mobile: "9000000203" }); // one e-mail ID on two flats
+  await enrolVoter(h, slug, "family@sample.example", { unit: "C-3", name: "Chitra Family", mobile: "9000000203" }); // one email address on two flats
   await enrolVoter(h, slug, "family@sample.example", { unit: "D-4", name: "Dev Family", mobile: "9000000204" });
   await h.call("POST", `/api/lists/${sid}/records/decide`, { items: await waiting(h, sid, jar), decision: "approve" }, jar);
   await h.call("POST", `/api/lists/${sid}/team`, { email: "co@sample.example" }, jar);
@@ -79,10 +79,10 @@ describe("1. the public session list of a Voter List link", () => {
 });
 
 // ------------------------------------------------------------------------------------------------------------------ 2
-describe("2. one e-mail ID marks one person in a session, even when it is on more than one unit", () => {
+describe("2. one email address marks one person in a session, even when it is on more than one unit", () => {
   const here = (s: S, id: string, jar: object, voterId?: string) => s.h.call("POST", `/api/v/${s.slug}/attendance/${id}/here`, voterId ? { voterId } : {}, jar);
 
-  test("the second unit of the same e-mail ID is refused with a plain message, and nothing is written", async () => {
+  test("the second unit of the same email address is refused with a plain message, and nothing is written", async () => {
     const s = await society(); const id = (await mk(s, "online")).json.session.id;
     s.h.clock.now = START - 10 * 60_000;
     const f = await s.h.member(s.slug, "family@sample.example");
@@ -110,9 +110,9 @@ describe("2. one e-mail ID marks one person in a session, even when it is on mor
     const f = await s.h.member(s.slug, "family@sample.example"); await here(s, id, f, s.c3);
     const by = (s.h.raw.query("SELECT marked_by FROM att_marks").get() as { marked_by: string }).marked_by;
     const ins = (method: string, voter: string, who: string) => s.h.raw.query("INSERT INTO att_marks (session_id, society_id, voter_id, method, marked_by, marked_at) VALUES (?, ?, ?, ?, ?, 1)").run(id, s.sid, voter, method, who);
-    expect(() => ins("email", s.d4, by)).toThrow(); // the same e-mail ID, another flat
-    expect(() => ins("email", s.d4, "p_someoneelse")).not.toThrow(); // another e-mail ID is another person
-    expect(() => ins("organizer", s.a1, by)).not.toThrow(); // a team member marks many people: the rule is for e-mail marks only
+    expect(() => ins("email", s.d4, by)).toThrow(); // the same email address, another flat
+    expect(() => ins("email", s.d4, "p_someoneelse")).not.toThrow(); // another email address is another person
+    expect(() => ins("organizer", s.a1, by)).not.toThrow(); // a team member marks many people: the rule is for email marks only
   });
 
   test("two requests at the same moment still give one mark", async () => {
@@ -125,7 +125,7 @@ describe("2. one e-mail ID marks one person in a session, even when it is on mor
     expect(marks(s)).toBe(1);
   });
 
-  test("two requests for the same unit at the same moment keep the old answer, already marked present, for an e-mail ID on one unit and for one on two units", async () => {
+  test("two requests for the same unit at the same moment keep the old answer, already marked present, for an email address on one unit and for one on two units", async () => {
     const s = await society(); const one = (await mk(s, "online")).json.session.id, two = (await mk(s, "online", { title: "Second meeting" })).json.session.id;
     s.h.clock.now = START - 10 * 60_000;
     const a = await s.h.member(s.slug, "asha@sample.example"), f = await s.h.member(s.slug, "family@sample.example");
@@ -136,20 +136,20 @@ describe("2. one e-mail ID marks one person in a session, even when it is on mor
     expect(marks(s)).toBe(2);
   });
 
-  test("the team is not held to the e-mail rule: an Organizer who is also on the list and marked themselves by e-mail code can still mark other people", async () => {
+  test("the team is not held to the email rule: an Organizer who is also on the list and marked themselves by email code can still mark other people", async () => {
     const s = await society(); const id = (await mk(s, "online")).json.session.id;
     await enrolVoter(s.h, s.slug, "organizer@sample.example", { unit: "E-5", name: "Eshan Organizer", mobile: "9000000205" });
     await s.h.call("POST", `/api/lists/${s.sid}/records/decide`, { items: await waiting(s.h, s.sid, s.coJar), decision: "approve" }, s.coJar); // a reviewer cannot approve their own record, so the co-organizer does
     const e5 = (s.h.raw.query("SELECT id FROM voters WHERE unit = 'E-5'").get() as { id: string }).id;
     s.h.clock.now = START - 10 * 60_000;
-    expect((await here(s, id, await s.h.member(s.slug, "organizer@sample.example"))).status).toBe(200); // by e-mail code
+    expect((await here(s, id, await s.h.member(s.slug, "organizer@sample.example"))).status).toBe(200); // by email code
     const org = await s.h.staff("organizer@sample.example"); const team = (voterId: string) => s.h.call("POST", `/api/lists/${s.sid}/attendance/sessions/${id}/mark`, { voterId }, org);
     expect((await team(s.a1)).status).toBe(200); expect((await team(s.c3)).status).toBe(200); // as the Organizer, more than one
     expect((await team(e5)).json.code).toBe("already_present");
     expect(marks(s)).toBe(3);
   });
 
-  test("the team can still mark the other unit; another session allows one mark again; other e-mail IDs are not affected", async () => {
+  test("the team can still mark the other unit; another session allows one mark again; other email addresses are not affected", async () => {
     const s = await society(); const one = (await mk(s, "online")).json.session.id, two = (await mk(s, "online", { title: "Second meeting" })).json.session.id;
     s.h.clock.now = START - 10 * 60_000;
     const f = await s.h.member(s.slug, "family@sample.example"), a = await s.h.member(s.slug, "asha@sample.example");
@@ -189,10 +189,10 @@ describe("3. the co-organizer's view: CSV, find box and the page", () => {
     const s = await society(); const id = (await mk(s, "in_person")).json.session.id;
     const full = await csvOf(s, id, s.jar), limited = await csvOf(s, id, s.coJar);
     const head = (t: string) => t.split("\r\n")[0];
-    expect(head(full.text)).toBe("Unit / House / Member ID,Name,E-mail ID,Present,Marked how,Marked at");
+    expect(head(full.text)).toBe("Unit / House / Member ID,Name,Email address,Present,Marked how,Marked at");
     expect(full.headers.get("content-disposition")).toContain('filename="attendance-sheet.csv"');
     expect(full.text).toContain("Asha Sample,asha@sample.example");
-    expect(head(limited.text)).toBe("Unit / House / Member ID,Name (partly hidden),E-mail ID (partly hidden),Present,Marked how,Marked at");
+    expect(head(limited.text)).toBe("Unit / House / Member ID,Name (partly hidden),Email address (partly hidden),Present,Marked how,Marked at");
     expect(limited.headers.get("content-disposition")).toContain('filename="attendance-sheet-limited.csv"');
     for (const hidden of ["Asha Sample", "asha@sample.example", "Bharat Sample", "family@sample.example", "Chitra", "Dev Family"]) expect(limited.text).not.toContain(hidden);
     expect(limited.text.trim().split("\r\n")).toHaveLength(5); // the head and the four people, as before
@@ -258,7 +258,7 @@ const hindiConsentHits = (lang: { words: Record<string, string>; patterns: Array
   ...Object.entries(lang.words).filter(([k, v]) => reviewed.get(k) !== v && (CONSENT_ANY.test(k) || CONSENT_ANY.test(v))).map(([k]) => k),
   ...lang.patterns.filter(([re, fn]) => reviewed.get(String(re)) !== pinOf(fn) && (CONSENT_ANY.test(re.source) || patternOutputs(re, fn).some((t) => CONSENT_ANY.test(t)))).map(([re]) => String(re)),
 ];
-/** The samples every exempt pattern is pinned for: short, long, with digits, and an e-mail-like text. */
+/** The samples every exempt pattern is pinned for: short, long, with digits, and an email-like text. */
 const PIN_SAMPLES = ["Sample", "Tower Two, Wing B, Ground Floor Residents of the Association", "Unit 204 B 12", "asha.s@sample.example"] as const;
 /** What a reviewed pattern is pinned to: the Hindi its function writes for each of the four samples, joined (a function that changes for any one sample is no longer exempt). */
 const pinOf = (fn: (...a: any[]) => string): string => PIN_SAMPLES.map((x) => { try { return String(fn(x)); } catch { return "<error>"; } }).join(" | ");
@@ -285,21 +285,21 @@ const REVIEWED_NOT_CONSENT: ReadonlyMap<string, string> = new Map([
   ["Proxy papers awaited - not allowed to vote for now", "प्रॉक्सी के कागज़ात की प्रतीक्षा - अभी वोट देने की अनुमति नहीं"],
   ["Not allowed to vote", "वोट देने की अनुमति नहीं"],
   ["Not allowed to vote (the reason has not been chosen yet)", "वोट देने की अनुमति नहीं (कारण अभी चुना नहीं गया)"],
-  // the two patterns are pinned to what their function writes for four samples (short, long, with digits, e-mail-like)
+  // the two patterns are pinned to what their function writes for four samples (short, long, with digits, email-like)
   [String(/^(.+) - not allowed to vote$/), pinFor(" - वोट देने की अनुमति नहीं")],
   [String(/^(.+) - not allowed to vote under this list's rule$/), pinFor(" - इस सूची के नियम के अनुसार वोट देने की अनुमति नहीं")],
 ]);
 
 /** The page texts this round adds (the pages are checked against these exact words in the tests above and below). */
-const LIMITED_LINE = "Limited view: names and e-mail IDs are partly hidden, here and in the downloaded sheet. Only the Organizer sees them in full.";
-const FULL_LINE = "Full view: names and e-mail IDs are shown in full, here and in the downloaded sheet.";
-const MANY_FLATS_LINE = "This e-mail ID is on more than one unit. It counts as one person, so it can mark one person present in each session. To mark someone else, please ask the Organizer or a co-organizer.";
+const LIMITED_LINE = "Limited view: names and email addresses are partly hidden, here and in the downloaded sheet. Only the Organizer sees them in full.";
+const FULL_LINE = "Full view: names and email addresses are shown in full, here and in the downloaded sheet.";
+const MANY_FLATS_LINE = "This email address is on more than one unit. It counts as one person, so it can mark one person present in each session. To mark someone else, please ask the Organizer or a co-organizer.";
 const LOAD_FAILED = "This page could not be opened just now. Nothing was changed. Please try again.";
 const TRY_AGAIN = "Try again";
 const PAGE_TEXTS_ADDED = [LIMITED_LINE, FULL_LINE, MANY_FLATS_LINE, LOAD_FAILED, TRY_AGAIN];
 /** Messages that were built in other files (the sign-in code and the signed log) and had no Hindi line. */
-const CODE_LIMIT_HOUR = "Several codes were sent to this e-mail ID already. Please check the inbox (and the spam folder), or try again in an hour.";
-const CODE_LIMIT_DAY = "This e-mail ID has had all its codes for today. Please try again tomorrow.";
+const CODE_LIMIT_HOUR = "Several codes were sent to this email address already. Please check the inbox (and the spam folder), or try again in an hour.";
+const CODE_LIMIT_DAY = "This email address has had all its codes for today. Please try again tomorrow.";
 const CONFLICT = "Someone else changed this at the same moment. Please look again and try once more.";
 const SOMETHING_WRONG = "Something went wrong on our side. Nothing was lost; please try again.";
 const RECORD_FIXED = "That record is fixed and cannot be changed.";
@@ -338,7 +338,7 @@ describe("4. Hindi for the texts the server builds", () => {
     const bad = [(await post({ title: "Call 9876543210" })).json.error, (await post({ place: "Ring 9876543210" })).json.error];
     const jar = await s.h.staff("solo@sample.example");
     bad.push((await s.h.call("POST", "/api/attendance/rosters", { title: "List 9876543210", format: "paste", text: "x" }, jar)).json.error);
-    expect(bad).toEqual(["the title", "the place", "the name"].map((w) => `Please do not write phone numbers or e-mail IDs in ${w}.`));
+    expect(bad).toEqual(["the title", "the place", "the name"].map((w) => `Please do not write phone numbers or email addresses in ${w}.`));
     for (const m of bad) { expect(EM.SERVER_TEXTS, m).toContain(m); expect(hasHindi(m), m).toBe(true); }
   });
 
@@ -355,7 +355,7 @@ describe("4. Hindi for the texts the server builds", () => {
   test("no Hindi on a consent line: none of the added lines is about the Terms, agreeing, accepting, rules or permission, and the notice still has none", () => {
     const added = [...PAGE_TEXTS_ADDED, ...(EM.SERVER_TEXTS as readonly string[])];
     for (const t of added) { expect(/terms|agree|accept|consent|By pressing/i.test(t), t).toBe(false); expect(HI_CONSENT.test(hindiOf(t)), t).toBe(false); }
-    for (const t of ["By pressing Mark present, the entry is recorded under the", "By pressing Mark present, this e-mail ID is recorded as present under the", "Terms and Conditions"]) expect(hasHindi(t), t).toBe(false);
+    for (const t of ["By pressing Mark present, the entry is recorded under the", "By pressing Mark present, this email address is recorded as present under the", "Terms and Conditions"]) expect(hasHindi(t), t).toBe(false);
   });
 
   test("the Hindi consent scan catches each of its words: a Hindi line with any one of them fails the scan", () => {
@@ -388,7 +388,7 @@ describe("4. Hindi for the texts the server builds", () => {
   });
 
   test("no Hindi key or value anywhere in hi.js is about the Terms, agreeing, accepting, rules or permission, so a Hindi consent line for any page cannot slip in", () => {
-    for (const sample of ["By pressing Mark present, this e-mail ID is recorded", "Terms and Conditions", "I agree to the Terms", "You agree to this", "Your consent", "सहमति दें", "शर्तें", "नियम पढ़ें", "स्वीकार करें", "अनुमति दें"]) expect(CONSENT_ANY.test(sample), sample).toBe(true);
+    for (const sample of ["By pressing Mark present, this email address is recorded", "Terms and Conditions", "I agree to the Terms", "You agree to this", "Your consent", "सहमति दें", "शर्तें", "नियम पढ़ें", "स्वीकार करें", "अनुमति दें"]) expect(CONSENT_ANY.test(sample), sample).toBe(true);
     expect(hindiConsentHits(hi, REVIEWED_NOT_CONSENT)).toEqual([]);
     // the reviewed lines are lines of the Voter List about the right to vote, the bye-laws and a proxy's written authority; each one is still in hi.js (a stale entry would hide a gap)
     const all = new Set([...Object.keys(hi.words), ...(hi.patterns as [RegExp][]).map(([re]) => String(re))]);
@@ -425,7 +425,7 @@ describe("4. Hindi for the texts the server builds", () => {
     const added = [...PAGE_TEXTS_ADDED, EM.ERR.onePerEmail, EM.ERR.closedMeanwhile, EM.ERR.alreadyClosed, CODE_LIMIT_HOUR, CODE_LIMIT_DAY, CONFLICT, SOMETHING_WRONG, RECORD_FIXED, ...EM.UPLOAD_ERRORS.filter((m) => !EM.LIMIT_ERRORS.includes(m)), ...EM.NO_CONTACT, ...Object.keys(EM.COUNTRY_TZ), "3 of 10"]; // the six limit messages of 0.10.0 have their own block in hi.js (the next test)
     const expected = [...new Set(added)];
     expect(expected.length).toBe(added.length); // no line is counted twice
-    expect(expected.length).toBe(40); // 5 page texts, 8 messages built in the server and the log, 3 for a phone number or e-mail ID, 14 from the sheet reader, 9 countries, "3 of 10"
+    expect(expected.length).toBe(40); // 5 page texts, 8 messages built in the server and the log, 3 for a phone number or email address, 14 from the sheet reader, 9 countries, "3 of 10"
     expect(listed).toHaveLength(expected.length);
     expect(rows.map((r) => r.n)).toEqual(expected.map((_, i) => i + 1)); // numbered 1, 2, 3 ... with no gap
     expect(new Set(listed).size).toBe(listed.length);
@@ -471,10 +471,10 @@ describe("5. my / mine / your / yours in text the server builds", () => {
     for (const f of ["KNOWLEDGE.md", "CHANGELOG.md", "ASSUMPTIONS.md", "README.md"]) expect(read(f).split("\n").filter((line) => possessivesIn(line).length), f).toEqual([]);
   });
 
-  test("the live texts have none: every message, the modes, the upload reasons, the countries, the CSV sheets, the e-mailed codes and what the API says", async () => {
+  test("the live texts have none: every message, the modes, the upload reasons, the countries, the CSV sheets, the emailed codes and what the API says", async () => {
     const s = await society(); const sid = (await mk(s, "in_person")).json.session.id;
     const texts: string[] = [...(EM.SERVER_TEXTS as readonly string[])];
-    // e-mails: a staff code, a voter code and the invitation to a co-organizer
+    // emails: a staff code, a voter code and the invitation to a co-organizer
     for (const r of s.h.raw.query("SELECT subject, body FROM mail_outbox").all() as { subject: string; body: string }[]) texts.push(r.subject, r.body);
     // the two sheets (head and words), the session views
     for (const jar of [s.jar, s.coJar]) texts.push((await s.h.call("GET", `/api/lists/${s.sid}/attendance/sessions/${sid}/sheet.csv`, undefined, jar)).text);
@@ -485,7 +485,7 @@ describe("5. my / mine / your / yours in text the server builds", () => {
     const tries: [string, string, unknown, object?][] = [
       ["POST", "/api/auth/start", { email: "nope" }], ["POST", "/api/auth/verify", { email: "a@b.example", code: "000000" }], ["GET", `/api/lists/${s.sid}/attendance/sessions`, undefined],
       ["POST", `/api/lists/${s.sid}/attendance/sessions`, { title: "x" }, s.coJar], ["POST", `/api/lists/${s.sid}/attendance/sessions/${sid}/mark`, { voterId: "nobody" }, s.jar],
-      ["POST", "/api/attendance/rosters", { title: "List", format: "paste", text: "nothing here" }, jar], ["POST", "/api/attendance/rosters", { title: "List", format: "paste", text: "Unit / House / Member ID,Name,E-mail ID\nA-1,Asha,\n", dryRun: true }, jar],
+      ["POST", "/api/attendance/rosters", { title: "List", format: "paste", text: "nothing here" }, jar], ["POST", "/api/attendance/rosters", { title: "List", format: "paste", text: "Unit / House / Member ID,Name,Email address\nA-1,Asha,\n", dryRun: true }, jar],
       ["GET", `/api/v/${s.slug}/attend/me`, undefined], ["GET", "/api/v/0123456789abcdef/attendance", undefined],
     ];
     for (const [m, p, b, j] of tries) texts.push((await s.h.call(m, p, b, j ?? (p.startsWith("/api/attendance") ? jar : undefined))).text);
@@ -555,7 +555,7 @@ describe("6. a failed first load shows a kind error with a retry, not a stuck Lo
     ok = true; await retryButtons(pg)[0].attrs.on.click(); await tick(); expect(pg.text()).not.toContain(LOAD_FAILED); expect(pg.text()).toContain("There is no session yet.");
   });
 
-  test("voter page: the call for this e-mail ID failing (not 401) also shows the line and the button", async () => {
+  test("voter page: the call for this email address failing (not 401) also shows the line and the button", async () => {
     const pg = runPage("public/assets/attend.js", async (_m, p) => { if (p.endsWith("/attend/me")) throw httpErr(500); return { list: "Hall list", sessions: [] }; });
     await tick(); expect(pg.text()).toContain(LOAD_FAILED); expect(retryButtons(pg)).toHaveLength(1);
   });
@@ -579,7 +579,7 @@ describe("6. a failed first load shows a kind error with a retry, not a stuck Lo
     expect(EM.ERROR_MESSAGES).toContain(LOAD_FAILED);
   });
 
-  test("the voter page explains the one-person rule to an e-mail ID that is on more than one unit, and not to one that is on a single unit", async () => {
+  test("the voter page explains the one-person rule to an email address that is on more than one unit, and not to one that is on a single unit", async () => {
     const api = (rows: object[]) => async (_m: string, p: string) => {
       if (p.endsWith("/attend/me")) return { email: "a@b.com", rows };
       return { list: "Hall list", sessions: [{ id: "att_1", title: "Meeting", place: "Hall", mode: "online", modeText: "Online", status: "open", startsAt: "2026-12-05T18:00" }] };
@@ -593,7 +593,7 @@ describe("6. a failed first load shows a kind error with a retry, not a stuck Lo
 
 // ------------------------------------------------------------------------------------------------------------------ found while checking the pages in a browser (not one of the six findings)
 describe("the voter page header", () => {
-  test("a signed-in voter sees the e-mail ID and a Sign out button, not the names of page parts (replaceChildren takes children, not an array)", async () => {
+  test("a signed-in voter sees the email address and a Sign out button, not the names of page parts (replaceChildren takes children, not an array)", async () => {
     const calls: unknown[][] = [];
     const errs: string[] = [];
     const el = (tag: string, attrs: any = {}, ...kids: any[]) => ({ tag, attrs: attrs || {}, kids: kids.flat(9), addEventListener() {}, append(...k: any[]) { (this as any).kids.push(...k.flat(9)); } });

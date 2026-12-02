@@ -71,7 +71,7 @@ describe("status closes by itself", () => {
 });
 
 describe("the count does not need a manual CLOSE", () => {
-  test("the returning officer counts after the closing time with nobody having pressed CLOSE", async () => {
+  test("the inspector of elections counts after the closing time with nobody having pressed CLOSE", async () => {
     const w = await story();
     w.h.clock.now = CLOSE - 1000; const ro = await asMember(w, RO); expect((await w.h.call("POST", voterUrl(w, "/count"), {}, ro)).json.code).toBe("not_closed"); // still open: no count
     expect(row(w).status).toBe("voting");

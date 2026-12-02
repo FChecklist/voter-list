@@ -73,7 +73,7 @@
       });
     } } },
     el("label", { for: "px-ev" }, "Which meeting or election?"), ev,
-    el("label", { for: "px-holder" }, "E-mail ID of the person who will act for you"), holder,
+    el("label", { for: "px-holder" }, "Email address of the person who will act for you"), holder,
     choice ? el("label", { for: "px-rolechoice" }, "Is this person in one of the roles the rules bar?") : null, choice,
     el("label", { for: "px-role" }, "Anything else the Organizer should know about this person in the association? (optional)"), role,
     el("label", { for: "px-date" }, "Date the form was signed"), date,
@@ -96,7 +96,7 @@
     step(ctx) {
       const s = P.data;
       const live = s ? s.made.filter((p) => p.state === "sent" || p.state === "approved").length : 0;
-      return { key: "proxy", short: "Proxy", title: "Step 8. Appoint a proxy", state: ctx.has ? "todo" : "locked", summary: s && s.open ? (live ? `${live} appointed` : "None appointed") : "", open: ctx.open, lockedNote: "Opens after you enrol", body: () => body(ctx) };
+      return { key: "proxy", short: "Proxy", title: "Step 8. Appoint a proxy", state: ctx.has ? "todo" : "locked", summary: s && s.open ? (live ? `${live} appointed` : "None appointed") : "", open: ctx.open, lockedNote: "Opens after you enroll", body: () => body(ctx) };
     },
     reset() { P.data = null; P.err = null; },
   };

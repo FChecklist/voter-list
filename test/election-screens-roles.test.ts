@@ -13,11 +13,11 @@ const mk = async (o: { mode?: string; voters?: number } = {}) => draft(await bas
 const SCH = (m: string) => ({ nominationsOpen: `2026-${m}-12T10:00`, nominationsClose: `2026-${m}-14T18:00`, withdrawalClose: `2026-${m}-15T18:00`, votingOpen: `2026-${m}-20T09:00`, votingClose: `2026-${m}-20T18:00` });
 
 describe("roles: the page draws only what the role may use, and the server's own refusal is shown word for word", () => {
-  test("a co-organizer reads everything and cannot change anything; e-mail IDs of nominees are masked", async () => {
+  test("a co-organizer reads everything and cannot change anything; email addresses of nominees are masked", async () => {
     const w = await mk(); expect((await notice(w)).status).toBe(200); w.h.clock.now = at("2026-11-12T11:00"); expect((await nominate(w, 0, 0)).status).toBe(201);
     const p = await staffPage(w, w.coJar);
     expect(p.text()).toContain("Co-organizer");
-    await stepOpen(p, "nominations"); expect(p.text()).toMatch(/E-mail ID: [*]+1@sample[.]example/); expect(p.text()).not.toContain("v1@sample.example");
+    await stepOpen(p, "nominations"); expect(p.text()).toMatch(/Email address: [*]+1@sample[.]example/); expect(p.text()).not.toContain("v1@sample.example");
     expect(p.all().some((e) => e.tagName === "button" && /^(nm-|ap-)/.test(e.attrs.id ?? ""))).toBe(false);
     for (const id of ["notice-go", "final-go", "open-go", "close-go", "extend-go", "g-go", "d-go", "cancel-go", "postpone-go"]) expect(p.by(id), id).toBeNull();
     expect(posts(p)).toEqual([]);
@@ -32,13 +32,13 @@ describe("roles: the page draws only what the role may use, and the server's own
     expect(p.all().filter((e) => e.tagName === "button" && /-(go|yes|acc|rej)\b/.test(e.attrs.id ?? ""))).toEqual([]);
   });
 
-  test("an observer reads; a counting agent has the desk but cannot declare; only the returning officer decides a nomination", async () => {
+  test("an observer reads; a counting agent has the desk but cannot declare; only the inspector of elections decides a nomination", async () => {
     const w = await mk({ mode: "mixed" }); await toVoting(w); await standardVotes(w);
     const agent = await officialPage(w, AGENT); await stepOpen(agent, "voting"); expect(agent.by("v-find")).not.toBeNull();
     await stepOpen(agent, "declare").catch(() => {}); expect(agent.by("declare-go")).toBeNull();
     const obs = await officialPage(w, OBSERVER); await stepOpen(obs, "voting"); expect(obs.by("v-find")).toBeNull(); expect(obs.must("turnout").textContent).toContain("7 of 8 people have voted.");
     const w2 = await mk(); expect((await notice(w2)).status).toBe(200); w2.h.clock.now = at("2026-11-12T11:00"); await nominate(w2, 0, 0);
-    const a2 = await officialPage(w2, AGENT); await stepOpen(a2, "nominations"); expect(a2.by("nm-acc-" + q(w2, "SELECT id FROM el_nominations")[0].id)).toBeNull(); expect(a2.text()).toContain("Only the returning officer");
+    const a2 = await officialPage(w2, AGENT); await stepOpen(a2, "nominations"); expect(a2.by("nm-acc-" + q(w2, "SELECT id FROM el_nominations")[0].id)).toBeNull(); expect(a2.text()).toContain("Only the inspector of elections");
   });
 
   test("a role that changed after the page was drawn: the server's refusal is shown word for word and nothing changed", async () => {
@@ -53,7 +53,7 @@ describe("roles: the page draws only what the role may use, and the server's own
   test("a cancelled election: the reason shows, the other steps are locked, no action is drawn", async () => {
     const w = await mk(); expect((await w.h.call("POST", staffUrl(w, "/cancel"), { confirm: "CANCEL", reason: "The hall could not be booked." }, w.jar)).status).toBe(200);
     const p = await staffPage(w); expect(p.must("cancelled-note").textContent).toContain("The hall could not be booked."); expect(st(p, "setup")).toBe("Status: Cancelled");
-    for (const k of ["notice", "nominations", "final", "voting", "count", "challenge", "declare", "sign", "report"]) expect(p.step(k)).toContain("This election was cancelled");
+    for (const k of ["notice", "nominations", "final", "voting", "count", "challenge", "declare", "sign", "report"]) expect(p.step(k)).toContain("This election was canceled");
     for (const id of ["cancel-go", "postpone-go", "d-go", "notice-go"]) expect(p.by(id), id).toBeNull();
   });
 
@@ -68,11 +68,11 @@ describe("roles: the page draws only what the role may use, and the server's own
     await staff.press("kind-official"); expect(staff.by("l-link")).not.toBeNull();
     staff.set("l-link", "https://example.invalid/not-a-link"); staff.set("em", "ro@sample.example"); await staff.press("em-go");
     expect(staff.text()).toContain("Please paste the common link of the list"); expect(posts(staff)).toEqual([]);
-    // a returning officer opens the common link, signs in with the e-mail code, and is taken to the election
+    // an inspector of elections opens the common link, signs in with the email code, and is taken to the election
     const w = await mk(); expect((await notice(w)).status).toBe(200);
     const o = await runElection(w.h, {}, { hash: `#/v/${w.slug}/${w.eid}` }); expect(o.by("em")).not.toBeNull(); expect(o.by("l-link")).toBeNull();
     o.set("em", RO); await o.press("em-go"); o.set("cd", w.h.code(RO)); await o.press("cd-go");
-    expect(o.text()).toContain("Signed in as: returning officer"); expect(o.by("sign-in-top")).toBeNull();
+    expect(o.text()).toContain("Signed in as: inspector of elections"); expect(o.by("sign-in-top")).toBeNull();
   });
 });
 
@@ -115,10 +115,10 @@ describe("signing through the screens", () => {
     await org.press("rule-back"); expect(org.must("g-emails").value).toBe(SIGNERS.join("\n")); // what was typed is still there
     org.set("g-hrs", "48"); await org.press("g-go"); await org.press("rule-yes");
     expect(q(w, "SELECT COUNT(*) AS n FROM el_sign_rules")[0].n).toBe(1); expect(st(org, "sign")).toBe("Status: In progress: the rule is set; the signers are asked when the result is declared");
-    expect(q(w, "SELECT COUNT(*) AS n FROM mail_outbox WHERE kind = 'sign-invite'")[0].n).toBe(0); // saving the rule sends no e-mail
+    expect(q(w, "SELECT COUNT(*) AS n FROM mail_outbox WHERE kind = 'sign-invite'")[0].n).toBe(0); // saving the rule sends no email
     const ro = await officialPage(w, RO); await stepOpen(ro, "declare"); await ro.press("declare-go"); expect(ro.must("declare-ask").textContent).toContain("signing rule"); await ro.press("declare-yes");
     expect(q(w, "SELECT status FROM el_elections")[0].status).toBe("counted");
-    expect(ro.must("declare-answer").textContent).toContain("3 e-mails were sent."); expect(st(ro, "declare")).toBe("Status: In progress: waiting for signatures");
+    expect(ro.must("declare-answer").textContent).toContain("3 emails were sent."); expect(st(ro, "declare")).toBe("Status: In progress: waiting for signatures");
     for (const s of SIGNERS) expect(ro.text()).not.toContain(s);
     const org2 = await staffPage(w); await stepOpen(org2, "sign"); expect(org2.must("sign-state").textContent).toContain("waiting for signatures");
     expect(org2.text()).toContain("Signer 1: waiting"); for (const s of SIGNERS) expect(org2.text()).not.toContain(s);

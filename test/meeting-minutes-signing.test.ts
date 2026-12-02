@@ -8,7 +8,7 @@ import { makeHarness, newList } from "./harness";
 import { START, decidedMeeting, ok, one, q, world, type W } from "./meeting-signing-world";
 
 const IST = 330, HOUR = 3_600_000, DAY = 86_400_000;
-const BODY = "Minutes of the Annual General Meeting.\n\nPresent: 3 members. The budget was approved by 3 votes to 0.\n\nThe meeting closed.";
+const BODY = "Minutes of the annual meeting.\n\nPresent: 3 members. The budget was approved by 3 votes to 0.\n\nThe meeting closed.";
 const RULE = { circulateDays: 14, signRoles: ["chair", "secretary"], signThreshold: 2 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -122,7 +122,7 @@ describe("MT-7: the rule and the deadline on the Minutes step", () => {
 });
 
 describe("MT-7: circulation to the members", () => {
-  test("a draft goes to every member with an e-mail ID, once; a repeat sends nothing; the mail has only a link to these minutes", async () => {
+  test("a draft goes to every member with an email address, once; a repeat sends nothing; the mail has only a link to these minutes", async () => {
     const w = await world(); const mid = await closed(w); const d = await draft(w, mid);
     const r = ok(await circulate(w, mid, d.id), 201);
     expect(r).toMatchObject({ sent: 4, failed: 0 }); expect(r.circulation).toMatchObject({ entitled: 4, sent: 4, left: 0, perPress: CIRC_BATCH });
@@ -174,14 +174,14 @@ describe("MT-7: circulation to the members", () => {
     expect((await circulate(w, mid, d.id)).json.code).toBe("all_sent");
   });
 
-  test("the reader's link shows only these minutes: no e-mail ID, no name, no code, no other link, no action item; never cached; the same for another list or meeting as for no link", async () => {
+  test("the reader's link shows only these minutes: no email address, no name, no code, no other link, no action item; never cached; the same for another list or meeting as for no link", async () => {
     const w = await world(); const mid = await closed(w); const d = await draft(w, mid);
     ok(await w.h.call("POST", `${w.base}/${mid}/actions`, { text: "Fix the gate before March", ownerName: "Mr Gate Owner", ownerEmail: "gate.owner@sample.example", dueDate: "2027-03-01" }, w.jar), 201);
     ok(await askSign(w, mid, d.id), 201);
     ok(await circulate(w, mid, d.id), 201);
     const t = readMails(w)[0]!; const v = await rview(w, mid, t.token); expect(v.status).toBe(200);
     expect(v.headers.get("cache-control")).toBe("no-store"); expect(v.headers.get("referrer-policy")).toBe("no-referrer"); expect(v.headers.get("x-content-type-options")).toBe("nosniff");
-    expect(v.json).toMatchObject({ state: "open", meeting: { number: 1, title: "Annual General Meeting", type: "annual" }, minutes: { version: 1, body: d.body, status: "draft", fingerprint: d.fingerprint }, signing: { needed: 2, signed: 0 } });
+    expect(v.json).toMatchObject({ state: "open", meeting: { number: 1, title: "Annual meeting", type: "annual" }, minutes: { version: 1, body: d.body, status: "draft", fingerprint: d.fingerprint }, signing: { needed: 2, signed: 0 } });
     const shown = JSON.stringify(v.json);
     const forbidden = [...q(w.h, "SELECT email FROM voters").map((x) => x.email), ...q(w.h, "SELECT name FROM voters").map((x) => x.name), ...q(w.h, "SELECT email, name FROM mtg_people").flatMap((x) => [x.email, x.name]), "gate.owner", "Mr Gate Owner", "Fix the gate",
       ...Object.values(signMails(w)).flatMap((x) => [x.token, x.code]), ...readMails(w).map((x) => x.token), ...q(w.h, "SELECT token_hash FROM mtg_minutes_recipients").map((x) => x.token_hash), ...q(w.h, "SELECT token_hash FROM mtg_msign_invitations").map((x) => x.token_hash), "sample.example", "Counter One"];

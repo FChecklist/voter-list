@@ -79,7 +79,7 @@ export async function asMember(w: World, email: string): Promise<Jar> {
   const jar = await w.h.member(w.slug, email); m.set(email, { jar, at: w.h.clock.now }); return jar;
 }
 
-/** Notice, nominations from the plan, the returning officer accepts them all, the final list is published. Leaves the clock after the withdrawal time. */
+/** Notice, nominations from the plan, the inspector of elections accepts them all, the final list is published. Leaves the clock after the withdrawal time. */
 export async function toFinal(w: World, plan: PostPlan[] = DEFAULT_POSTS) {
   const { h } = w;
   expect((await notice(w)).status).toBe(200);

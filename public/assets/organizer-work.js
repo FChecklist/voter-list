@@ -20,7 +20,7 @@
     function paint() {
       const d = R.data, c = d.counts;
       const tabs = el("div", { class: "chips", role: "group", "aria-label": "Show records" }, TABS.map(([k, label, key]) => el("button", { class: "chip", type: "button", "aria-pressed": String(R.tab === k), on: { click: () => { R.tab = k; R.off = 0; R.sel.clear(); load(); } } }, label, key ? ` (${c[key] || 0})` : ` (${d.total === undefined ? "" : (c.invited + c.draft + c.submitted + c.approved + c.sent_back)})`)));
-      const q = el("input", { type: "search", placeholder: d.masked ? "Search by unit number" : "Search by unit, name or e-mail ID", value: R.q, "aria-label": "Search records" });
+      const q = el("input", { type: "search", placeholder: d.masked ? "Search by unit number" : "Search by unit, name or email address", value: R.q, "aria-label": "Search records" });
       let t; q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { R.q = q.value.trim(); R.off = 0; load(); }, 350); });
       const rows = d.records.map((r) => el("div", { class: "listrow" },
         open && (r.status === "submitted" || R.tab !== "submitted") ? window.VL.toggle("Select " + r.unit, R.sel.has(r.id), (on) => { on ? R.sel.add(r.id) : R.sel.delete(r.id); bar(); }, ["Selected", "Select"]) : null,
@@ -37,7 +37,7 @@
       const n = R.sel.size; const items = () => R.data.records.filter((r) => R.sel.has(r.id)).map((r) => ({ id: r.id, rev: r.revision }));
       window.VL.fill(bulk, n ? el("div", { class: "bulkbar", role: "region", "aria-label": "Actions for the selected records" }, el("b", {}, `${n} selected`),
         el("button", { class: "btn brass small", type: "button", on: { click: () => decide(items(), "approve") } }, "Approve"),
-        el("button", { class: "btn small", type: "button", on: { click: async () => { const a = await window.VL.ask("Not approved: tell the voter what to fix", "The voter sees this and can fix and send again. Please do not write phone numbers or e-mail IDs.", [{ name: "reason", type: "textarea", label: "What should the voter fix?", max: 400 }], "Send back"); if (a) decide(items(), "send_back", a.reason); } } }, "Not approved…"),
+        el("button", { class: "btn small", type: "button", on: { click: async () => { const a = await window.VL.ask("Not approved: tell the voter what to fix", "The voter sees this and can fix and send again. Please do not write phone numbers or email addresses.", [{ name: "reason", type: "textarea", label: "What should the voter fix?", max: 400 }], "Send back"); if (a) decide(items(), "send_back", a.reason); } } }, "Not approved…"),
         el("button", { class: "btn ghost small", style: "color:#fff;border-color:#fff", type: "button", on: { click: async () => { const a = await window.VL.ask("Remove these records?", "They leave the list and the queue. You can undo this straight after.", [{ name: "reason", label: "Why? (a few words)", max: 200 }], "Remove"); if (a) { try { const x = await api("POST", `/api/lists/${S.sid}/records/remove`, { ids: [...R.sel], reason: a.reason }); R.sel.clear(); toast(`${x.removed} removed.`); await OR.reload("review"); } catch (e) { fail(e); } } } } }, "Remove…")) : null);
     }
     async function decide(items, decision, reason) {
@@ -50,7 +50,7 @@
     load();
     const add = open ? el("div", { class: "row" }, el("button", { class: "btn ghost", type: "button", on: { click: async () => {
       const caps = ov.rules.find((r) => r.code === ov.list.ruleCode).capacities;
-      const a = await window.VL.ask("Add a person", el("span", {}, "Added people are approved straight away. The person will see this record when they sign in with this e-mail ID, under the ", el("a", { href: "/terms/", target: "_blank", rel: "noopener" }, "Terms and Conditions"), "."), [{ name: "unit", label: "Unit or house number" }, { name: "name", label: "Name" }, { name: "capacity", type: "select", label: "Role", options: caps.map((c) => ({ value: c, label: window.VL.cap(c) })) }, { name: "mobile", label: "Phone number" }, { name: "email", label: "E-mail ID", type: "email" }], "Add");
+      const a = await window.VL.ask("Add a person", el("span", {}, "Added people are approved straight away. The person will see this record when they sign in with this email address, under the ", el("a", { href: "/terms/", target: "_blank", rel: "noopener" }, "Terms and Conditions"), "."), [{ name: "unit", label: "Unit or house number" }, { name: "name", label: "Name" }, { name: "capacity", type: "select", label: "Role", options: caps.map((c) => ({ value: c, label: window.VL.cap(c) })) }, { name: "mobile", label: "Phone number" }, { name: "email", label: "Email address", type: "email" }], "Add");
       if (a) { try { await api("POST", `/api/lists/${S.sid}/records`, a); toast("Added."); await OR.reload("review"); } catch (e) { fail(e); } }
     } } }, "Add a person")) : null;
     return [el("p", { class: "muted" }, "Open a record, check it, then Approve it or send it back with a reason. The voter fixes it and sends it again, and it comes back here."), undo, box, add, el("p", { class: "tiny muted" }, "What happens next: when nothing is waiting, go on to the final checks.")];
@@ -62,7 +62,7 @@
     const r = x.record, open = S.ov.list.phase === "open", d = el("dialog", { style: "max-width:min(640px,96vw)" });
     const act = (decision) => async () => {
       let reason = "";
-      if (decision === "send_back") { const a = await window.VL.ask("Not approved: tell the voter what to fix", "The voter sees this and can fix and send again. Please do not write phone numbers or e-mail IDs.", [{ name: "reason", type: "textarea", label: "What should the voter fix?", max: 400 }], "Send back"); if (!a) return; reason = a.reason; }
+      if (decision === "send_back") { const a = await window.VL.ask("Not approved: tell the voter what to fix", "The voter sees this and can fix and send again. Please do not write phone numbers or email addresses.", [{ name: "reason", type: "textarea", label: "What should the voter fix?", max: 400 }], "Send back"); if (!a) return; reason = a.reason; }
       try { const y = await api("POST", `/api/lists/${S.sid}/records/decide`, { items: [{ id, rev: r.revision }], decision, reason }); d.close(); toast(y.applied ? (decision === "approve" ? "Approved." : "Sent back.") : "Nothing changed: a reviewer cannot decide on their own record, or it changed meanwhile."); await OR.reload("review"); } catch (e) { if (e.code === "changed") { d.close(); toast("It changed while you were looking. Please open it again.", true); await OR.reload("review"); } else fail(e); }
     };
     const caps = S.ov.rules.find((q) => q.code === S.ov.list.ruleCode).capacities; const err = window.VL.err();
@@ -80,7 +80,7 @@
       if (!locked && (wantCan !== wasAllowed || (!wantCan && (vs.why.value !== (r.noVoteReason || "") || vs.note.value.trim() !== (r.noVoteNote || ""))))) { if (r.isVoter !== false) body.canVote = wantCan; if (!wantCan) { if (!vs.why.value) { err.show("Please choose a reason from the list."); return; } if (vs.why.value === "other" && vs.note.value.trim().length < 3) { err.show("Please write the reason in a few words."); return; } body.notAllowedReason = vs.why.value; body.notAllowedNote = vs.note.value.trim(); } } if (!Object.keys(body).length) { err.show("Nothing was changed."); return; } if (!why.value.trim()) { err.show("Please write why, in a few words."); return; } body.reason = why.value; try { await api("PATCH", `/api/lists/${S.sid}/records/${id}`, body); d.close(); toast("Corrected."); await OR.reload("review"); } catch (e) { err.show(e.message); } };
     d.append(el("h2", {}, `${r.unit}: ${r.name}`), el("p", {}, el("span", { class: "badge " + (STATUS[r.status] || ["", ""])[1] }, (STATUS[r.status] || [r.status])[0]), x.onTheList ? el("span", { class: "badge ok", style: "margin-left:6px" }, "On the list") : null),
       r.status === "sent_back" && r.reason ? el("p", { class: "note bad" }, "Sent back: " + r.reason) : null,
-      el("dl", { class: "kv" }, el("dt", {}, "Role"), el("dd", {}, window.VL.cap(r.capacity) + (r.proxyFor ? ` for ${r.proxyFor}` : "")), el("dt", {}, "Phone"), el("dd", {}, r.mobile || "-"), el("dt", {}, "E-mail ID"), el("dd", {}, r.email || "-"), el("dt", {}, "Voting"), el("dd", { class: r.isVoter === false || r.canVote === false ? "bad" : "" }, voteNow)),
+      el("dl", { class: "kv" }, el("dt", {}, "Role"), el("dd", {}, window.VL.cap(r.capacity) + (r.proxyFor ? ` for ${r.proxyFor}` : "")), el("dt", {}, "Phone"), el("dd", {}, r.mobileText || r.mobile || "-"), el("dt", {}, "Email address"), el("dd", {}, r.email || "-"), el("dt", {}, "Voting"), el("dd", { class: r.isVoter === false || r.canVote === false ? "bad" : "" }, voteNow)),
       S.ov.masked ? el("p", { class: "tiny muted" }, "You opened this record, so it has been noted in the signed log.") : null,
       el("h3", {}, "Documents"), x.docs.length ? el("ul", { class: "docs", style: "list-style:none;padding:0" }, x.docs.map((q) => el("li", {}, el("b", {}, window.VL.docLabel(q.docType)), " ", el("span", { class: "muted small" }, q.filename), el("a", { class: "btn ghost small", target: "_blank", rel: "noopener", href: `/api/lists/${S.sid}/records/${id}/docs/${q.id}` }, "View")))) : el("p", { class: "muted" }, "No documents."),
       el("h3", {}, "History"), el("ol", { class: "timeline" }, x.history.map((h) => el("li", { class: h.kind === "sent_back" ? "bad" : h.kind === "approved" ? "ok" : "" }, el("b", {}, HK[h.kind] || h.kind), / by /.test(HK[h.kind] || "") ? "" : " by " + h.by, h.you ? " (you)" : "", " ", el("span", { class: "muted small" }, window.VL.fmtDate(h.at)), h.reason && h.kind === "sent_back" ? el("div", { class: "small" }, h.reason) : null))),
@@ -145,27 +145,27 @@
     return [el("p", { class: "big" }, "Show everyone the list as it stands now. It is marked provisional, and voters can still correct their details."),
       d ? el("p", { class: "note ok" }, `Draft ${d.seq} is public: ${d.people} people in ${d.units} units, published ${window.VL.fmtDate(d.publishedAt)}. Fingerprint `, el("span", { class: "mono" }, d.fingerprintShort), ".") : null,
       open ? el("div", { class: "row" }, btn, d ? el("a", { class: "btn ghost", href: ov.list.link, target: "_blank", rel: "noopener" }, "See the public page") : null) : null,
-      el("p", { class: "tiny muted" }, "Names, phones and e-mail IDs show as ", el("span", { class: "mono" }, "Ra**** Sh****"), ". Publishing again replaces the draft. What happens next: when everything is right, publish the final list in Step 7."), el("p", { class: "tiny muted" }, "Link: " + url)];
+      el("p", { class: "tiny muted" }, "Names, phones and email addresses show as ", el("span", { class: "mono" }, "Ra**** Sh****"), ". Publishing again replaces the draft. What happens next: when everything is right, publish the final list in Step 7."), el("p", { class: "tiny muted" }, "Link: " + url)];
   };
 
   // ------------------------------------------------------------------------------------------------ Step 7: freeze
   OR.body.frozen = function () {
     const ov = S.ov, L = ov.list, frozen = L.phase === "frozen";
     const pubs = ov.publications.filter((p) => p.kind === "frozen");
-    const list = pubs.length ? el("div", {}, el("h3", {}, "Final lists"), pubs.map((p) => el("div", { class: "claim" }, el("b", {}, p.event || "Final list " + p.seq), el("div", { class: "small muted" }, `Frozen at the cut-off of ${window.VL.localTime(p.cutoffLocal)} · ${p.people} people in ${p.units} units`), el("div", { class: "small" }, "Fingerprint ", el("span", { class: "mono" }, p.fingerprintShort)),
+    const list = pubs.length ? el("div", {}, el("h3", {}, "Final lists"), pubs.map((p) => el("div", { class: "claim" }, el("b", {}, p.event || "Final list " + p.seq), el("div", { class: "small muted" }, `Frozen at the cutoff of ${window.VL.localTime(p.cutoffLocal)} · ${p.people} people in ${p.units} units`), el("div", { class: "small" }, "Fingerprint ", el("span", { class: "mono" }, p.fingerprintShort)),
       el("div", { class: "row" }, el("a", { class: "btn ghost small", href: `/api/lists/${S.sid}/publications/${p.id}/export.pdf` }, "Masked PDF"), el("a", { class: "btn ghost small", href: `/api/lists/${S.sid}/publications/${p.id}/export.csv` }, "Masked CSV"), el("a", { class: "btn ghost small", href: `/api/lists/${S.sid}/publications/${p.id}/export.pdf?full=1` }, "Full PDF (Organizer)"), el("a", { class: "btn ghost small", href: `/api/lists/${S.sid}/publications/${p.id}/export.csv?full=1` }, "Full CSV (Organizer)"))))) : null;
     if (frozen) {
       const reason = el("input", { id: "rr", type: "text", maxlength: "300", placeholder: "Why? e.g. Special general meeting in January" }), typed = el("input", { id: "rt", type: "text", placeholder: "REOPEN", autocomplete: "off" }), err = window.VL.err();
       return [el("p", { class: "note ok" }, "The final list is frozen and signed. Anyone with the voter link can see it and check the proof."), list,
-        el("details", {}, el("summary", {}, "Need a new round? Reopen the list"), el("p", { class: "small muted" }, "Earlier final lists stay exactly as they are. Voters can enrol and change records again until you freeze a new list."), el("label", { for: "rr" }, "Reason"), reason, el("label", { for: "rt" }, "Type REOPEN to confirm"), typed, err,
+        el("details", {}, el("summary", {}, "Need a new round? Reopen the list"), el("p", { class: "small muted" }, "Earlier final lists stay exactly as they are. Voters can enroll and change records again until you freeze a new list."), el("label", { for: "rr" }, "Reason"), reason, el("label", { for: "rt" }, "Type REOPEN to confirm"), typed, err,
           el("div", { class: "row" }, el("button", { class: "btn", type: "button", on: { click: async () => { try { await api("POST", `/api/lists/${S.sid}/reopen`, { reason: reason.value, confirm: typed.value }); toast("Reopened."); await OR.reload("setup"); } catch (e) { err.show(e.message); } } } }, "Reopen the list")))];
     }
     const err = window.VL.err(); const ack = el("div"); const state = { ackPending: false, ackWarnings: false, closeNow: false };
-    const ev = el("input", { id: "ev", type: "text", maxlength: "200", placeholder: "e.g. Annual General Meeting 2026" });
+    const ev = el("input", { id: "ev", type: "text", maxlength: "200", placeholder: "e.g. Annual meeting 2026" });
     const type = el("select", { id: "et" }, [["meeting", "General meeting"], ["election", "Election"]].map(([v, t]) => el("option", { value: v }, t)));
     const typed = el("input", { id: "ft", type: "text", placeholder: "FREEZE", autocomplete: "off" });
     const cut = L.cutoffLocal ? (L.cutoffAt > ov.now ? "future" : "passed") : "none";
-    const now = window.VL.toggle("Close enrolment now", false, (on) => { state.closeNow = on; }); now.id = "cn";
+    const now = window.VL.toggle("Close enrollment now", false, (on) => { state.closeNow = on; }); now.id = "cn";
     const btn = el("button", { class: "btn brass big", type: "button" }, "Freeze and publish the final list");
     btn.addEventListener("click", () => window.VL.busy(btn, async () => {
       err.clear();
@@ -181,8 +181,8 @@
       }
     }));
     return [el("p", { class: "big" }, "Freeze the list as it stands. It becomes final, fingerprinted and signed. Nobody can change it afterwards."),
-      L.cutoffLocal ? el("p", { class: "note " + (cut === "passed" ? "ok" : "warn") }, cut === "passed" ? "The closing time has passed: " : "The closing time is ", el("b", {}, window.VL.localTime(L.cutoffLocal)), cut === "future" ? ". You can wait for it, or close enrolment now with the option below." : ".") : el("p", { class: "note warn" }, "No closing time is set. Use the option below to close enrolment now, or set a closing time in Step 1."),
-      cut !== "passed" ? el("div", { style: "display:flex;gap:10px;align-items:center;font-weight:400" }, now, el("span", {}, "Close enrolment now")) : null,
+      L.cutoffLocal ? el("p", { class: "note " + (cut === "passed" ? "ok" : "warn") }, cut === "passed" ? "The closing time has passed: " : "The closing time is ", el("b", {}, window.VL.localTime(L.cutoffLocal)), cut === "future" ? ". You can wait for it, or close enrollment now with the option below." : ".") : el("p", { class: "note warn" }, "No closing time is set. Use the option below to close enrollment now, or set a closing time in Step 1."),
+      cut !== "passed" ? el("div", { style: "display:flex;gap:10px;align-items:center;font-weight:400" }, now, el("span", {}, "Close enrollment now")) : null,
       el("div", { class: "fieldrow" }, el("div", {}, el("label", { for: "ev" }, "What is the list for?"), ev), el("div", {}, el("label", { for: "et" }, "Kind of event"), type)),
       el("label", { for: "ft" }, "Type FREEZE to confirm"), typed, ack, err, el("div", { class: "row" }, btn), list,
       el("p", { class: "tiny muted" }, "What happens next: the public page shows the final list, with a proof anyone can check. You can reopen the list later for a new meeting.")];
@@ -206,7 +206,7 @@
   async function paintErase(n) {
     const s = await api("GET", `/api/lists/${S.sid}/erase`); const org = OR.isOrg();
     const typed = el("input", { type: "text", placeholder: "ERASE", autocomplete: "off", id: "er" }), err = window.VL.err();
-    if (s.keptAlways) { window.VL.fill(n, el("p", { class: "small" }, "Voter details are kept safely with this list, for as long as the association keeps its voter records. If a voter asks for a change, open their record and correct it: every correction is written to the signed trail. The signed trail never shows a name, an e-mail ID or a number. A record that a voter withdraws by their own choice is cleared after 30 days.")); return; }
+    if (s.keptAlways) { window.VL.fill(n, el("p", { class: "small" }, "Voter details are kept safely with this list, for as long as the association keeps its voter records. If a voter asks for a change, open their record and correct it: every correction is written to the signed trail. The signed trail never shows a name, an email address or a number. A record that a voter withdraws by their own choice is cleared after 30 days.")); return; }
     window.VL.fill(n, el("p", { class: "small" }, `Personal details are kept for ${s.retentionDays} days after the final list is frozen, in case it is questioned. After that you can erase them: records, documents and personal details in the history. The signed trail and the list's fingerprint stay, so the meeting can still be proved without showing who was on the list.`),
       s.erased ? el("p", { class: "note ok" }, "The personal details of this list have been erased.") : s.allowedFrom && !s.allowedNow ? el("p", { class: "note" }, "Erasing becomes possible on " + window.VL.fmtDate(s.allowedFrom) + ".") : org ? [el("label", { for: "er" }, "Type ERASE to erase every voter's details from this list"), typed, err, el("div", { class: "row" }, el("button", { class: "btn danger", type: "button", on: { click: async () => { try { await api("POST", `/api/lists/${S.sid}/erase`, { confirm: typed.value }); toast("Erased."); await OR.reload(); } catch (e) { err.show(e.message); } } } }, "Erase now"))] : el("p", { class: "muted" }, "Only the Organizer can erase."));
   }

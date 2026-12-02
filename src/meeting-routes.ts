@@ -84,7 +84,7 @@ export function mountMeetings(M: Mount): void {
   route("GET", "/api/v/:slug/meetings/:mid/motions/:xid/vote", async (r) => json(await votes.memberVoteView(await member(r), mid(r), r.params.xid!), 200, { "cache-control": "no-store", "x-robots-tag": "noindex" }));
   route("POST", "/api/v/:slug/meetings/:mid/motions/:xid/vote", async (r) => { const m = await member(r); return json(await votes.castVote(m, mid(r), r.params.xid!, await r.body()), 201, { "cache-control": "no-store" }); });
 
-  // signing of the result (MT-8): the Organizer asks named people; each signer answers with their own link, code and e-mail ID (no sign-in)
+  // signing of the result (MT-8): the Organizer asks named people; each signer answers with their own link, code and email address (no sign-in)
   route("POST", "/api/lists/:sid/meetings/:mid/signing", async (r) => { const c = await staff(r); return json(await signing.askSigners(c, mid(r), await r.body(), r.url.origin), 201); });
   route("GET", "/api/lists/:sid/meetings/:mid/signing", async (r) => json(await signing.showSigning(await staff(r), mid(r))));
   route("POST", "/api/v/:slug/meetings/:mid/signing/view", async (r) => { const s = await slug(r); const x = await signing.showToSigner(r.env, s, mid(r), await r.body(SIGN_BODY_MAX), r.ip, r.now); return json(x.body, x.status, x.headers); }); // the signer's page: the result to be signed, with the link token alone

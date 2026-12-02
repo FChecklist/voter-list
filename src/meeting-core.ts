@@ -8,6 +8,7 @@ import { msToLocal, noContactDetails } from "./lists";
 import { MSG } from "./meeting-messages";
 import type { SocietyRow, StaffCtx } from "./store";
 import { cleanEmail, squeeze } from "./text";
+import { tzLabel, type Tz } from "./tz";
 import { maskEmail, maskName } from "./vendor/masking";
 import { canonical } from "./vendor/canonical";
 import { sha256Hex } from "./vendor/crypto";
@@ -49,14 +50,14 @@ export function trimLineEnds(s: string): string {
   return lines.join("\n");
 }
 
-/** Longer text with paragraphs (minutes): line breaks stay, control characters go, no phone numbers or e-mail IDs, and more than one blank line is squeezed. */
+/** Longer text with paragraphs (minutes): line breaks stay, control characters go, no phone numbers or email addresses, and more than one blank line is squeezed. */
 export function longText(v: unknown, what: string, min: number, max: number): string {
   const t = trimLineEnds(noControls(v)).replace(/\n{3,}/g, "\n\n").trim();
   if (t.length < min || t.length > max) throw new HttpError(400, `Please write ${what} in ${min} to ${max} letters.`, "bad_text");
   noContactDetails(t, what);
   return t;
 }
-/** Free text: control characters out, white space squeezed, no phone numbers or e-mail IDs, and a length rule that says how to fix it. */
+/** Free text: control characters out, white space squeezed, no phone numbers or email addresses, and a length rule that says how to fix it. */
 export function words(v: unknown, what: string, min: number, max: number, optional = false): string {
   const t = squeeze(noControls(v));
   if (!t && optional) return "";
@@ -74,12 +75,12 @@ export function whole(v: unknown, min: number, max: number, msg: string): number
   if (typeof v !== "number" || !Number.isSafeInteger(v) || v < min || v > max) throw new HttpError(400, msg, "bad_number");
   return v;
 }
-/** A person who is not necessarily on the list (an officer, a counter, an observer): a name and an e-mail ID. */
+/** A person who is not necessarily on the list (an officer, a counter, an observer): a name and an email address. */
 export function person(v: unknown, what: string): Person {
   const o = (v && typeof v === "object" && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
   const name = words(o.name, `the name of the ${what}`, 2, 60);
   const em = cleanEmail(String(o.email ?? ""));
-  if (!em.ok) throw new HttpError(400, `Please type a proper e-mail ID for the ${what}.`, "bad_email");
+  if (!em.ok) throw new HttpError(400, `Please type a proper email address for the ${what}.`, "bad_email");
   return { name, email: em.value };
 }
 export const notErased = (s: SocietyRow) => { if (s.erased_at) throw new HttpError(410, MSG.erased, "erased"); };
@@ -93,7 +94,7 @@ const MEET_CAN = { meetSetup: ["organizer"], meetRun: ["organizer", "host"] } as
 export function needMeet(ctx: Pick<StaffCtx, "role">, action: keyof typeof MEET_CAN): void {
   if (!(MEET_CAN[action] as readonly string[]).includes(ctx.role)) throw new HttpError(403, "This role cannot do this. Please ask the Organizer.", "forbidden");
 }
-export const tzText = (min: number) => { const a = Math.abs(min); return `UTC${min < 0 ? "-" : "+"}${String(Math.floor(a / 60)).padStart(2, "0")}:${String(a % 60).padStart(2, "0")}`; };
+export const tzText = (tz: Tz) => tzLabel(tz);
 export const fingerprintOf = (v: unknown): Promise<string> => sha256Hex(canonical(v));
 
 export async function meetingOf(env: Env, societyId: string, id: string): Promise<MeetingRow> {
@@ -148,7 +149,7 @@ export async function quorumColsExist(env: Env): Promise<boolean> {
 }
 
 /** The weight of the people present now, from the final voter list pinned when the meeting opened. The total is the weight of every line of that list that may vote; the present weight is the weight of the lines of the people marked present in the linked session
- *  (a person is matched to a line by flat key and e-mail ID; a line counts once, and a person who matches no line adds nothing, so the figure can only be too low, never too high). Thousandths. A string is the plain reason there is no figure. */
+ *  (a person is matched to a line by flat key and email address; a line counts once, and a person who matches no line adds nothing, so the figure can only be too low, never too high). Thousandths. A string is the plain reason there is no figure. */
 async function weightedCounts(env: Env, society: SocietyRow, m: MeetingRow): Promise<{ eligible: number; present: number } | string> {
   if (!m.quorum_pub_id) return MSG.weightNoPin;
   const pub = await env.DB.prepare("SELECT weight_mode FROM publications WHERE id = ? AND society_id = ? AND kind = 'frozen'").bind(m.quorum_pub_id, society.id).first<{ weight_mode: "equal" | "unequal" }>();
@@ -228,14 +229,14 @@ export const noQuorumNext = (rule: RuleRow | null) => ({
   ],
 });
 
-export const viewMeeting = (m: MeetingRow, tz: number) => ({
+export const viewMeeting = (m: MeetingRow, tz: Tz) => ({
   id: m.id, number: m.number, title: m.title, type: m.meeting_type, typeText: TYPE_WORDS[m.meeting_type], startsAt: msToLocal(m.starts_at, tz), timeZone: tzText(tz), place: m.place,
   mode: m.mode, modeText: MODE_WORDS[m.mode], status: m.status, statusText: STATUS_WORDS[m.status], visibility: m.visibility, attendanceSessionId: m.attendance_session_id,
   noticeVersion: m.notice_version, openedAt: m.opened_at, closedAt: m.closed_at,
   sitting: m.sitting ?? 1, sittingText: `Sitting ${m.sitting ?? 1}`, adjournedTo: m.adjourned_to ? msToLocal(m.adjourned_to, tz) : null,
 });
 export const ROLE_WORDS: Record<string, string> = { chair: "Chair", secretary: "Secretary", timekeeper: "Timekeeper", observer: "Observer", validated_by: "Validated by", supervised_by: "Supervised by" };
-/** A named person of a meeting. The Organizer sees the name and e-mail ID; a co-organizer sees them masked. */
+/** A named person of a meeting. The Organizer sees the name and email address; a co-organizer sees them masked. */
 export const viewPerson = (p: PersonRow, full: boolean) => ({ role: p.role, roleText: ROLE_WORDS[p.role] ?? p.role, name: full ? p.name : maskName(p.name), email: full ? p.email : maskEmail(p.email), addedAt: p.added_at });
 export const viewItem = (i: ItemRow, n: number) => ({ id: i.id, n, title: i.title, note: i.note, kind: i.kind, kindText: i.kind === "decision" ? "For decision" : "For information", minutes: i.minutes });
 

@@ -136,7 +136,7 @@ describe("paper ballots and the attendance link", () => {
   async function mixed(extra: Record<string, unknown> = {}) { const b = await base({ voters: 8 }); const w = await draft(b, { mode: "mixed", body: extra }); await toVoting(w); return { w, b }; }
   const find = async (w: World, jar: any, text: string) => (await w.h.call("GET", voterUrl(w, `/roll?find=${encodeURIComponent(text)}`), undefined, jar));
 
-  test("the returning officer or a counting agent gives a paper ballot; it counts as the voter's one vote", async () => {
+  test("the inspector of elections or a counting agent gives a paper ballot; it counts as the voter's one vote", async () => {
     const { w } = await mixed(); const ro = await asMember(w, RO), observer = await asMember(w, OBSERVER), voter = await asMember(w, emailOf(2));
     const f = await find(w, ro, "A-108"); expect(f.json.people).toEqual([{ rollId: expect.any(Number), unit: "A-108", name: "Hari Sample", voted: false }]);
     const id = f.json.people[0].rollId; const issue = (jar: any, rollId: unknown = id) => w.h.call("POST", voterUrl(w, "/paper/issue"), { rollId }, jar);

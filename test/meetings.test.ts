@@ -27,7 +27,7 @@ async function world(n = 4, opts: Partial<Env> = {}) {
 type W = Awaited<ReturnType<typeof world>>;
 const need = (r: { status: number; json: any; text: string }, status: number) => { if (r.status !== status) throw new Error(`expected ${status}, got ${r.status}: ${r.text.slice(0, 300)}`); return r.json; };
 const rule = (w: W, type = "annual", days = 21, pct = 50, more: Record<string, unknown> = {}) => w.h.call("PUT", `${w.base}/rules/${type}`, { noticeDays: days, quorumPercent: pct, clause: "Bylaw 12", adjournClause: "Meet again after seven days, at the same time and place.", ...more }, w.jar);
-const meeting = (w: W, o: Record<string, unknown> = {}) => w.h.call("POST", w.base, { title: "Annual General Meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person", ...o }, w.jar);
+const meeting = (w: W, o: Record<string, unknown> = {}) => w.h.call("POST", w.base, { title: "Annual meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person", ...o }, w.jar);
 const item = (w: W, mid: string, o: Record<string, unknown>) => w.h.call("POST", `${w.base}/${mid}/agenda`, o, w.jar);
 const CHAIR = { name: "Mr Chair Person", email: "chair@sample.example" }, SECRETARY = { name: "Ms Secretary Person", email: "secretary@sample.example" };
 const COUNTER = [{ name: "Mr Counter One", email: "counter1@sample.example" }];
@@ -43,7 +43,7 @@ async function noticed(w: W, o: { days?: number; pct?: number; startsAt?: string
   need(await rule(w, o.type ?? "annual", o.days ?? 21, o.pct ?? 50), 200);
   let aid: string | null = null;
   if (o.link !== false) aid = need(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions`, { title: "Annual meeting", startsAt: o.startsAt ?? "2026-12-05T18:00", place: "Club house", mode: "in_person" }, w.jar), 201).session.id;
-  const m = need(await meeting(w, { startsAt: o.startsAt ?? "2026-12-05T18:00", type: o.type ?? "annual", title: o.title ?? "Annual General Meeting", visibility: o.visibility ?? "private", ...(aid ? { attendanceSessionId: aid } : {}) }), 201).meeting;
+  const m = need(await meeting(w, { startsAt: o.startsAt ?? "2026-12-05T18:00", type: o.type ?? "annual", title: o.title ?? "Annual meeting", visibility: o.visibility ?? "private", ...(aid ? { attendanceSessionId: aid } : {}) }), 201).meeting;
   const items: string[] = [];
   for (const it of [{ title: "Welcome and apologies", kind: "information", minutes: 5 }, { title: "Approve the budget", kind: "decision", minutes: 20, note: "Budget paper circulated with the notice." }, { title: "Elect the committee", kind: "decision", minutes: 30 }])
     items.push(need(await item(w, m.id, it), 201).agenda.at(-1).id);
@@ -86,7 +86,7 @@ describe("a meeting and its agenda", () => {
     expect((await w.h.call("POST", w.base, { title: "x", type: "annual", startsAt: "2026-12-05T18:00", mode: "online" }, w.jar)).status).toBe(400);
     for (const bad of [{ type: "weekly" }, { mode: "mixed" }, { startsAt: "soon" }, { title: "Call 9876543210" }, { visibility: "world" }]) expect((await meeting(w, bad)).status, JSON.stringify(bad)).toBe(400);
     expect((await meeting(w, {})).status).toBe(201);
-    expect((await w.h.call("POST", w.base, { title: "Annual General Meeting", type: "annual", startsAt: "2026-12-05T18:00", mode: "online" }, w.coJar)).status).toBe(403);
+    expect((await w.h.call("POST", w.base, { title: "Annual meeting", type: "annual", startsAt: "2026-12-05T18:00", mode: "online" }, w.coJar)).status).toBe(403);
     const two = need(await meeting(w, { title: "Special meeting on repairs", type: "special" }), 201).meeting;
     expect(two).toMatchObject({ number: 2, status: "draft", visibility: "private", typeText: "Special meeting", startsAt: "2026-12-05T18:00", timeZone: "UTC+05:30" });
     const list = (await w.h.call("GET", w.base, undefined, w.coJar)).json.meetings;
@@ -273,7 +273,7 @@ describe("officers, opening and the run of the meeting", () => {
     expect((await w.h.call("POST", `${w.base}/${m.mid}/open`, {}, w.jar)).json.code).toBe("not_noticed");
     const shown = (await w.h.call("GET", `${w.base}/${m.mid}`, undefined, w.coJar)).json;
     expect(shown.meeting.status).toBe("open"); expect(shown.events[0].kind).toBe("opened");
-    // an Organizer sees the officers' e-mail IDs; a co-organizer sees them masked
+    // an Organizer sees the officers' email addresses; a co-organizer sees them masked
     const full = (await w.h.call("GET", `${w.base}/${m.mid}`, undefined, w.jar)).json.people.find((p: any) => p.role === "chair");
     expect(full.email).toBe("chair@sample.example");
     const masked = shown.people.find((p: any) => p.role === "chair");
@@ -513,7 +513,7 @@ describe("minutes (CP-221 to CP-224)", () => {
     need(await w.h.call("POST", `${w.base}/${m2}/notice`, {}, w.jar), 201);
     return { m1: m1.mid, m2 };
   }
-  const BODY = "Minutes of the Annual General Meeting.\n\nPresent: 3 members. The budget was approved by 3 votes to 0.\n\n\n\nThe meeting closed.";
+  const BODY = "Minutes of the annual meeting.\n\nPresent: 3 members. The budget was approved by 3 votes to 0.\n\n\n\nThe meeting closed.";
 
   test("minutes are drafts until a later meeting approves them; an AI draft must first be accepted by a person", async () => {
     const w = await world(4);
@@ -528,7 +528,7 @@ describe("minutes (CP-221 to CP-224)", () => {
       expect((await w.h.call("POST", `${w.base}/${m1}/minutes`, bad, w.jar)).status, JSON.stringify(bad)).toBe(400);
     const d = need(await w.h.call("POST", `${w.base}/${m1}/minutes`, { body: BODY, source: "ai" }, w.coJar), 201).minutes;
     expect(d).toMatchObject({ version: 1, source: "ai", status: "draft", sourceText: "Written by an AI helper", statusText: "Draft written by an AI helper, not yet accepted by a person" });
-    expect(d.body).toBe("Minutes of the Annual General Meeting.\n\nPresent: 3 members. The budget was approved by 3 votes to 0.\n\nThe meeting closed."); // paragraphs kept, blank lines squeezed
+    expect(d.body).toBe("Minutes of the annual meeting.\n\nPresent: 3 members. The budget was approved by 3 votes to 0.\n\nThe meeting closed."); // paragraphs kept, blank lines squeezed
     expect(d.fingerprint).toBe(await sha256Hex(canonical({ meeting: m1, version: 1, body: d.body, source: "ai" })));
     const approve = (id: string, b: any, jar: Jar = w.jar) => w.h.call("POST", `${w.base}/${m1}/minutes/${id}/approve`, b, jar);
     expect((await approve(d.id, { approvedInMeetingId: m2 })).json.code).toBe("need_accept");
@@ -644,12 +644,12 @@ describe("the end of the meeting: names, report and the public page", () => {
     expect((await pub("")).json.meetings).toEqual([]); // private: not listed
     expect((await pub(`/${m.mid}`)).status).toBe(404);
     need(await w.h.call("PATCH", `${w.base}/${m.mid}`, { visibility: "notice" }, w.jar), 200);
-    const list = await pub(""); expect(list.json.meetings.length).toBe(1); expect(list.json.meetings[0]).toMatchObject({ title: "Annual General Meeting", status: "open", statusText: "Open" });
+    const list = await pub(""); expect(list.json.meetings.length).toBe(1); expect(list.json.meetings[0]).toMatchObject({ title: "Annual meeting", status: "open", statusText: "Open" });
     expect(list.headers.get("x-robots-tag")).toBe("noindex");
     const n = await pub(`/${m.mid}`); expect(n.status).toBe(200);
     expect(n.json.agenda.length).toBe(3); expect(n.json.notice).toMatchObject({ version: 1, requiredDays: 21 }); expect(n.json.decisions).toBeUndefined(); expect(n.json.minutes).toBeUndefined();
     expect(n.headers.get("x-robots-tag")).toBe("noindex");
-    // the whole meeting: decisions and approved minutes, still with no name, e-mail ID, flat or id of a person
+    // the whole meeting: decisions and approved minutes, still with no name, email address, flat or id of a person
     need(await w.h.call("POST", `${w.base}/${m.mid}/close`, {}, w.jar), 200);
     need(await w.h.call("PATCH", `${w.base}/${m.mid}`, { visibility: "all" }, w.jar), 200);
     const all = (await pub(`/${m.mid}`)).json;
@@ -675,7 +675,7 @@ describe("the end of the meeting: names, report and the public page", () => {
 
   test("the calendar file is a valid event with the notice's time, escaped and folded; cancelled meetings say so", async () => {
     const w = await world(3); need(await rule(w), 200);
-    const title = "Annual General Meeting, budget; elections, repair fund; and the accounts for 2026".slice(0, 80);
+    const title = "Annual meeting, budget; elections, repair fund; and the accounts for 2026".slice(0, 80);
     const mid = need(await meeting(w, { title, visibility: "notice", place: "Club house, Block A" }), 201).meeting.id;
     need(await item(w, mid, { title: "Welcome", kind: "information", minutes: 10 }), 201); need(await item(w, mid, { title: "Budget", kind: "decision", minutes: 20 }), 201);
     need(await w.h.call("POST", `${w.base}/${mid}/notice`, {}, w.jar), 201);
@@ -686,7 +686,7 @@ describe("the end of the meeting: names, report and the public page", () => {
     const flat = r.text.replace(/\r\n /g, "");
     expect(flat).toContain("BEGIN:VCALENDAR\r\nVERSION:2.0"); expect(flat).toContain(`UID:${mid}@townhall-records.com`);
     expect(flat).toContain("DTSTART:20261205T123000Z"); expect(flat).toContain("DTEND:20261205T130000Z"); // 18:00 India time, 30 minutes of agenda
-    expect(flat).toContain("SUMMARY:Annual General Meeting\\, budget\\; elections\\, repair fund\\;"); expect(flat).toContain("LOCATION:Club house\\, Block A");
+    expect(flat).toContain("SUMMARY:Annual meeting\\, budget\\; elections\\, repair fund\\;"); expect(flat).toContain("LOCATION:Club house\\, Block A");
     expect(flat).toContain("STATUS:CONFIRMED"); expect(flat).toContain("SEQUENCE:1"); expect(flat).toContain("2. Budget (for decision)");
     expect((await w.h.call("GET", `${w.base}/${mid}/calendar.ics`, undefined, w.coJar)).status).toBe(200);
     need(await w.h.call("POST", `${w.base}/${mid}/cancel`, { reason: "Not needed" }, w.jar), 200);
@@ -777,7 +777,7 @@ describe("access, boundaries and erasure", () => {
 
   test("a list made only for attendance from an uploaded sheet never gets Meetings, even when Meetings is switched on", async () => {
     const h = await makeHarness({ MEETINGS_ENABLED: "1" }); const jar = await h.staff("organizer@sample.example");
-    const up = await h.call("POST", "/api/attendance/rosters", { title: "Sheet list", format: "paste", text: "Unit / House / Member ID,Name,E-mail\nA-1,Asha,asha@sample.example\n", country: "India" }, jar);
+    const up = await h.call("POST", "/api/attendance/rosters", { title: "Sheet list", format: "paste", text: "Unit / House / Member ID,Name,Email\nA-1,Asha,asha@sample.example\n", country: "India" }, jar);
     expect(up.status).toBe(201);
     const id = up.json.list.id as string, slug = String(up.json.list.link).replace("/v/", "");
     for (const [method, path, body] of [["GET", `/api/lists/${id}/meetings`], ["GET", `/api/lists/${id}/meetings/rules`], ["POST", `/api/lists/${id}/meetings`, { title: "x" }], ["GET", `/api/v/${slug}/meetings`]] as const) {

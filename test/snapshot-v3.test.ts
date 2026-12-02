@@ -226,7 +226,7 @@ describe("snapshot version 3: who may ask, and the refusals", () => {
     const gone = await e.v3(again); expect([gone.status, gone.json.code]).toEqual([410, "erased"]); refusedSeesNothing(gone);
   });
 
-  test("audit and rate limit: one signed line per issue (counts and the version, no names, no e-mail IDs); version 3 and version 1 share the hourly limit of the list", async () => {
+  test("audit and rate limit: one signed line per issue (counts and the version, no names, no email addresses); version 3 and version 1 share the hourly limit of the list", async () => {
     const w = await world();
     const r = await w.v3(); expect(r.status).toBe(200);
     const lastLine = () => (w.h.raw.query("SELECT entry_json FROM audit_entries WHERE type = 'snapshot.issued' ORDER BY seq DESC LIMIT 1").get() as { entry_json: string }).entry_json;

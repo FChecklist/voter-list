@@ -45,7 +45,7 @@ export async function eraseList(ctx: StaffCtx, input: { confirm?: string }) {
     db.prepare("UPDATE voter_events SET before_json = NULL, after_json = NULL, actor_email = '(erased)' WHERE society_id = ?").bind(sid),
     db.prepare("DELETE FROM mail_outbox WHERE to_addr IN (SELECT email FROM voters WHERE society_id = ?)").bind(sid), // notes mailed to voters carry their reason text
     // the Meetings tables, children first; their append-only triggers allow this only because erased_at is set above, in this same batch
-    // the signing of results (migration 0027): the e-mailed links of the signers go first (they are mail to people who may not be voters), then the tables, children first; before 0027 these do not exist, and erasing must still work
+    // the signing of results (migration 0027): the emailed links of the signers go first (they are mail to people who may not be voters), then the tables, children first; before 0027 these do not exist, and erasing must still work
     ...(signTables ? [
       db.prepare("DELETE FROM mail_outbox WHERE kind = 'sign-invite' AND to_addr IN (SELECT person FROM mtg_sign_invitations WHERE society_id = ?)").bind(sid),
       ...["mtg_sign_declines", "mtg_sign_rows", "mtg_sign_invitations", "mtg_sign_requests"].map((t) => db.prepare(`DELETE FROM ${t} WHERE society_id = ?`).bind(sid)),
@@ -58,7 +58,7 @@ export async function eraseList(ctx: StaffCtx, input: { confirm?: string }) {
     db.prepare("DELETE FROM mtg_interests WHERE society_id = ?").bind(sid),
     db.prepare("DELETE FROM mtg_motions WHERE society_id = ?").bind(sid),
     ...(signTables ? [db.prepare("DELETE FROM mtg_result_versions WHERE society_id = ?").bind(sid)] : []), // after the motions and results: deleting them bumps the counter
-    // minutes circulation and signing (migration 0030): the e-mailed links go first, then the tables, children first, before the minutes they point at; the text counter last (deleting the minutes bumps it)
+    // minutes circulation and signing (migration 0030): the emailed links go first, then the tables, children first, before the minutes they point at; the text counter last (deleting the minutes bumps it)
     ...(minTables ? [
       db.prepare("DELETE FROM mail_outbox WHERE kind = 'sign-minutes' AND to_addr IN (SELECT person FROM mtg_msign_invitations WHERE society_id = ?)").bind(sid),
       ...["mtg_msign_declines", "mtg_msign_rows", "mtg_msign_invitations", "mtg_msign_requests", "mtg_minutes_recipients"].map((t) => db.prepare(`DELETE FROM ${t} WHERE society_id = ?`).bind(sid)),
@@ -78,7 +78,7 @@ export async function eraseList(ctx: StaffCtx, input: { confirm?: string }) {
     db.prepare("DELETE FROM att_sessions WHERE society_id = ?").bind(sid),
     // Elections: everything that names a person or holds a vote goes; the election's own rules, posts and public trail stay (they hold no personal data)
     ...["el_ballots", "el_receipts", "el_voted", "el_proxy_voted", "el_tickets", "el_codes", "el_challenges", "el_nominations", "el_officials", "el_counts"].map((t) => db.prepare(`DELETE FROM ${t} WHERE election_id IN (SELECT id FROM el_elections WHERE society_id = ?)`).bind(sid)),
-    // the signing of election results (migration 0029): the e-mailed links of the signers go first, then the tables, children first (the version counter last: deleting the counts and nominations above bumps it); before 0029 these do not exist, and erasing must still work
+    // the signing of election results (migration 0029): the emailed links of the signers go first, then the tables, children first (the version counter last: deleting the counts and nominations above bumps it); before 0029 these do not exist, and erasing must still work
     ...(elSignTables ? [
       db.prepare("DELETE FROM mail_outbox WHERE kind = 'sign-invite' AND to_addr IN (SELECT person FROM el_sign_invitations WHERE society_id = ?)").bind(sid),
       ...["el_sign_declines", "el_sign_rows", "el_sign_invitations", "el_sign_requests", "el_sign_rules", "el_sign_versions"].map((t) => db.prepare(`DELETE FROM ${t} WHERE society_id = ?`).bind(sid)),

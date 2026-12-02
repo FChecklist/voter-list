@@ -8,7 +8,7 @@ import { ruleOf } from "./model";
 import { runChecks } from "./checks";
 import { usedDocBytes } from "./proxy-tables";
 import { buildRoll, enrolOpen, getVoter, onList, ownedOf, settingsOf, type Owned, type SocietyRow, type VoterRow } from "./store";
-import { capLabel, cleanEmail, cleanMobile, cleanName, squeeze, unitDisplay, unitKey, parseCapacity, type Capacity } from "./text";
+import { formatPhone, capLabel, cleanEmail, cleanMobile, cleanName, squeeze, unitDisplay, unitKey, parseCapacity, type Capacity } from "./text";
 import { scanPublic } from "./vendor/masking";
 import { sha256Hex } from "./vendor/crypto";
 
@@ -58,7 +58,7 @@ export function checkOwned(society: SocietyRow, input: RecordInput, cur?: VoterR
   const unit = unitDisplay(String(unitRaw)); const uk = unitKey(unit);
   if (!uk || unit.length > 40) throw new HttpError(400, "Please type the Unit / House / Member ID (up to 40 characters).");
   if (!/^[A-Za-z0-9][A-Za-z0-9 \-\/.,#()]*$/.test(unit) || (unit.match(/[A-Za-z]{3,}/g) ?? []).length > 2) throw new HttpError(400, "Please type only the unit or house number, such as A-101 or Tower 2, 304.", "bad_unit");
-  if (looksPrivate(unit) && !(cur && uk === cur.unit_key)) throw new HttpError(400, "That ID looks like a phone number or an e-mail ID. Please check it and type the unit, house or member ID instead.");
+  if (looksPrivate(unit) && !(cur && uk === cur.unit_key)) throw new HttpError(400, "That ID looks like a phone number or an email address. Please check it and type the unit, house or member ID instead.");
   const nm = cleanName(input.name !== undefined ? String(input.name) : cur?.name ?? "").value;
   if (nm.length < 2 || nm.length > 120) throw new HttpError(400, "Please type the full name (2 to 120 letters).");
   const mb = cleanMobile(input.mobile !== undefined ? String(input.mobile) : cur?.mobile ?? "", society.country);
@@ -66,7 +66,7 @@ export function checkOwned(society: SocietyRow, input: RecordInput, cur?: VoterR
   const capRaw = input.capacity !== undefined ? String(input.capacity) : cur?.capacity ?? "";
   const cap = parseCapacity(capRaw);
   if (!cap) throw new HttpError(400, "Please choose how you are connected to this home.");
-  if (!rule.capacities.includes(cap)) throw new HttpError(400, cap === "Proxy" ? "On this list the owner or tenant enrols in person. Please choose that role instead." : `This list is for: ${rule.capacities.map(capLabel).join(", ")}.`, "capacity_not_allowed");
+  if (!rule.capacities.includes(cap)) throw new HttpError(400, cap === "Proxy" ? "On this list the owner or tenant enrolls in person. Please choose that role instead." : `This list is for: ${rule.capacities.map(capLabel).join(", ")}.`, "capacity_not_allowed");
   let proxyFor = "";
   if (cap === "Proxy") {
     proxyFor = cleanName(input.proxyFor !== undefined ? String(input.proxyFor) : cur?.proxy_for ?? "").value;
@@ -77,7 +77,7 @@ export function checkOwned(society: SocietyRow, input: RecordInput, cur?: VoterR
 
 // ------------------------------------------------------------------------------------------------------------------ the voter's session
 export interface VoterCtx { env: Env; now: number; email: string; society: SocietyRow }
-const open = (c: VoterCtx) => { if (!enrolOpen(c.society, c.now)) throw new HttpError(409, c.society.phase === "frozen" ? "This list is final now, so details can no longer be changed." : "Enrolment has closed for this list, so details can no longer be changed.", "closed"); };
+const open = (c: VoterCtx) => { if (!enrolOpen(c.society, c.now)) throw new HttpError(409, c.society.phase === "frozen" ? "This list is final now, so details can no longer be changed." : "Enrollment has closed for this list, so details can no longer be changed.", "closed"); };
 async function ownRow(c: VoterCtx, id: string): Promise<VoterRow> {
   const v = await getVoter(c.env, c.society.id, id);
   if (!v || v.email.toLowerCase() !== c.email || v.status === "removed") throw new HttpError(404, "Not found.", "not_found");
@@ -105,7 +105,7 @@ export async function viewMine(c: VoterCtx, v: VoterRow) {
   }
   return {
     vote,
-    id: v.id, unit: v.unit, name: v.name, capacity: v.capacity, mobile: v.mobile, email: v.email, proxyFor: v.proxy_for, status: v.status, reason: v.status === "sent_back" ? v.reason : "",
+    id: v.id, unit: v.unit, name: v.name, capacity: v.capacity, mobile: v.mobile, mobileText: formatPhone(v.mobile, c.society.country), email: v.email, proxyFor: v.proxy_for, status: v.status, reason: v.status === "sent_back" ? v.reason : "",
     onTheList: !!live, whatIsOnTheList: live && v.status !== "approved" ? { name: live.name, capacity: live.capacity } : null, next: NEXT[v.status] ?? "",
     canEdit: enrolOpen(c.society, c.now) && v.status !== "removed", canWithdraw: ["invited", "draft", "submitted", "sent_back", "approved"].includes(v.status) && c.society.phase === "open" && !c.society.erased_at,
     docs: docs.map(docView), docsMax: MAX_DOCS, needsProxyLetter: v.capacity === "Proxy", revision: v.revision,
@@ -120,7 +120,7 @@ export async function myRecords(c: VoterCtx) {
 }
 
 export async function createRecord(c: VoterCtx, input: RecordInput) {
-  if (!cleanEmail(c.email).ok) throw new HttpError(400, "Please type the voter's e-mail ID. It is how they will see their record.");
+  if (!cleanEmail(c.email).ok) throw new HttpError(400, "Please type the voter's email address. It is how they will see their record.");
   open(c);
   await rateLimit(c.env, `rec-create:${c.society.id}:${c.email}`, 12, 86_400_000, c.now);
   const { unit, unitKey: uk, owned } = checkOwned(c.society, input);
@@ -128,7 +128,7 @@ export async function createRecord(c: VoterCtx, input: RecordInput) {
   const act = await voterActor(c.env, c.email);
   if (ex && ex.status !== "removed") throw new HttpError(409, "You already have a record for this home. It is shown below; please open it.", "exists");
   const active = (await c.env.DB.prepare("SELECT COUNT(*) AS n FROM voters WHERE society_id = ? AND email = ? AND status <> 'removed'").bind(c.society.id, c.email).first<{ n: number }>())?.n ?? 0;
-  if (active >= MAX_RECORDS_PER_PERSON) throw new HttpError(409, `One e-mail ID can enrol up to ${MAX_RECORDS_PER_PERSON} homes.`, "too_many");
+  if (active >= MAX_RECORDS_PER_PERSON) throw new HttpError(409, `One email address can enroll up to ${MAX_RECORDS_PER_PERSON} homes.`, "too_many");
   const all = (await c.env.DB.prepare("SELECT COUNT(*) AS n FROM voters WHERE society_id = ? AND status <> 'removed'").bind(c.society.id).first<{ n: number }>())?.n ?? 0;
   if (all >= 6000) throw new HttpError(409, "This list has reached its size limit of 6000 records. Please ask the Organizer.", "list_full");
   let id: string;

@@ -85,7 +85,7 @@ describe("VL-2 eligibility snapshot v1", () => {
     expect(check({ ...example.snapshot, snapshotVersion: 2 }, schema)).not.toEqual([]);
   });
 
-  test("tamper: one changed weight, flag, e-mail ID or version fails verification; so does a re-signing with another key", async () => {
+  test("tamper: one changed weight, flag, email address or version fails verification; so does a re-signing with another key", async () => {
     const w = await world();
     const s = (await w.snap("2026-12-15")).json;
     const clone = () => JSON.parse(JSON.stringify(s));

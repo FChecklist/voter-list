@@ -3,7 +3,11 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { literals } from "./wording.test";
-import { cleanMobile } from "../src/text";
+import { cleanMobile, formatPhone, parseDate, dateExample } from "../src/text";
+import { makeHarness, newList } from "./harness";
+import { msToLocal, offsetAt, usWhen, wallToMs, whenWords } from "../src/tz";
+import { localToMs } from "../src/lists";
+import { checkWindow } from "../src/meeting-window";
 import { fmtDate, fmtIso } from "../src/register";
 
 function walk(dir: string): string[] {
@@ -63,9 +67,12 @@ describe("US wording: nothing India-only in what a visitor reads", () => {
 });
 
 describe("US formats", () => {
-  test("the stored document type Society ID is shown as Association ID", () => {
-    expect(read("public/assets/ui.js")).toContain('t === "Society ID" ? "Association ID"');
+  test("stored document types stay as saved and are shown with US names (deed, closing statement, lease, HOA welcome letter)", () => {
+    const ui = read("public/assets/ui.js");
+    for (const [stored, shown] of [["Sale Deed or Share Certificate", "Deed or title"], ["Allotment or Possession Letter", "Closing statement"], ["Rent Agreement", "Lease"], ["Society ID", "HOA welcome letter"], ["Registration Paper", "Recorded document"]]) expect(ui).toContain(`"${stored}": "${shown}"`);
     expect(read("public/assets/voter.js")).toContain("window.VL.docLabel(d)");
+    expect(read("src/records.ts")).toContain('"Society ID"'); // the stored value is still accepted: the database allows only those words
+    const hi = read(HINDI); for (const shown of ["Deed or title", "Closing statement", "Lease", "HOA welcome letter", "Recorded document"]) expect(hi).toContain(`"${shown}":`);
   });
   test("a date reads Dec 5, 2026", () => {
     expect(fmtIso("2026-12-05")).toBe("Dec 5, 2026");
@@ -100,5 +107,170 @@ describe("US dollars only: no price in rupees, and no price figure invented", ()
     const o = read("src/orders.ts");
     expect(o).toContain('currency: "INR"');
     expect(o).toContain("No price is set");
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// 0.27.0 (audit B of PR 33): words, dates, phone numbers and time zones that a US visitor meets.
+const BANNED = /(\bsociet(y|ies)\b|\bflats?\b|\breturning officers?\b|\be-mail\b|\bAnnual General Meeting\b|\benrol(ment)?\b|\bcut-off\b|\borganis(e|ed|ing)\b|\bauthoris(e|ed)\b|\bmobile numbers?\b)/i;
+const BANNED_RE = BANNED;
+
+function allowedBanned(file: string, text: string): boolean {
+  if (SQL.test(text)) return true;                                                       // SQL names the real table societies / society_id
+  if (/^[A-Za-z_.]+$/.test(text) && !/^(Mobile|Flat|Flats)$/.test(text)) return true;    // a key, an error code (enrolment.closed), a stored value or a header alias
+  if (text === "Society ID") return true;                                                // the stored document type (the database allows only this word); pages show "HOA welcome letter"
+  if (file === "src/synthetic.ts" || file === "src/orders.ts") return true;             // invented sample rows; the payment slot is off and untouched
+  if (file === "src/lists.ts" && /^(RWA|AOA|Co-operative society|India)$/.test(text)) return true; // stored kind values
+  if (/^src\/(text|attendance)\.ts$/.test(file) && /India/.test(text)) return true;      // the India branch for lists that really are in India
+  if (/societ|society/.test(text) && /\$\{[^}]*society/.test(text) && !BANNED_RE.test(text.replace(/\$\{[^}]*\}/g, " "))) return true; // ${society.name} is code, not words
+  return false;
+}
+
+describe("US wording 0.27.0: the words audit B found", () => {
+  const files = [...walk("src"), ...walk("public/assets")].filter((f) => /\.(js|ts)$/.test(f) && f.replace(/\\/g, "/") !== HINDI);
+  test("no visitor-facing sentence says society, flat, returning officer, e-mail, Annual General Meeting, enrol, cut-off, organise, authorise or mobile number", () => {
+    const bad: string[] = [];
+    for (const f of files) for (const t of literals(read(f))) { const visible = t.replace(/\$\{[^}]*\}/g, " "); if (BANNED_RE.test(visible) && !allowedBanned(f.replace(/\\/g, "/"), t)) bad.push(`${f}: ${t.slice(0, 100)}`); }
+    expect(bad).toEqual([]);
+  });
+  test("the HTML pages carry none of them either", () => {
+    for (const f of walk("public").filter((x) => x.endsWith(".html"))) expect(BANNED_RE.test(read(f).replace(/<script[\s\S]*?<\/script>/g, "")), f).toBe(false);
+  });
+  test("the Hindi file: no English key uses the banned words, and none carries the old document names", () => {
+    const win: any = {}; new Function("window", read(HINDI))(win);
+    const keys = Object.keys(win.VL_LANGS.hi.words);
+    expect(keys.filter((k) => BANNED_RE.test(k))).toEqual([]);
+    for (const old of ["Sale Deed or Share Certificate", "Allotment or Possession Letter", "Rent Agreement", "Association ID", "Society ID", "Registration Paper"]) expect(keys).not.toContain(old);
+    for (const [re] of win.VL_LANGS.hi.patterns) expect(BANNED_RE.test(re.source), String(re)).toBe(false);
+  });
+  test("the language picker shows only for an India list or ?lang=hi (or a visitor already reading Hindi)", () => {
+    const i = read("public/assets/i18n.js");
+    expect(i).toContain('get("lang")');
+    expect(i).toContain("if (!showPicker) return;");
+    expect(i).toContain('c === "India"');
+    expect(read("public/assets/voter.js")).toContain("window.VL.listCountry(S.info.country)");
+    expect(read("public/assets/organizer.js")).toContain("window.VL.listCountry(");
+  });
+  test("inspector of elections and annual meeting are what a US visitor reads", () => {
+    expect(read("src/election-messages.ts")).toContain("inspector of elections");
+    expect(read("src/meeting-core.ts") + read("src/meetings.ts") + read("public/assets/organizer-work.js")).toMatch(/[Aa]nnual meeting/);
+  });
+});
+
+describe("US dates: a list reads month/day/year, an India list day-first, and nothing is flipped silently", () => {
+  test("12/05/2026 is December 5 on a US list and May 12 on an India list", () => {
+    expect(parseDate("12/05/2026", "United States")).toBe("2026-12-05");
+    expect(parseDate("12/05/2026", "India")).toBe("2026-05-12");
+    expect(parseDate("3/15/2026", "United States")).toBe("2026-03-15");
+    expect(parseDate("12/31/2026", "United States")).toBe("2026-12-31");
+    expect(parseDate("31/12/2026", "United States")).toBeUndefined();   // there is no month 31: refused, never flipped
+    expect(parseDate("15/03/2026", "India")).toBe("2026-03-15");
+  });
+  test("ISO and written months work for every country, including an unknown one", () => {
+    for (const c of ["United States", "India", "Other", undefined, null]) {
+      expect(parseDate("2026-12-05", c as never)).toBe("2026-12-05");
+      expect(parseDate("Dec 5, 2026", c as never)).toBe("2026-12-05");
+      expect(parseDate("December 5, 2026", c as never)).toBe("2026-12-05");
+    }
+  });
+  test("an unknown country gets no numeric guess: 12/05/2026 is refused with no country", () => {
+    expect(parseDate("12/05/2026")).toBeUndefined();
+    expect(parseDate("12/05/2026", "Other")).toBeUndefined();
+    expect(parseDate("12/05/2026", null)).toBeUndefined();
+  });
+  test("the example a person is shown matches the order", () => {
+    expect(dateExample("United States")).toContain("11/15/2026");
+    expect(dateExample("India")).toContain("15/11/2026");
+    expect(read("src/xlsx.ts")).toContain("month/day/year, for example 12/31/2026");
+  });
+  test("a sheet row on a US list reads its dues date as month/day/year", async () => {
+    const { parseUpload } = await import("../src/importer");
+    const csv = "Unit / House / Member ID,Name,Phone,Email,Dues paid on" + String.fromCharCode(10) + "A-1,Ann Lee,4155550134,ann@sample.example,12/05/2026" + String.fromCharCode(10);
+    const us = await parseUpload({ format: "csv", text: csv }, { country: "United States" } as never).catch((e) => e);
+    const text = JSON.stringify(us);
+    expect(text).toContain("2026-12-05");
+  });
+});
+
+describe("US phone numbers: ten digits, with or without +1, printed (415) 555-0134", () => {
+  test("accepted and refused", () => {
+    expect(cleanMobile("(415) 555-0134", "United States")).toMatchObject({ value: "4155550134", ok: true });
+    expect(cleanMobile("+1 415 555 0134", "United States")).toMatchObject({ value: "4155550134", ok: true });
+    expect(cleanMobile("415-555-013", "United States").ok).toBe(false);        // nine digits
+    expect(cleanMobile("98765 43210 12", "United States").ok).toBe(false);     // eleven digits that do not start with 1
+    expect(cleanMobile("4155550134", "United States").mended).toBe(false);
+  });
+  test("printed", () => {
+    expect(formatPhone("4155550134", "United States")).toBe("(415) 555-0134");
+    expect(formatPhone("9876543210", "India")).toBe("9876543210");
+    expect(formatPhone("12345", "United States")).toBe("12345");
+  });
+});
+
+describe("US time zones: a list keeps an IANA zone and every date is worked out for its own day (daylight saving)", () => {
+  const CHI = "America/Chicago";
+  test("the offset is -360 minutes in December and -300 in July, and a wall time maps to the right instant", () => {
+    expect(offsetAt(CHI, Date.UTC(2026, 11, 5, 12))).toBe(-360);
+    expect(offsetAt(CHI, Date.UTC(2026, 6, 15, 12))).toBe(-300);
+    expect(wallToMs(2026, 12, 5, 18, 0, CHI)).toBe(Date.UTC(2026, 11, 6, 0, 0));    // 6:00 PM CST = midnight UTC
+    expect(wallToMs(2026, 7, 15, 18, 0, CHI)).toBe(Date.UTC(2026, 6, 15, 23, 0));   // 6:00 PM CDT = 11 PM UTC
+    expect(localToMs("2026-07-15T18:00", CHI)).toBe(Date.UTC(2026, 6, 15, 23, 0));
+    expect(msToLocal(Date.UTC(2026, 6, 15, 23, 0), CHI)).toBe("2026-07-15T18:00");
+  });
+  test("the days of the change: a time that does not exist moves forward, a time that happens twice is the first", () => {
+    expect(wallToMs(2026, 3, 8, 2, 30, CHI)).toBe(Date.UTC(2026, 2, 8, 8, 30));     // 2:30 AM does not exist on March 8, 2026: read as 3:30 AM CDT
+    expect(wallToMs(2026, 11, 1, 1, 30, CHI)).toBe(Date.UTC(2026, 10, 1, 6, 30));   // 1:30 AM happens twice: the first one (CDT)
+  });
+  test("an older list that only has a number of minutes still works exactly as before", () => {
+    expect(wallToMs(2026, 12, 5, 18, 0, 330)).toBe(Date.UTC(2026, 11, 5, 12, 30));
+    expect(msToLocal(Date.UTC(2026, 11, 5, 12, 30), 330)).toBe("2026-12-05T18:00");
+    expect(whenWords(Date.UTC(2026, 11, 5, 12, 30), 330)).toBe("2026-12-05 18:00 (UTC+05:30)");
+  });
+  test("messages read like a US person writes: Dec 5, 2026, 6:00 PM CST, and Jul 15, 2026, 6:00 PM CDT", () => {
+    expect(usWhen(Date.UTC(2026, 11, 6, 0, 0), CHI)).toBe("Dec 5, 2026, 6:00 PM CST");
+    expect(usWhen(Date.UTC(2026, 6, 15, 23, 0), CHI)).toBe("Jul 15, 2026, 6:00 PM CDT");
+    expect(usWhen(Date.UTC(2026, 6, 15, 16, 0), "America/Los_Angeles")).toBe("Jul 15, 2026, 9:00 AM PDT");
+    expect(usWhen(Date.UTC(2026, 11, 5, 17, 5), "America/New_York")).toBe("Dec 5, 2026, 12:05 PM EST");
+  });
+  test("a list made in December with a July closing time: the zone name is saved, and the July time is daylight time", async () => {
+    const h = await makeHarness(); h.clock.now = Date.UTC(2026, 11, 1, 15, 0); // December 1, 2026
+    const { jar, sid } = await newList(h, { extra: { country: "United States", tzName: CHI, state: "Texas", kind: "HOA", cutoff: "2027-07-15T18:00" } });
+    const o = await h.call("GET", `/api/lists/${sid}`, undefined, jar);
+    expect(o.json.list.tzName).toBe(CHI);
+    expect(o.json.list.cutoffAt).toBe(Date.UTC(2027, 6, 15, 23, 0));        // 6 PM in July is 11 PM UTC (CDT), not midnight (CST)
+    expect(o.json.list.cutoffLocal).toBe("2027-07-15T18:00");
+    const row = h.raw.query("SELECT tz_name, tz_offset_min FROM societies WHERE id = ?").get(sid) as { tz_name: string; tz_offset_min: number };
+    expect(row.tz_name).toBe(CHI); expect(row.tz_offset_min).toBe(-360);    // the number kept next to the name is the offset on the day the list was made
+  });
+  test("a US list sent with no zone gets the default US zone (never an India number); a bad zone is refused", async () => {
+    const h = await makeHarness();
+    const a = await newList(h, { extra: { country: "United States", state: "Texas", kind: "HOA" } });
+    const row = h.raw.query("SELECT tz_name, tz_offset_min FROM societies WHERE id = ?").get(a.sid) as { tz_name: string; tz_offset_min: number };
+    expect(row.tz_name).toBe("America/New_York"); expect(row.tz_offset_min).toBeLessThan(0);
+    const jar = await h.staff("other@sample.example");
+    const bad = await h.call("POST", "/api/lists", { name: "Sample Oaks HOA", kind: "HOA", country: "United States", tzName: "Mars/Olympus", regNo: "X-1", ruleCode: 4 }, jar);
+    expect(bad.status).toBe(400);
+  });
+  test("a refusal about a notice date is written in US style with the zone name; an older list keeps its own form", () => {
+    const now = Date.UTC(2026, 11, 1, 15, 0), startsAt = Date.UTC(2026, 11, 3, 15, 0);
+    const a = checkWindow({ minDays: 7, maxDays: null, dayType: null }, now, startsAt, "America/Chicago");
+    expect(a.ok).toBe(false); expect(a.ok ? "" : a.message).toContain("Dec 8, 2026, 9:00 AM CST");
+    const b = checkWindow({ minDays: 7, maxDays: null, dayType: "calendar" }, now, startsAt, "America/Chicago");
+    expect(b.ok ? "" : b.message).toContain("Dec 8, 2026");
+    const c = checkWindow({ minDays: 7, maxDays: null, dayType: null }, now, startsAt, 330);
+    expect(c.ok ? "" : c.message).toContain("2026-12-08 20:30 (UTC+05:30)");
+    expect(usWhen(Date.UTC(2026, 11, 8, 15, 0), "UTC")).toBe("Dec 8, 2026, 3:00 PM UTC");
+  });
+  test("the page sends the browser's zone name, not a number of minutes", () => {
+    expect(read("public/assets/organizer.js")).toContain("tzName: VL.browserZone()");
+    expect(read("public/assets/organizer.js")).not.toContain("getTimezoneOffset");
+    expect(read("public/assets/ui.js")).toContain("resolvedOptions().timeZone");
+    expect(read("public/assets/attendance.js")).toContain("tzName: VL.browserZone()");
+  });
+  test("the country list puts United States first", async () => {
+    const { COUNTRIES } = await import("../src/lists");
+    expect(COUNTRIES[0]).toBe("United States");
+    const { COUNTRY_TZ } = await import("../src/error-messages");
+    expect(Object.keys(COUNTRY_TZ)[0]).toBe("United States");
   });
 });

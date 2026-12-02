@@ -175,7 +175,7 @@ export async function memberVoteView(m: MemberCtx, meetingId: string, motionId: 
   const open = v.state === "open" && meeting.status === "open";
   return {
     motion: { n: x.number, text: x.text }, state: v.state, notSecret: true, notice: MSG.notSecret, choices: [...CHOICES],
-    howTo: "To vote, send choice (for, against or abstain) and understandsNotSecret: true. If this e-mail ID stands for more than one home, also send rollId. A vote is final.",
+    howTo: "To vote, send choice (for, against or abstain) and understandsNotSecret: true. If this email address stands for more than one home, also send rollId. A vote is final.",
     onList: homes.length > 0, canVoteNow: open, homes: homes.map((h) => ({ rollId: h.id, unit: pubUnit(h.unit), voted: mine.has(h.id), choice: mine.get(h.id) ?? null })),
   };
 }
@@ -195,7 +195,7 @@ export async function castVote(m: MemberCtx, meetingId: string, motionId: string
     if (!f) throw new HttpError(400, MSG.voteBadRoll, "bad_roll_id");
     line = f;
   } else if (homes.length > 1) throw new HttpError(400, MSG.voteWhich, "which_one");
-  // a person with a declared interest in this motion is kept out of its vote (the interest is recorded against the current list, so it is matched by home and e-mail ID)
+  // a person with a declared interest in this motion is kept out of its vote (the interest is recorded against the current list, so it is matched by home and email address)
   const roll = await rollOf({ env: m.env, society: m.society });
   const interested = (await m.env.DB.prepare("SELECT voter_id FROM mtg_interests WHERE motion_id = ?").bind(x.id).all<{ voter_id: string }>()).results.map((r) => r.voter_id);
   if (interested.some((id) => { const l = roll.get(id); return !!l && l.row.unitKey === line.unit_key && l.row.email.trim().toLowerCase() === line.email.trim().toLowerCase(); })) throw new HttpError(409, MSG.voteInterest, "interest");

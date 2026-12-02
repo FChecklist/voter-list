@@ -118,7 +118,7 @@ export async function listActions(ctx: StaffCtx, meetingId: string) {
   return { actions: (await actionsOfMeeting(ctx, m.id)).map((a) => viewAction(a, seesFull(ctx))) };
 }
 
-/** What someone will do after the meeting: the task, the owner, the date. The owner's e-mail ID stays with the Organizer and is masked for a co-organizer. */
+/** What someone will do after the meeting: the task, the owner, the date. The owner's email address stays with the Organizer and is masked for a co-organizer. */
 export async function addAction(ctx: StaffCtx, meetingId: string, raw: unknown) {
   needMeet(ctx, "meetRun"); notErased(ctx.society);
   const input = asInput(raw);

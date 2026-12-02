@@ -252,7 +252,7 @@ describe("secrecy is unchanged", () => {
     expect(cols(w, "el_proxy_voted")).toEqual(["by_pid", "election_id", "proxy_id", "roll_row_id", "voted_at"]);
     for (const t of ["el_ballots", "el_receipts"]) expect(() => w.h.raw.query(`SELECT rowid FROM ${t}`).all()).toThrow();
     expect(q(w, "PRAGMA foreign_key_list(el_proxy_voted)").map((f) => f.table)).toEqual(["el_elections"]);
-    // the day only, never an hour; no e-mail ID; the signed entry carries no proxy id, no principal and no ballot id
+    // the day only, never an hour; no email address; the signed entry carries no proxy id, no principal and no ballot id
     for (const r of q(w, "SELECT * FROM el_proxy_voted")) { expect(r.voted_at).toMatch(/^\d{4}-\d{2}-\d{2}$/); expect(JSON.stringify(r)).not.toContain("@"); }
     // the signed entries of the proxy votes are the same as an ordinary online vote's (see the describe about the signed trail); none of the ids is in any of them
     const entries = q(w, "SELECT entry_json FROM audit_entries WHERE type = 'election.vote_cast'").map((x) => x.entry_json as string); expect(entries).toHaveLength(3);

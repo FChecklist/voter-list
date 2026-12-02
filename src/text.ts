@@ -3,7 +3,7 @@
 
 export type Capacity = "Owner" | "Co-owner" | "Tenant" | "Proxy" | "Member";
 export const CAPACITIES: Capacity[] = ["Owner", "Co-owner", "Tenant", "Proxy", "Member"];
-/** What a person sees for a capacity (the owner's wording, 14 Nov 2026). The stored value stays "Owner"; only the words people read change, in the pages, lists, exports and e-mails. */
+/** What a person sees for a capacity (the owner's wording, 14 Nov 2026). The stored value stays "Owner"; only the words people read change, in the pages, lists, exports and emails. */
 export const CAPACITY_LABEL: Record<Capacity, string> = { Owner: "Owner / 1st Name in Registration", "Co-owner": "Co-owner", Tenant: "Tenant", Proxy: "Proxy", Member: "Member" };
 export const capLabel = (c: string | null | undefined): string => (c && (CAPACITY_LABEL as Record<string, string>)[c]) || c || "";
 
@@ -80,21 +80,28 @@ export function cleanMobile(s: string, country = "India"): Cleaned<string> {
     return { value: ok ? d : raw, ok, mended: ok && d !== raw, problem: ok ? undefined : "an Indian phone number has ten digits and starts with 6, 7, 8 or 9" };
   }
   if (country === "United States" && d.length === 11 && d.startsWith("1")) d = d.slice(1); // a +1 / 1 prefix is removed: a US number is its ten digits, area code first
+  if (country === "United States") { const ok = /^\d{10}$/.test(d); return { value: ok ? d : raw, ok, mended: ok && d !== raw, problem: ok ? undefined : "a US phone number has 10 digits, with the area code first, for example (415) 555-0134" }; }
   const ok = d.length >= 7 && d.length <= 15;
   return { value: ok ? d : raw, ok, mended: ok && d !== raw, problem: ok ? undefined : "a phone number has 7 to 15 digits" };
+}
+
+/** How a phone number is shown to people: a US number as (415) 555-0134; anything else as it is stored. */
+export function formatPhone(value: string, country?: string | null): string {
+  const m = country === "United States" ? /^(\d{3})(\d{3})(\d{4})$/.exec(value) : null;
+  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : value;
 }
 
 const EMAIL_RE = /^[a-z0-9._%+'\-]+@[a-z0-9\-]+(\.[a-z0-9\-]+)+$/i;
 export function cleanEmail(s: string): Cleaned<string> {
   const raw = squeeze(s);
   if (!raw) return { value: "", ok: false, mended: false, problem: "missing" };
-  if ((raw.match(/@/g) ?? []).length > 1) return { value: raw, ok: false, mended: false, problem: "two e-mail IDs in one box" };
+  if ((raw.match(/@/g) ?? []).length > 1) return { value: raw, ok: false, mended: false, problem: "two email addresses in one box" };
   // the trailing `/[.,;:]+$/` was a loop over the rest of the text for every character of a long run (quadratic); now one pass back from the end, and the length is tested before the pattern runs
   let v = raw.replace(/^mailto:/i, "").replace(/^<|>$/g, "");
   let end = v.length; while (end > 0 && ".,;:".includes(v[end - 1]!)) end--;
   v = v.slice(0, end).toLowerCase();
   const ok = v.length <= 120 && EMAIL_RE.test(v) && !v.includes("..") && !v.startsWith(".");
-  return { value: ok ? v : raw, ok, mended: ok && v !== raw, problem: ok ? undefined : "does not look like an e-mail ID" };
+  return { value: ok ? v : raw, ok, mended: ok && v !== raw, problem: ok ? undefined : "does not look like an email address" };
 }
 
 export function parseCapacity(s: string): Capacity | null {
@@ -132,14 +139,27 @@ export function parseWeight(s: unknown): number | null | undefined {
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const validDate = (y: number, m: number, d: number) => { const t = new Date(Date.UTC(y, m - 1, d)); return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d; };
 const iso = (y: number, m: number, d: number) => `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-/** ISO, dd/mm/yyyy (India reads day first), dd-mm-yy, '6 Nov 2026', '15 November 2026', '15-Nov-2026', '15 Nov 26', or an Excel serial. null = blank, undefined = not understood. */
-export function parseDate(s: unknown): string | null | undefined {
+const monthOf = (w: string): number => MONTHS.indexOf(w.slice(0, 3).toLowerCase()) + 1; // the first three letters decide, as before
+/** How a written number date such as 12/05/2026 is read for a list. A United States list reads month first, the other countries this product knows read day first. An unknown country has no order, so a number date there is refused rather than guessed. */
+export type DateOrder = "mdy" | "dmy" | null;
+export const dateOrderOf = (country?: string | null): DateOrder => (country === "United States" ? "mdy" : country && ["India", "Bangladesh", "Bhutan", "Nepal", "Sri Lanka", "Singapore", "United Arab Emirates", "United Kingdom"].includes(country) ? "dmy" : null);
+/** One example of the date format for a list, for messages and the template. */
+export const dateExample = (country?: string | null): string => (dateOrderOf(country) === "mdy" ? "11/15/2026 or 2026-11-15" : dateOrderOf(country) === "dmy" ? "15/11/2026 or 2026-11-15" : "2026-11-15 or Nov 15, 2026");
+/** ISO yyyy-mm-dd always; written months ("Dec 5, 2026", "December 5, 2026", "5 Dec 2026", "15-Nov-2026") always; numbers with / . - read month first for a United States list and day first for the countries that read day first (India and the others listed above); no country given = numbers refused. An Excel serial is read as before. null = blank, undefined = not understood. */
+export function parseDate(s: unknown, country?: string | null): string | null | undefined {
   const t = squeeze(undoSpreadsheetNumber(squeeze(s)));
   if (!t) return null;
+  const order = dateOrderOf(country);
   let m: RegExpExecArray | null;
+  const yr = (x: string) => (x.length === 2 ? 2000 + +x : +x);
   if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t))) return validDate(+m[1]!, +m[2]!, +m[3]!) ? iso(+m[1]!, +m[2]!, +m[3]!) : undefined;
-  if ((m = /^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2}|\d{4})$/.exec(t))) { const y = m[3]!.length === 2 ? 2000 + +m[3]! : +m[3]!; return validDate(y, +m[2]!, +m[1]!) ? iso(y, +m[2]!, +m[1]!) : undefined; }
-  if ((m = /^(\d{1,2})(?:\s+|\s*[-/.]\s*)([A-Za-z]{3,9})(?:\s+|\s*[-/.]\s*)(\d{2}|\d{4})$/.exec(t))) { const y = m[3]!.length === 2 ? 2000 + +m[3]! : +m[3]!; const mo = MONTHS.indexOf(m[2]!.slice(0, 3).toLowerCase()) + 1; return mo && validDate(y, mo, +m[1]!) ? iso(y, mo, +m[1]!) : undefined; }
+  if ((m = /^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2}|\d{4})$/.exec(t))) {
+    if (!order) return undefined;
+    const [d, mo] = order === "mdy" ? [+m[2]!, +m[1]!] : [+m[1]!, +m[2]!]; const y = yr(m[3]!);
+    return validDate(y, mo, d) ? iso(y, mo, d) : undefined;
+  }
+  if ((m = /^(\d{1,2})(?:\s+|\s*[-/.]\s*)([A-Za-z]{3,9})\.?(?:\s+|\s*[-/.,]\s*)(\d{2}|\d{4})$/.exec(t))) { const y = yr(m[3]!); const mo = monthOf(m[2]!); return mo && validDate(y, mo, +m[1]!) ? iso(y, mo, +m[1]!) : undefined; }
+  if ((m = /^([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?\s*,?\s*(\d{4})$/.exec(t))) { const y = +m[3]!; const mo = monthOf(m[1]!); return mo && validDate(y, mo, +m[2]!) ? iso(y, mo, +m[2]!) : undefined; }
   if (/^\d{5}$/.test(t)) { const n = +t; if (n >= 30000 && n <= 60000) { const dt = new Date(Date.UTC(1899, 11, 30) + n * 86400000); return iso(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate()); } }
   return undefined;
 }

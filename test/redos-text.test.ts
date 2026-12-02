@@ -1,4 +1,4 @@
-// 0.10.0 (the ReDoS fix): the e-mail scan in src/vendor/masking.ts (scanPublic) was rewritten to run in one pass. It must find exactly what the 0.9.0 pattern found, in the same places, in the same order.
+// 0.10.0 (the ReDoS fix): the email scan in src/vendor/masking.ts (scanPublic) was rewritten to run in one pass. It must find exactly what the 0.9.0 pattern found, in the same places, in the same order.
 // The 0.9.0 file is kept in test/stress/reference/old-masking.ts. Every case compares the two on generated text.
 import { describe, expect, test } from "bun:test";
 import { emailMatches, scanPublic } from "../src/vendor/masking";
@@ -8,7 +8,7 @@ import { hasContact } from "../src/reasons";
 const rng = (seed: number) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 const OLD_EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;   // the 0.9.0 pattern, written out again here so the test reads on its own
 
-describe("the one-pass e-mail scan finds what the 0.9.0 pattern found", () => {
+describe("the one-pass email scan finds what the 0.9.0 pattern found", () => {
   test("emailMatches: same matches, same places, on 20,000 random strings of address characters, @, dots, dashes, stars, spaces and marks", () => {
     const next = rng(2026); const alphabet = ["a", "b", "Z", "9", ".", ".", "-", "_", "%", "+", "@", "@", " ", "*", "x.example", "co.in", "!", "é", "'", "..", "@@"];
     let withMatch = 0;
@@ -21,7 +21,7 @@ describe("the one-pass e-mail scan finds what the 0.9.0 pattern found", () => {
     expect(withMatch).toBeGreaterThan(1000);   // the comparison is not between two empty answers
   });
 
-  test("scanPublic: the same findings as 0.9.0 on 6,000 random strings with e-mail IDs, phone numbers, ids and stars", () => {
+  test("scanPublic: the same findings as 0.9.0 on 6,000 random strings with email addresses, phone numbers, ids and stars", () => {
     const next = rng(77); const alphabet = ["asha@sample.example", "********mple@example.com", "*a@b.co", "9876543210", "98765 43210", "+91 98765 43210", "919876543210", "09876543210", "987-654-3210", " ", " ", "abc", "A-101", "deadbeef1234", "x".repeat(14), "1234567890123", "@", ".", "-", "_", "q.r@s", "Tower 2, 304"];
     for (let i = 0; i < 6000; i++) {
       const s = Array.from({ length: Math.floor(next() * 8) }, () => alphabet[Math.floor(next() * alphabet.length)]).join("");

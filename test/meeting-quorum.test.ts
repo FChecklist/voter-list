@@ -31,7 +31,7 @@ async function world(o: { n?: number; weights?: Record<string, string>; rule?: R
   const base = `/api/lists/${sid}/meetings`;
   need(await h.call("PUT", `${base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bylaw 12", adjournClause: "Meet again after seven days.", ...(o.rule ?? {}) }, jar), 200);
   const aid = await newSession(h, sid, jar);
-  const m = need(await h.call("POST", base, { title: "Annual General Meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person", visibility: o.visibility ?? "private", attendanceSessionId: aid }, jar), 201).meeting;
+  const m = need(await h.call("POST", base, { title: "Annual meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person", visibility: o.visibility ?? "private", attendanceSessionId: aid }, jar), 201).meeting;
   const items: string[] = [];
   for (const it of [{ title: "Welcome", kind: "information", minutes: 5 }, { title: "Approve the budget", kind: "decision", minutes: 20 }, { title: "Approve the audit", kind: "decision", minutes: 10 }]) items.push(need(await h.call("POST", `${base}/${m.id}/agenda`, it, jar), 201).agenda.at(-1).id);
   need(await h.call("POST", `${base}/${m.id}/notice`, {}, jar), 201);
@@ -172,7 +172,7 @@ describe("a quorum by weight, from the final list pinned when the meeting opened
     need(await h.call("POST", `/api/lists/${sid}/records/decide`, { items: await waiting(h, sid, jar), decision: "approve" }, jar), 200);
     const base = `/api/lists/${sid}/meetings`;
     need(await h.call("PUT", `${base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, quorumBasis: "weight" }, jar), 200);
-    const m = need(await h.call("POST", base, { title: "Annual General Meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person" }, jar), 201).meeting;
+    const m = need(await h.call("POST", base, { title: "Annual meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person" }, jar), 201).meeting;
     need(await h.call("POST", `${base}/${m.id}/agenda`, { title: "Budget", kind: "decision", minutes: 5 }, jar), 201);
     need(await h.call("POST", `${base}/${m.id}/notice`, {}, jar), 201);
     need(await h.call("PUT", `${base}/${m.id}/roles`, { chair: CHAIR, secretary: SECRETARY }, jar), 200);
@@ -369,7 +369,7 @@ describe("before migration 0026 is applied, and erasing a list", () => {
     for (const body of [{ quorumBasis: "weight" }, { repeatQuorumPercent: 10 }, { fallbackMinPersons: 2 }, { failureAction: "Hold again" }, { proceedWithoutQuorum: false }]) { const r = await h.call("PUT", `${base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, ...body }, jar); expect(r.status).toBe(409); expect(r.json.code).toBe("not_ready"); }
     const rule = need(await h.call("PUT", `${base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bylaw 12" }, jar), 200).rule; expect(rule.quorumBasis).toBeUndefined();
     const aid = await newSession(h, sid, jar);
-    const m = need(await h.call("POST", base, { title: "Annual General Meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person", visibility: "all", attendanceSessionId: aid }, jar), 201).meeting;
+    const m = need(await h.call("POST", base, { title: "Annual meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person", visibility: "all", attendanceSessionId: aid }, jar), 201).meeting;
     const item = need(await h.call("POST", `${base}/${m.id}/agenda`, { title: "Budget", kind: "decision", minutes: 5 }, jar), 201).agenda.at(-1).id;
     need(await h.call("POST", `${base}/${m.id}/notice`, {}, jar), 201); need(await h.call("PUT", `${base}/${m.id}/roles`, { chair: CHAIR, secretary: SECRETARY }, jar), 200);
     h.clock.now = START; jar.vl = (await h.staff("organizer@sample.example")).vl;

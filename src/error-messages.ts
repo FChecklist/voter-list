@@ -11,21 +11,21 @@ export const ERR = {
   closed: "This session is closed. Nobody can be marked now.",
   personNotOnList: "This person is not on the list for this session.",
   alreadyPresent: "This person is already marked present.",
-  onePerEmail: "This e-mail ID has already marked one person present in this session. An e-mail ID counts as one person, even on more than one unit. To mark someone else, please ask the Organizer or a co-organizer.", // at most 200 letters: a guard keeps no more
+  onePerEmail: "This email address has already marked one person present in this session. An email address counts as one person, even on more than one unit. To mark someone else, ask the Organizer or a co-organizer.", // at most 200 letters: a guard keeps no more
   closedMeanwhile: "This session was closed at the same moment.",
   alreadyClosed: "This session is already closed.",
   notOnline: "This session is not online. Please ask the Organizer or a co-organizer to mark you present.",
   tooEarly: "This session has not started yet. Please try again 15 minutes before it starts.",
   tooLate: "This session ended more than 12 hours ago. Please ask the Organizer or a co-organizer to mark you present.",
-  emailNotOnList: "This e-mail ID is not on the list for this session.",
-  whichOne: "This e-mail ID is on the list more than once. Please say which one.",
-  notOrganizer: "New lists are started by Organizers that Townhall Records has set up. Please ask us to add the e-mail ID, and you can begin right away.",
+  emailNotOnList: "This email address is not on the list for this session.",
+  whichOne: "This email address is on the list more than once. Please say which one.",
+  notOrganizer: "New lists are started by Organizers that Townhall Records has set up. Please ask us to add the email address, and you can begin right away.",
   badFormat: "Choose an Excel file, a CSV file or paste the list.",
   badListName: "Please type a name for this list, 2 to 80 letters.",
   badFile: "That file could not be read.",
   nothingNew: "There is nothing to bring in: every row had a problem.",
   tooMany: "A list can hold up to 6000 people.",
-  tooManyLists: "One person can organise up to 10 lists here.",
+  tooManyLists: "One person can organize up to 10 lists here.",
 } as const;
 
 /** How a session is checked, as the server words it (`modeText` in every session view). */
@@ -33,15 +33,15 @@ export const MODE_WORDS = { in_person: "In person", online: "Online", offline: "
 
 /** Why a row of an uploaded sheet is left out, as the server words it (`why` in the preview). */
 export const ROSTER_WHY = {
-  noEmail: "No e-mail ID, or the e-mail ID is not valid. The e-mail ID is how a person is verified.",
+  noEmail: "No email address, or the email address is not valid. The email address is how a person is verified.",
   noUnit: "No Unit / House / Member ID.",
-  badUnit: "The Unit / House / Member ID looks wrong (for example a phone number or an e-mail ID).",
+  badUnit: "The Unit / House / Member ID looks wrong (for example a phone number or an email address).",
   noName: "No name, or the name is too long.",
-  duplicate: "The same ID and e-mail ID appear earlier.",
+  duplicate: "The same ID and email address appear earlier.",
 } as const;
 
 /** Countries a roster may name, with minutes from UTC. */
-export const COUNTRY_TZ: Record<string, number> = { India: 330, Bangladesh: 360, Bhutan: 360, Nepal: 345, "Sri Lanka": 330, Singapore: 480, "United Arab Emirates": 240, "United Kingdom": 0, "United States": -300 };
+export const COUNTRY_TZ: Record<string, number> = { "United States": -300, India: 330, Bangladesh: 360, Bhutan: 360, Nepal: 345, "Sri Lanka": 330, Singapore: 480, "United Arab Emirates": 240, "United Kingdom": 0 };
 export const badCountry = (countries: string[]) => `Please choose a country from the list: ${countries.join(", ")}.`;
 
 /** The messages of the sheet reader (src/importer.ts, src/xlsx.ts, src/csv.ts) that reach the upload form. Any other fault while reading a sheet shows ERR.badFile instead. */
@@ -75,17 +75,17 @@ export const rightsRefusal = (c: { fields: string[]; headings: Array<{ field: st
   if (c.contradictions.length) parts.push(`${rowsText(c.contradictions)} give${c.contradictions.length === 1 ? "s" : ""} a reason for not voting, but the sheet also says the person may vote. Please make the two agree.`);
   return parts.length ? `${parts.join(" ")} Nothing was uploaded.` : null;
 };
-/** The message src/lists.ts builds when a title, a place or a list name holds a phone number or an e-mail ID (`noContactDetails`), for the three words the attendance code gives it. */
-export const NO_CONTACT: readonly string[] = ["the title", "the place", "the name"].map((what) => `Please do not write phone numbers or e-mail IDs in ${what}.`);
+/** The message src/lists.ts builds when a title, a place or a list name holds a phone number or an email address (`noContactDetails`), for the three words the attendance code gives it. */
+export const NO_CONTACT: readonly string[] = ["the title", "the place", "the name"].map((what) => `Please do not write phone numbers or email addresses in ${what}.`);
 
 /** Messages from the shared sign-in and request code (auth, handler, store, audit) that these pages also show. The handler builds the last two itself (a failure on our side, and a fixed record). */
 const SHARED = [
   "Too many tries. Please wait a little and try again.", "Please complete the small safety check first, then ask for the code.", "The safety box did not pass. Please try it once more.",
-  "E-mail is not set up on this server yet.", "E-mail is taking a short rest. Please try again a little later, or tomorrow.", "The e-mail could not be sent. Please try again in a few minutes.",
-  "Please type a proper e-mail ID.", "That code is not right, or it has expired. Please ask for a new one.", "This role cannot do this. Please ask the Organizer.",
-  "Please sign in.", "This link is not valid.", "Please sign in with the code sent to the e-mail ID.", "That e-mail ID could not be read.",
+  "Email is not set up on this server yet.", "Email is taking a short rest. Please try again a little later, or tomorrow.", "The email could not be sent. Please try again in a few minutes.",
+  "Please type a proper email address.", "That code is not right, or it has expired. Please ask for a new one.", "This role cannot do this. Please ask the Organizer.",
+  "Please sign in.", "This link is not valid.", "Please sign in with the code sent to the email address.", "That email address could not be read.",
   "This request was not made by the Voter List page.", "This request came from another site.", "That is too large.", "The request could not be read.",
-  "Several codes were sent to this e-mail ID already. Please check the inbox (and the spam folder), or try again in an hour.", "This e-mail ID has had all its codes for today. Please try again tomorrow.",
+  "Several codes were sent to this email address already. Please check the inbox (and the spam folder), or try again in an hour.", "This email address has had all its codes for today. Please try again tomorrow.",
   "Someone else changed this at the same moment. Please look again and try once more.", "Many people are saving at the same moment. Nothing was lost; please try again in a few seconds.",
   "Something went wrong on our side. Nothing was lost; please try again.", "That record is fixed and cannot be changed.",
 ];

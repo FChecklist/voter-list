@@ -5,7 +5,7 @@
 //   releaseInvitation  one conditional UPDATE, refused by a trigger once a row exists for that person
 //   appendRow          one batch with the signed-log entry: it checks that the request is open and still at the head the row follows, writes the row, moves the head and sets FINAL when the signatures reach the threshold
 // Only types are imported from the library here, so the library (which uses node:crypto) is loaded only when a signing request is really made.
-// The library never sees an e-mail ID in the log: the signed-log entry carries only hashes, counts and a private code of the person.
+// The library never sees an email address in the log: the signed-log entry carries only hashes, counts and a private code of the person.
 import { commit, guardChanged, guardExists, guardMissing, pseudonym } from "./audit";
 import type { D1Stmt, Env } from "./db";
 import { HttpError } from "./errors";

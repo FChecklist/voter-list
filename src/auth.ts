@@ -1,4 +1,4 @@
-// Sign-in by e-mail code (no passwords, no SMS: SMS is a paid service), sessions, rate limits, and the mail outbox.
+// Sign-in by email code (no passwords, no SMS: SMS is a paid service), sessions, rate limits, and the mail outbox.
 import { hmacHex, randomHex, randomInt, sha256Hex, timingSafeEqual } from "./vendor/crypto";
 import { commit, pseudonym } from "./audit";
 import { uid, type Env } from "./db";
@@ -67,9 +67,9 @@ export const outboxText = (env: Env, kind: string, text: string) => {
 export const signupOpen = (env: Env) => env.TEST_MODE === "1" || env.OPEN_SIGNUP === "1";
 export const isListedOrganizer = (env: Env, email: string) => (env.ORGANIZERS ?? "").toLowerCase().split(/[\s,;]+/).filter(Boolean).includes(email.toLowerCase());
 
-/** The free e-mail allowance, in plain terms. The whole design is these five rules:
+/** The free email allowance, in plain terms. The whole design is these five rules:
  *  1. A new Organizer must be on the owner's list (ORGANIZERS), so strangers cannot make accounts (unless OPEN_SIGNUP is on).
- *  2. One e-mail ID gets at most 4 codes an hour and 8 a day.
+ *  2. One email address gets at most 4 codes an hour and 8 a day.
  *  3. A list's newcomers (addresses not yet on it) get at most MAIL_LIST_CAP codes a day (default 25), and newcomers together at most two thirds of the voters' pool, so people already on a list can always sign in.
  *  4. Two pools a day: voters (everything minus the staff reserve; codes and send-back notes, notes at most a sixth) and staff (sign-in codes, invitations). Neither can use the other's.
  *  5. When the optional Cloudflare Turnstile check is set up (TURNSTILE_SECRET), a code is only sent after it was passed. Switch it on before the link goes public: without it a robot can use up the day's allowance.
@@ -94,7 +94,7 @@ export async function checkTurnstile(env: Env, token: string, ip: string): Promi
   if (!ok) throw new HttpError(400, "The safety box did not pass. Please try it once more.", "turnstile");
 }
 
-/** E-mail is configured when the Cloudflare Email Service (CF_EMAIL_TOKEN and CF_ACCOUNT_ID) or, as the older route, Resend (RESEND_API_KEY) has its secrets. */
+/** Email is configured when the Cloudflare Email Service (CF_EMAIL_TOKEN and CF_ACCOUNT_ID) or, as the older route, Resend (RESEND_API_KEY) has its secrets. */
 const CF_ID = /^[0-9a-f]{32}$/i; // a Cloudflare account id is 32 hex characters; anything else is treated as not set
 const cfRoute = (env: Env): boolean => !!env.CF_EMAIL_TOKEN && CF_ID.test((env.CF_ACCOUNT_ID ?? "").trim());
 export const mailConfigured = (env: Env): boolean => cfRoute(env) || !!env.RESEND_API_KEY;
@@ -137,7 +137,7 @@ export async function sendMail(env: Env, to: string, subject: string, body: stri
   const KL = VOTER_KINDS.map((k) => "'" + k + "'").join(",");
   const kindLimit = kind === "otp-member-new" ? Math.floor((p.voters * 2) / 3) : kind === "voter-note" ? Math.floor(p.voters / 6) : kind === "minutes-circulate" ? Math.max(1, Math.floor(p.staff / 2)) : limit; // newcomers at most two thirds, notes at most a sixth
   let status: "queued" | "sent" | "failed" | "capped" = "queued";
-  if (env.TEST_MODE !== "1" && !mailConfigured(env)) throw new HttpError(503, "E-mail is not set up on this server yet.", "mail_not_configured");
+  if (env.TEST_MODE !== "1" && !mailConfigured(env)) throw new HttpError(503, "Email is not set up on this server yet.", "mail_not_configured");
   const subj = outboxText(env, kind, subject), text = outboxText(env, kind, body);
   if (env.TEST_MODE !== "1" && mailConfigured(env)) {
     // The slot is claimed and counted in ONE statement, so a burst of requests cannot overshoot the day's allowance (a row stays 'queued' until the provider answers).
@@ -154,19 +154,19 @@ export async function sendMail(env: Env, to: string, subject: string, body: stri
   } else {
     await env.DB.prepare("INSERT INTO mail_outbox (to_addr, subject, body, kind, status, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(to, subj, text, kind, status, now).run();
   }
-  if (status === "capped") throw new HttpError(503, "E-mail is taking a short rest. Please try again a little later, or tomorrow.", "mail_capped");
-  if (status === "failed") throw new HttpError(502, "The e-mail could not be sent. Please try again in a few minutes.", "mail_failed");
+  if (status === "capped") throw new HttpError(503, "Email is taking a short rest. Please try again a little later, or tomorrow.", "mail_capped");
+  if (status === "failed") throw new HttpError(502, "The email could not be sent. Please try again in a few minutes.", "mail_failed");
 }
 
 export async function startCode(env: Env, rawEmail: string, purpose: "staff" | "member", society: { id: string; name: string } | null, ip: string, now: number): Promise<void> {
   const em = cleanEmail(rawEmail);
-  if (!em.ok) throw new HttpError(400, "Please type a proper e-mail ID.", "bad_email");
+  if (!em.ok) throw new HttpError(400, "Please type a proper email address.", "bad_email");
   const email = em.value;
-  if (env.TEST_MODE !== "1" && !mailConfigured(env)) throw new HttpError(503, "E-mail is not set up on this server yet.", "mail_not_configured"); // the same for everyone, so it tells nothing
+  if (env.TEST_MODE !== "1" && !mailConfigured(env)) throw new HttpError(503, "Email is not set up on this server yet.", "mail_not_configured"); // the same for everyone, so it tells nothing
   if (randomInt(20) === 0) { try { await purgeStale(env, now); } catch { console.error("purgeStale failed"); } } // housekeeping must never turn a sign-in into an error; the log carries no personal data
   await rateLimit(env, `otp-ip:${ip}`, 60, 3_600_000, now);
-  await rateLimit(env, `otp-email:${email}`, 4, 3_600_000, now, "Several codes were sent to this e-mail ID already. Please check the inbox (and the spam folder), or try again in an hour.");
-  await rateLimit(env, `otp-email-day:${email}`, 8, 86_400_000, now, "This e-mail ID has had all its codes for today. Please try again tomorrow.");
+  await rateLimit(env, `otp-email:${email}`, 4, 3_600_000, now, "Several codes were sent to this email address already. Please check the inbox (and the spam folder), or try again in an hour.");
+  await rateLimit(env, `otp-email-day:${email}`, 8, 86_400_000, now, "This email address has had all its codes for today. Please try again tomorrow.");
   let kind = "otp-" + purpose;
   const dummy = async () => { await codeHash(env, email, purpose, society?.id ?? null, "000000"); }; // the same small work whether or not a code is made, so the time tells nothing
   if (purpose === "member") {

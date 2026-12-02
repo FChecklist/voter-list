@@ -1,5 +1,5 @@
 // The small fake browser of the Meetings page tests, used here for the Elections page: the real handler, real migrations on SQLite and the harness's fixed clock.
-// One jar holds the cookies of whoever is signed in: `vl` for the Organizer and co-organizers, `vlm` for the returning officer, a counting agent or an observer.
+// One jar holds the cookies of whoever is signed in: `vl` for the Organizer and co-organizers, `vlm` for the inspector of elections, a counting agent or an observer.
 import { readFileSync } from "node:fs";
 import type { Harness, Jar } from "./harness";
 import { runMeeting } from "./meeting-page-run";

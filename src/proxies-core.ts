@@ -1,6 +1,7 @@
 // The proxy register, the parts with no database: the rules the Organizer (or a rule pack) gives, and the checks a proxy must pass.
 // No law number lives here. Every limit is read from the rules that were passed in; a missing one is asked for, never filled in.
 import { HttpError } from "./errors";
+import { offsetAt, type Tz } from "./tz";
 
 export const PX = {
   notFound: "Not found.",
@@ -9,14 +10,14 @@ export const PX = {
   badScope: "Please choose the meeting or election this proxy is for.",
   scopeGone: "That meeting or election was not found on this list.",
   scopeOver: "That meeting or election is over or called off, so a proxy cannot be lodged for it.",
-  badHolder: "Please type the e-mail ID of the person who will act for you.",
+  badHolder: "Please type the email address of the person who will act for you.",
   ownHolder: "The person who acts for you must be someone else, not you.",
   badDate: "Please give the date the form was signed, as YYYY-MM-DD. It cannot be a day that has not come yet.",
   runOut: "A proxy signed on that date has already run out under the rules, so it cannot be lodged. Please sign a new form.",
   late: "The time for lodging a proxy for this one has passed. Proxies must be lodged before the deadline in the rules.",
   banned: "The rules do not allow a person in that role to act as a proxy.",
   needForm: "Please add the signed proxy form (a PDF, JPG or PNG, 400 KB at most). The rules ask for it.",
-  notOnList: "You are not on the approved list for this one, so you cannot appoint a proxy. Please enrol first, or wait for the list team to approve.",
+  notOnList: "You are not on the approved list for this one, so you cannot appoint a proxy. Please enroll first, or wait for the list team to approve.",
   cannotVote: "The list team has marked you as not allowed to vote, so there is nothing to hand to a proxy. Please ask the Organizer.",
   capFull: "This person cannot take a proxy for this one. Please choose someone else.", // neutral on purpose: it does not say why, so it does not tell a member that another person already holds a full set
   capFullOrganizer: "This holder already acts for the most people the rules allow, so this one cannot be approved.",
@@ -29,7 +30,7 @@ export const PX = {
   needReason: "Please write a short reason, so the person knows what to fix.",
   docSpace: "This list has used all of its document space. Please ask the Organizer.",
   notYours: "Not found.",
-  badId: "Please give the e-mail ID of one person.",
+  badId: "Please give the email address of one person.",
   lodgedThanks: "Lodged. The Organizer will check it.",
 } as const;
 
@@ -88,7 +89,7 @@ export function parseRules(raw: unknown): ProxyRules {
 // ------------------------------------------------------------------------------------------------------------------ dates (the list's own day)
 export const isDate = (s: string): boolean => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s); if (!m) return false; const d = new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!)); return d.getUTCFullYear() === +m[1]! && d.getUTCMonth() === +m[2]! - 1 && d.getUTCDate() === +m[3]!; };
 export const addDays = (date: string, n: number): string => new Date(Date.parse(date + "T00:00:00Z") + n * 86_400_000).toISOString().slice(0, 10);
-export const dayOf = (ms: number, tzOffsetMin: number): string => new Date(ms + tzOffsetMin * 60_000).toISOString().slice(0, 10);
+export const dayOf = (ms: number, tz: Tz): string => new Date(ms + offsetAt(tz, ms) * 60_000).toISOString().slice(0, 10);
 
 /** A role word with a plural folded away ("managers" = "manager"), so a plural does not get round a barred role. */
 const singular = (w: string): string => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w);
@@ -110,7 +111,7 @@ export function checkRoleChoice(banned: string[], choice: unknown): Problem | nu
   return { status: 400, code: "need_role_choice", message: PX.needRoleChoice };
 }
 
-export interface LodgeFacts { nowMs: number; tzOffsetMin: number; appointedOn: string; eventAt: number; holderRole: string; hasDoc: boolean }
+export interface LodgeFacts { nowMs: number; tzOffsetMin: Tz; appointedOn: string; eventAt: number; holderRole: string; hasDoc: boolean }
 export interface Problem { status: number; code: string; message: string }
 /** The checks that need no database: the date, whether it has run out, the deadline, the barred role, the form. The first problem found is returned. */
 export function checkLodge(rules: ProxyRules, f: LodgeFacts): Problem | null {

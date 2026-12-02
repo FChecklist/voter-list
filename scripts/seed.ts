@@ -1,7 +1,7 @@
 // Fill a local database with ONE made-up society, through the real handler, so the audit trail and fingerprints are genuine.
-// Synthetic voters only (names, flats, mobiles and e-mail IDs below are invented; the .example domain is reserved and cannot receive mail).
+// Synthetic voters only (names, flats, mobiles and email addresses below are invented; the .example domain is reserved and cannot receive mail).
 // Usage: bun run scripts/seed.ts [file]   (default .local/voter-list.sqlite).  Organizer: organizer@sample.example.
-// The demo link is printed at the end. Sign-in codes appear at /dev/code?to=<e-mail> in the dev server.
+// The demo link is printed at the end. Sign-in codes appear at /dev/code?to=<email> in the dev server.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { makeD1 } from "../src/db-sqlite";

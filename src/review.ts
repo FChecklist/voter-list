@@ -9,7 +9,7 @@ import { noContactDetails } from "./lists";
 import { chooseReason } from "./reasons";
 import { allowedCapacities, checkOwned, docView, mailNote, mutation, MUT, snapshot, type Patch } from "./records";
 import { need, onList, seesFull, viewVoter, type StaffCtx, type VoterRow } from "./store";
-import { cleanEmail, parseDate, parseWeight, squeeze, stripPadding, unitKey } from "./text";
+import { dateExample, cleanEmail, parseDate, parseWeight, squeeze, stripPadding, unitKey } from "./text";
 import { fromB64url } from "./vendor/crypto";
 import { maskEmail, maskName } from "./vendor/masking";
 
@@ -27,7 +27,7 @@ export async function listRecords(ctx: StaffCtx, o: { status?: string | null; q?
   const where = ["society_id = ?", "status <> 'removed'"]; const binds: unknown[] = [ctx.society.id];
   if (o.status && o.status !== "all") { if (!["invited", "draft", "submitted", "approved", "sent_back"].includes(o.status)) throw new HttpError(400, "Unknown status."); where.push("status = ?"); binds.push(o.status); }
   const q = (o.q ?? "").trim().toLowerCase().slice(0, 60);
-  if (q) { // a Host can look a flat up, but cannot search people by name, mobile or e-mail ID
+  if (q) { // a Host can look a flat up, but cannot search people by name, mobile or email address
     const like = "%" + q.replace(/[\\%_]/g, (m) => "\\" + m) + "%";
     if (full) { where.push("(lower(unit) LIKE ? ESCAPE '\\' OR lower(name) LIKE ? ESCAPE '\\' OR lower(email) LIKE ? ESCAPE '\\')"); binds.push(like, like, like); }
     else { where.push("lower(unit) LIKE ? ESCAPE '\\'"); binds.push(like); }
@@ -191,7 +191,7 @@ export async function staffEdit(ctx: StaffCtx, id: string, input: StaffPatch, ra
       }
     } else if (input.notAllowedReason !== undefined && !nowBlocked) throw new HttpError(400, "This person is allowed to vote, so there is no reason to give.", "reason_code");
   }
-  if (input.duesPaidOn !== undefined) { const d = input.duesPaidOn ? parseDate(String(input.duesPaidOn)) : null; if (input.duesPaidOn && !d) throw new HttpError(400, "Please give the date as 15/11/2026."); if (d !== v.dues_paid_on) { patch.dues_paid_on = d; fields.push("dues"); } }
+  if (input.duesPaidOn !== undefined) { const d = input.duesPaidOn ? parseDate(String(input.duesPaidOn), ctx.society.country) : null; if (input.duesPaidOn && !d) throw new HttpError(400, `Please give the date as ${dateExample(ctx.society.country)}.`); if (d !== v.dues_paid_on) { patch.dues_paid_on = d; fields.push("dues"); } }
   if (!fields.length) return { id, changed: [] as string[] };
   const m = mutation(ctx.env, ctx.now, v, patch, { kind: "corrected", actorEmail: ctx.email, actorRole: actorRole(ctx), reason });
   if (moveGuard && patch.unit_key !== undefined) m.stmts.unshift(guardMissing(ctx.env, MOVE_MARKED, "SELECT 1 FROM att_marks WHERE society_id = ? AND voter_id = ?", ctx.society.id, v.id)); // a mark that lands after the first read still stops the move
@@ -203,7 +203,7 @@ export async function staffEdit(ctx: StaffCtx, id: string, input: StaffPatch, ra
 export async function addRecord(ctx: StaffCtx, input: StaffPatch & { email?: string }) {
   need(ctx, "editRecords"); frozenCheck(ctx); closedCheck(ctx);
   if (String(input.email ?? "").trim().toLowerCase() === ctx.email) throw new HttpError(403, "A reviewer cannot add or approve their own record. Please ask another co-organizer or the Organizer.", "own_record");
-  const em = cleanEmail(String(input.email ?? "")); if (!em.ok) throw new HttpError(400, "Please type the voter's e-mail ID. It is how they will see their record.");
+  const em = cleanEmail(String(input.email ?? "")); if (!em.ok) throw new HttpError(400, "Please type the voter's email address. It is how they will see their record.");
   const { unit, unitKey: uk, owned } = checkOwned(ctx.society, input);
   const ex = await ctx.env.DB.prepare("SELECT * FROM voters WHERE society_id = ? AND unit_key = ? AND email = ?").bind(ctx.society.id, uk, em.value).first<VoterRow>();
   if (ex && ex.status !== "removed") throw new HttpError(409, "That voter already has a record for this home.", "exists");
@@ -262,7 +262,7 @@ export async function importRecords(ctx: StaffCtx, input: ImportInput) {
   const rights = rightsCheck(parsed, RIGHT_FIELDS.filter((f: RightField) => f !== "voter" || ctx.role === "organizer"));
   for (const r of parsed.rows) {
     if (!r.unitKey) { skipped.noUnit++; continue; }
-    if (looksPrivate(r.unit) || r.unit.length > 40 || !/^[A-Za-z0-9][A-Za-z0-9 \-\/.,#()]*$/.test(r.unit) || (r.unit.match(/[A-Za-z]{3,}/g) ?? []).length > 2) { skipped.badUnit++; continue; } // a phone number, e-mail ID or odd text in the Flat column (a shifted sheet): never brought in
+    if (looksPrivate(r.unit) || r.unit.length > 40 || !/^[A-Za-z0-9][A-Za-z0-9 \-\/.,#()]*$/.test(r.unit) || (r.unit.match(/[A-Za-z]{3,}/g) ?? []).length > 2) { skipped.badUnit++; continue; } // a phone number, email address or odd text in the Flat column (a shifted sheet): never brought in
     const em = cleanEmail(r.email); if (!em.ok) { skipped.noEmail++; continue; }
     if (!r.name.trim()) { skipped.noName++; continue; }
     if (r.capacity && !allowed.has(r.capacity)) { skipped.notAllowed++; continue; }

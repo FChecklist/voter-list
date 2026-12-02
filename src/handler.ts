@@ -69,15 +69,15 @@ const NOINDEX = { "x-robots-tag": "noindex" };
 async function voter(r: Req): Promise<records.VoterCtx> {
   const society = await slugList(r);
   const s = await sessionFrom(r.env, cookies(r.req).vlm ?? null, r.now);
-  if (!s || s.kind !== "member" || s.societyId !== society.id) throw new HttpError(401, "Please sign in with the code sent to the e-mail ID.", "signed_out");
+  if (!s || s.kind !== "member" || s.societyId !== society.id) throw new HttpError(401, "Please sign in with the code sent to the email address.", "signed_out");
   return { env: r.env, now: r.now, email: s.email, society };
 }
-// The e-mail ID of a voter signed in (with the e-mailed code) for this list's link, or null. It says only who signed in; the list itself decides whether they are on it.
+// The email address of a voter signed in (with the emailed code) for this list's link, or null. It says only who signed in; the list itself decides whether they are on it.
 const memberEmail = async (r: Req, society: SocietyRow): Promise<string | null> => { const s = await sessionFrom(r.env, cookies(r.req).vlm ?? null, r.now); return s && s.kind === "member" && s.societyId === society.id ? s.email : null; };
 const str = (v: unknown, max = 500): string => (typeof v === "string" ? v.slice(0, max) : "");
 const bool = (v: unknown) => v === true;
 const intq = (v: string | null, d: number) => { if (v === null || v.trim() === "") return d; const n = Number(v); return Number.isFinite(n) ? n : d; };
-const SENT = { ok: true, message: "If that e-mail ID can be reached, a six-digit code is on its way." };
+const SENT = { ok: true, message: "If that email address can be reached, a six-digit code is on its way." };
 
 // ------------------------------------------------------------------------------------------------------------------ open routes
 route("GET", "/api/health", async () => json({ ok: true, service: "voter-list" }));
@@ -88,7 +88,7 @@ route("GET", "/api/public-key", async (r) => json({ algorithm: "Ed25519", public
 route("GET", "/api/template.xlsx", async () => file(buildTemplateXlsx({ rows: 300 }), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "voter-list-template.xlsx"));
 route("GET", "/api/template.csv", async () => file(TEMPLATE_CSV, "text/csv; charset=utf-8", "voter-list-template.csv"));
 
-// sign-in for the Organizer and Hosts (e-mail + six-digit code; no passwords)
+// sign-in for the Organizer and Hosts (email + six-digit code; no passwords)
 route("POST", "/api/auth/start", async (r) => { const b = await r.body(); await checkTurnstile(r.env, str(b.turnstileToken, 4096), r.ip); await startCode(r.env, str(b.email, 200), "staff", null, r.ip, r.now); return json(SENT); });
 route("POST", "/api/auth/verify", async (r) => {
   const b = await r.body(); const { token, session } = await verifyCode(r.env, str(b.email, 200), str(b.code, 12), "staff", null, r.ip, r.now);
@@ -106,7 +106,7 @@ route("GET", "/api/v/:slug", async (r) => json(await publish.publicInfo(r.env, a
 route("GET", "/api/v/:slug/list", async (r) => { const sp = r.url.searchParams; return json(await publish.publicList(r.env, await slugList(r), { offset: intq(sp.get("offset"), 0), limit: intq(sp.get("limit"), 50), unit: sp.get("unit") ?? "", pub: sp.get("pub") ?? undefined }), 200, PUBLIC_CACHE); });
 for (const fmt of ["pdf", "csv"] as const) route("GET", `/api/v/:slug/list.${fmt}`, async (r) => { const x = await publish.publicExport(r.env, await slugList(r), fmt, r.url.searchParams.get("pub") ?? undefined); return file(x.body, x.type, x.filename); });
 route("GET", "/api/v/:slug/proof", async (r) => json(await publish.publicProof(r.env, await slugList(r), r.url.searchParams.get("pub") ?? undefined), 200, PUBLIC_CACHE));
-// eligibility snapshot contract v1: the frozen final list for one date, signed. Personal data (e-mail IDs): only the Organizer of the list, signed in as staff (cookie vl); a voter's sign-in (vlm) never opens it
+// eligibility snapshot contract v1: the frozen final list for one date, signed. Personal data (email addresses): only the Organizer of the list, signed in as staff (cookie vl); a voter's sign-in (vlm) never opens it
 route("GET", "/api/v/:slug/snapshot", async (r) => {
   const society = await slugList(r); const s = await staffSession(r);
   return json(await publish.eligibilitySnapshot(await staffCtx(r.env, r.now, s.email, society.id), r.url.searchParams.get("asOf"), r.url.searchParams.get("proxyEvent"), r.url.searchParams.get("snapshotVersion") === "3" ? 3 : 1)); // version 3 only when asked for in so many words; any other value is ignored, as an unknown query word always was
@@ -117,7 +117,7 @@ route("POST", "/api/v/:slug/start", async (r) => {
   if (soc.erased_at) throw new HttpError(410, "This list has been closed and its details erased.", "erased");
   await checkTurnstile(r.env, str(b.turnstileToken, 4096), r.ip);
   await startCode(r.env, str(b.email, 200), "member", { id: soc.id, name: soc.name }, r.ip, r.now);
-  return json(SENT); // the same words whether or not the e-mail ID is already known
+  return json(SENT); // the same words whether or not the email address is already known
 });
 route("POST", "/api/v/:slug/verify", async (r) => {
   const soc = await liveSlug(r); const b = await r.body();
@@ -144,13 +144,13 @@ route("GET", "/api/v/:slug/attendance", async (r) => { const soc = await liveSlu
 route("GET", "/api/v/:slug/attendance/:aid", async (r) => { const soc = await liveSlug(r); const x = await attendance.publicSession(r.env, soc, r.params.aid!, await memberEmail(r, soc)); return json(x.body, 200, attendanceCache(r, x.personal)); });
 route("GET", "/api/v/:slug/attend/me", async (r) => {
   const society = await liveSlug(r); const s = await sessionFrom(r.env, cookies(r.req).vlm ?? null, r.now);
-  if (!s || s.kind !== "member" || s.societyId !== society.id) throw new HttpError(401, "Please sign in with the code sent to the e-mail ID.", "signed_out");
+  if (!s || s.kind !== "member" || s.societyId !== society.id) throw new HttpError(401, "Please sign in with the code sent to the email address.", "signed_out");
   return json(await attendance.myRows(r.env, society, s.email));
 });
 route("POST", "/api/v/:slug/attendance/:aid/here", async (r) => {
   const society = await liveSlug(r); const b = await r.body();
   const s = await sessionFrom(r.env, cookies(r.req).vlm ?? null, r.now);
-  if (!s || s.kind !== "member" || s.societyId !== society.id) throw new HttpError(401, "Please sign in with the code sent to the e-mail ID.", "signed_out");
+  if (!s || s.kind !== "member" || s.societyId !== society.id) throw new HttpError(401, "Please sign in with the code sent to the email address.", "signed_out");
   return json(await attendance.markSelf(r.env, r.now, society, s.email, r.params.aid!, b.voterId));
 });
 
@@ -197,7 +197,7 @@ for (const fmt of ["pdf", "csv"] as const) route("GET", `/api/lists/:sid/publica
 route("GET", "/api/lists/:sid/team", async (r) => json(await lists.listTeam(await staff(r))));
 route("POST", "/api/lists/:sid/team", async (r) => json(await lists.inviteHost(await staff(r), (await r.body()) as never), 201));
 route("POST", "/api/lists/:sid/team/organizer", async (r) => { const b = await r.body(); return json(await lists.transferOrganizer(await staff(r), str(b.email, 200))); });
-route("DELETE", "/api/lists/:sid/team/:email", async (r) => json(await lists.removeHost(await staff(r), (() => { try { return decodeURIComponent(r.params.email!); } catch { throw new HttpError(400, "That e-mail ID could not be read.", "bad_email"); } })())));
+route("DELETE", "/api/lists/:sid/team/:email", async (r) => json(await lists.removeHost(await staff(r), (() => { try { return decodeURIComponent(r.params.email!); } catch { throw new HttpError(400, "That email address could not be read.", "bad_email"); } })())));
 
 // meetings (dark unless MEETINGS_ENABLED is "1"): the addresses are in meeting-routes.ts
 mountMeetings({ route, json, file, staff, voter, slug: slugList, publicCache: PUBLIC_CACHE });

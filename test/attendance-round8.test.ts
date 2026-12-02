@@ -1,6 +1,6 @@
 // Round 8 fixes for Attendance chunks 1-2 (version 0.3.4). One block per audit finding.
 //   1 the public session list shows no title or place for any kind of list     3 a request that carries a cookie is never cached
-//   2 an e-mail ID is one person however it is typed                            4 the version, the commit fields and the notes agree
+//   2 an email address is one person however it is typed                            4 the version, the commit fields and the notes agree
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { pseudonym } from "../src/audit";
@@ -12,7 +12,7 @@ import { read } from "./scan";
 const START = Date.UTC(2026, 11, 5, 12, 30); // 2026-12-05T18:00 in India
 const SELF_MARK_TIME = START - 10 * 60_000;
 
-const SHEET = "Unit / House / Member ID,Name,E-mail ID\nA-1,Asha Sample,asha@sample.example\nB-2,Bharat Sample,bharat@sample.example\n";
+const SHEET = "Unit / House / Member ID,Name,Email address\nA-1,Asha Sample,asha@sample.example\nB-2,Bharat Sample,bharat@sample.example\n";
 /** A list made from an uploaded sheet, with one online session. */
 async function sheetList(h: Harness) {
   const jar = await h.staff("solo@sample.example");
@@ -79,8 +79,8 @@ describe("1. the public session list shows no title or place for any kind of lis
 });
 
 // ------------------------------------------------------------------------------------------------------------------ 2
-describe("2. an e-mail ID is one person however it is typed", () => {
-  /** A Voter List where one e-mail ID (written in a messy way each time) is on two flats, and another is on one flat. */
+describe("2. an email address is one person however it is typed", () => {
+  /** A Voter List where one email address (written in a messy way each time) is on two flats, and another is on one flat. */
   async function family() {
     const h = await makeHarness(); const s = await voterList(h);
     const add = (unit: string, email: string, name: string) => h.call("POST", `/api/lists/${s.sid}/records`, { unit, name, capacity: "Owner", mobile: "9000000" + String(300 + unit.charCodeAt(0)), email, agreed: true }, s.jar);
@@ -93,38 +93,38 @@ describe("2. an e-mail ID is one person however it is typed", () => {
   type F = Awaited<ReturnType<typeof family>>;
   const marked = (f: F) => f.h.raw.query("SELECT voter_id, marked_by FROM att_marks").all() as { voter_id: string; marked_by: string }[];
 
-  test("the e-mail ID is stored tidied by the enrol and upload paths: a staff add, a file import, a sheet upload and a voter's own enrolment", async () => {
+  test("the email address is stored tidied by the enrol and upload paths: a staff add, a file import, a sheet upload and a voter's own enrolment", async () => {
     const f = await family();
     expect(f.h.raw.query("SELECT email FROM voters WHERE unit IN ('C-3', 'D-4') ORDER BY unit").all()).toEqual([{ email: "family+tag@sample.example" }, { email: "family+tag@sample.example" }]);
-    const csv = ["Unit / House / Member ID,Name,Capacity,Phone,E-mail", "E-5,Esha Import,Owner,9000000405,  ESHA+Tag@Sample.Example  "].join("\n");
+    const csv = ["Unit / House / Member ID,Name,Capacity,Phone,Email", "E-5,Esha Import,Owner,9000000405,  ESHA+Tag@Sample.Example  "].join("\n");
     expect((await f.h.call("POST", `/api/lists/${f.sid}/records/import`, { format: "csv", text: csv }, f.jar)).status).toBe(200);
     expect(f.h.raw.query("SELECT email FROM voters WHERE unit = 'E-5'").get()).toEqual({ email: "esha+tag@sample.example" });
     const sheet = await sheetList(f.h);
-    const text = "Unit / House / Member ID,Name,E-mail ID\nF-6,Fatima Sheet, FATIMA+Tag@Sample.Example \n";
+    const text = "Unit / House / Member ID,Name,Email address\nF-6,Fatima Sheet, FATIMA+Tag@Sample.Example \n";
     expect((await f.h.call("POST", "/api/attendance/rosters", { title: "Another list", format: "paste", text }, sheet.jar)).status).toBe(201);
     expect(f.h.raw.query("SELECT email FROM voters WHERE unit = 'F-6'").get()).toEqual({ email: "fatima+tag@sample.example" });
     await enrolVoter(f.h, f.slug, "gita+tag@sample.example", { unit: "G-7", name: "Gita Own", mobile: "9000000407" });
     expect(f.h.raw.query("SELECT email FROM voters WHERE unit = 'G-7'").get()).toEqual({ email: "gita+tag@sample.example" });
   });
 
-  test("however the e-mail ID is typed (spaces, capitals, mailto:, a trailing comma, a +tag), it finds both of its units", async () => {
+  test("however the email address is typed (spaces, capitals, mailto:, a trailing comma, a +tag), it finds both of its units", async () => {
     const f = await family();
     for (const typed of ["family+tag@sample.example", "  Family+Tag@Sample.Example ", "FAMILY+TAG@SAMPLE.EXAMPLE", "mailto:family+tag@sample.example", "family+tag@sample.example,"]) {
       const mine = await attendance.myRows(f.h.env, f.society, typed);
       expect(mine.rows.map((r) => r.unit).sort(), typed).toEqual(["C-3", "D-4"]);
     }
-    // another e-mail ID is another person
+    // another email address is another person
     expect((await attendance.myRows(f.h.env, f.society, " ASHA@sample.example ")).rows.map((r) => r.unit)).toEqual(["A-1"]);
   });
 
-  test("a +tag is part of the e-mail ID: the same address without it is another person and is not on the list", async () => {
+  test("a +tag is part of the email address: the same address without it is another person and is not on the list", async () => {
     const f = await family();
     expect((await attendance.myRows(f.h.env, f.society, "family@sample.example")).rows).toEqual([]);
     await expect(attendance.markSelf(f.h.env, SELF_MARK_TIME, f.society, "family@sample.example", f.aid, f.c3)).rejects.toMatchObject({ status: 403, code: "not_on_list" });
     expect(marked(f)).toEqual([]);
   });
 
-  test("one e-mail ID marks one person in a session, however each try is typed; the same unit again is 'already present'; nothing is counted twice", async () => {
+  test("one email address marks one person in a session, however each try is typed; the same unit again is 'already present'; nothing is counted twice", async () => {
     const f = await family();
     const first = await attendance.markSelf(f.h.env, SELF_MARK_TIME, f.society, "  FAMILY+Tag@Sample.Example ", f.aid, f.c3);
     expect(first).toMatchObject({ ok: true, present: true, unit: "C-3", method: "email" });
@@ -132,7 +132,7 @@ describe("2. an e-mail ID is one person however it is typed", () => {
     await expect(attendance.markSelf(f.h.env, SELF_MARK_TIME, f.society, "Family+Tag@Sample.Example,", f.aid, f.c3)).rejects.toMatchObject({ status: 409, code: "already_present" });
     const rows = marked(f);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toEqual({ voter_id: f.c3, marked_by: await pseudonym(f.h.env, "family+tag@sample.example") }); // the private code is the same whichever way the e-mail ID was typed
+    expect(rows[0]).toEqual({ voter_id: f.c3, marked_by: await pseudonym(f.h.env, "family+tag@sample.example") }); // the private code is the same whichever way the email address was typed
     expect((await attendance.publicSession(f.h.env, f.society, f.aid)).body.session.counts).toEqual({ eligible: 3, present: 1 });
     // a second session starts again
     const two = (await f.h.call("POST", `/api/lists/${f.sid}/attendance/sessions`, { title: "Second", startsAt: "2026-12-05T18:00", place: "Hall", mode: "online" }, f.jar)).json.session.id as string;
@@ -152,7 +152,7 @@ describe("2. an e-mail ID is one person however it is typed", () => {
     expect(marked(f)).toHaveLength(1);
   });
 
-  test("the team marks by unit: a team member's own e-mail ID is tidied for the private code too", async () => {
+  test("the team marks by unit: a team member's own email address is tidied for the private code too", async () => {
     const f = await family();
     expect((await f.h.call("POST", `/api/lists/${f.sid}/attendance/sessions/${f.aid}/mark`, { voterId: f.c3 }, f.jar)).status).toBe(200);
     expect(marked(f)).toEqual([{ voter_id: f.c3, marked_by: await pseudonym(f.h.env, "organizer@sample.example") }]);

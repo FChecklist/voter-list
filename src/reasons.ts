@@ -2,7 +2,7 @@
 import { capLabel } from "./text";
 import { scanPublic } from "./vendor/masking";
 
-/** Phone numbers, e-mail IDs and links (also written with spaces, Hindi digits or "(at)") have no place in a reason. */
+/** Phone numbers, email addresses and links (also written with spaces, Hindi digits or "(at)") have no place in a reason. */
 export const hasContact = (t: string): boolean => {
   if (t.length > 1000) return true; // no reason or note is this long (the callers cut it to 120 first); the patterns below must never run over long text (the domain pattern is quadratic in a long run), so it is refused as if it held a contact
   if (scanPublic(t).length > 0) return true;
@@ -61,7 +61,7 @@ export function chooseReason(code: unknown, note: unknown): { code: string; note
   if (!REASON_CODES.includes(c)) return "Please choose a reason from the list.";
   const n = typeof note === "string" ? note.replace(/\s+/g, " ").trim().slice(0, NOTE_MAX) : "";
   if (c === "other" && n.length < 3) return "Please write the reason in a few words.";
-  if (hasContact(n)) return "This looks like a phone number, an e-mail ID or a link. Please leave those out of the reason (write long numbers with words between them).";
+  if (hasContact(n)) return "This looks like a phone number, an email address or a link. Please leave those out of the reason (write long numbers with words between them).";
   return { code: c, note: n };
 }
 

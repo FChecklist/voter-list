@@ -75,7 +75,7 @@ describe("F7: after the closing time nobody new is added", () => {
     h.clock.now = Date.UTC(2026, 10, 12, 6, 0, 0);
     const j = await h.staff("organizer@sample.example");
     expect((await h.call("POST", `/api/lists/${sid}/records`, { agreed: true, unit: "L-1", name: "Late Person", capacity: "Owner", mobile: "9000000600", email: "late@sample.example" }, j)).status).toBe(409);
-    expect((await h.call("POST", `/api/lists/${sid}/records/import`, { format: "paste", text: "Unit,Name,Capacity,Phone,E-mail\nL-2,Late Two,Owner,9000000601,l2@sample.example" }, j)).status).toBe(409);
+    expect((await h.call("POST", `/api/lists/${sid}/records/import`, { format: "paste", text: "Unit,Name,Capacity,Phone,Email\nL-2,Late Two,Owner,9000000601,l2@sample.example" }, j)).status).toBe(409);
   });
 });
 
@@ -87,7 +87,7 @@ describe("F10 and F12: nothing personal reaches the unerasable log or a mail", (
     expect(r.status).toBe(400); expect(r.json.code).toBe("bad_unit");
     expect((await h.call("POST", `/api/v/${slug}/records`, { agreed: true, unit: "Tower 2, 304", name: "Rahul Mehta", capacity: "Owner", mobile: "9000000700" }, j)).status).toBe(201);
   });
-  test("an association name with a web address or e-mail ID is refused, and the reopen reason is not written to the log", async () => {
+  test("an association name with a web address or email address is refused, and the reopen reason is not written to the log", async () => {
     const h = await makeHarness(); const jar = await h.staff("organizer@sample.example");
     expect((await h.call("POST", "/api/lists", { name: "URGENT: open evil.example/x now", kind: "RWA", country: "India", regNo: "KA/RWA/2019/0001", ruleCode: 2 }, jar)).status).toBe(400);
     expect((await h.call("POST", "/api/lists", { name: "Sample Heights", kind: "RWA", country: "India", regNo: "KA/RWA/2019/0001", ruleCode: 2 }, jar)).status).toBe(201);

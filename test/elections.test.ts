@@ -29,7 +29,7 @@ describe("elections are dark until switched on", () => {
 });
 
 describe("setting up an election", () => {
-  test("only the Organizer makes one; a co-organizer can read it, with the officials' e-mail IDs masked", async () => {
+  test("only the Organizer makes one; a co-organizer can read it, with the officials' email addresses masked", async () => {
     const b = await base({ voters: 6 });
     const body = { title: "Committee election", mode: "online", schedule: SCHED, posts: [{ title: "President", seats: 1 }], officials: OFFICIALS };
     expect((await b.h.call("POST", `/api/lists/${b.sid}/elections`, body, b.coJar)).status).toBe(403);
@@ -40,7 +40,7 @@ describe("setting up an election", () => {
     const co = await b.h.call("GET", `/api/lists/${b.sid}/elections/${r.json.election.id}`, undefined, b.coJar); expect(co.status).toBe(200);
     expect(co.json.officials.find((o: any) => o.role === "returning_officer").email).toMatch(/^\*{8}.*@sample\.example$/);
     expect((await b.h.call("GET", `/api/lists/${b.sid}/elections`, undefined, b.coJar)).json.elections).toHaveLength(1);
-    // the signed trail and the election's own trail both have the line, and the trail line holds no e-mail ID
+    // the signed trail and the election's own trail both have the line, and the trail line holds no email address
     expect(rows(b.h, "SELECT type FROM audit_entries WHERE type = 'election.created'")).toHaveLength(1);
     expect(rows(b.h, "SELECT summary FROM el_events WHERE type = 'election.created'")).toHaveLength(1);
   });
@@ -53,7 +53,7 @@ describe("setting up an election", () => {
       ["times out of order", { schedule: { ...SCHED, votingClose: "2026-11-20T08:00" } }], ["a time that is not a date", { schedule: { ...SCHED, votingOpen: "soon" } }],
       ["no posts", { posts: [] }], ["no seats", { posts: [{ title: "President", seats: 0 }] }], ["more votes than seats", { posts: [{ title: "President", seats: 1, maxVotes: 2 }] }],
       ["too many posts", { posts: Array.from({ length: 21 }, (_, i) => ({ title: `Post ${i + 1}`, seats: 1 })) }],
-      ["weighted votes in person", { weighting: "by_list", mode: "in_person" }], ["bad e-mail for the returning officer", { officials: { returningOfficer: { email: "nope", name: "X" } } }],
+      ["weighted votes in person", { weighting: "by_list", mode: "in_person" }], ["bad email for the inspector of elections", { officials: { returningOfficer: { email: "nope", name: "X" } } }],
       ["one person holding two jobs", { officials: { returningOfficer: { email: RO, name: "Ravi" }, observers: [{ email: RO, name: "Ravi" }] } }],
       ["appeal time of zero hours", { appealHours: 0 }], ["an attendance session that is not on this list", { attendanceSessionId: "att_nothing" }],
     ];
@@ -61,14 +61,14 @@ describe("setting up an election", () => {
     expect(rows(b.h, "SELECT COUNT(*) AS n FROM el_elections")[0]).toEqual({ n: 0 });
   });
 
-  test("the draft can be changed until the notice; the notice needs the word NOTICE, a returning officer and a final voter list", async () => {
+  test("the draft can be changed until the notice; the notice needs the word NOTICE, an inspector of elections and a final voter list", async () => {
     const b = await base({ voters: 6 }); const w = await draft(b);
     const p = await b.h.call("PATCH", staffUrl(w), { title: "Committee election, new title", nota: false, posts: [{ title: "Chair", seats: 1 }, { title: "Member", seats: 2 }], appealHours: 12 }, b.jar);
     expect(p.status).toBe(200); expect(p.json.election).toMatchObject({ title: "Committee election, new title", rules: { nota: false, appealHours: 12 } }); expect(p.json.election.posts).toHaveLength(2);
     expect((await b.h.call("PATCH", staffUrl(w), { title: "x" }, b.jar)).status).toBe(400);
     expect((await b.h.call("PATCH", staffUrl(w), { title: "Another" }, b.coJar)).status).toBe(403);
     expect((await b.h.call("POST", staffUrl(w, "/notice"), {}, b.jar)).json.code).toBe("confirm");
-    // no returning officer: no notice
+    // no inspector of elections: no notice
     const none = await draft(await base({ voters: 6 }), { officials: { countingAgents: [{ email: "a@sample.example", name: "A" }] } });
     expect((await notice(none)).json.code).toBe("need_officer");
     // no final voter list: no notice
@@ -87,7 +87,7 @@ describe("setting up an election", () => {
     const pub = await b.h.call("GET", voterUrl(w)); expect(pub.status).toBe(200);
     expect(pub.json.rules.words.join(" ")).toContain("final voter list"); expect(pub.json.rules.words.join(" ")).toContain("draw");
     expect(pub.json.officials.map((o: any) => o.role)).toEqual(["returning_officer", "counting_agent", "observer"]);
-    expect(JSON.stringify(pub.json)).not.toContain("@sample.example"); // no e-mail ID on the public page
+    expect(JSON.stringify(pub.json)).not.toContain("@sample.example"); // no email address on the public page
     expect(pub.json.candidates).toEqual([]); expect(pub.json.turnout).toBeNull();
     expect((await b.h.call("GET", `/api/v/${b.slug}/elections`)).json.elections.map((e: any) => e.status)).toEqual(["notice"]);
     expect((await notice(w)).status).toBe(409); // not twice
@@ -141,13 +141,13 @@ describe("nominations", () => {
     const bad: Array<[string, Record<string, unknown>]> = [
       ["proposer and seconder the same", { proposerEmail: emailOf(3), seconderEmail: emailOf(3) }], ["proposer is the candidate", { proposerEmail: emailOf(0) }],
       ["proposer not on the list", { proposerEmail: "outsider@sample.example" }], ["no seconder", { seconderEmail: "" }],
-      ["declaration too short", { declaration: "ok" }], ["phone number in the statement", { statement: "Call me on 9876543210 for more." }], ["e-mail ID in the declaration", { declaration: "Write to someone@example.com for details." }],
+      ["declaration too short", { declaration: "ok" }], ["phone number in the statement", { statement: "Call me on 9876543210 for more." }], ["email address in the declaration", { declaration: "Write to someone@example.com for details." }],
     ];
     for (const [what, patch] of bad) { const r = await nominate(w, 0, 0, patch); expect([what, r.status]).toEqual([what, 400]); }
     expect(rows(w.h, "SELECT COUNT(*) AS n FROM el_nominations")[0]).toEqual({ n: 0 });
   });
 
-  test("the returning officer, the other officials and the person who made the election cannot stand", async () => {
+  test("the inspector of elections, the other officials and the person who made the election cannot stand", async () => {
     const b = await base({ voters: 8, organizer: emailOf(0) }); // the Organizer is also voter 1
     const w = await draft(b, { officials: { returningOfficer: { email: RO, name: "Ravi Officer" }, countingAgents: [{ email: emailOf(7), name: "Hari Agent" }] } }); await notice(w); w.h.clock.now = at("2026-11-12T11:00");
     expect((await nominate(w, 7, 0)).json.code).toBe("is_official"); // a counting agent who is also on the list
@@ -162,7 +162,7 @@ describe("scrutiny, appeals and withdrawal", () => {
   async function noticed(voters = 8) { const b = await base({ voters }); const w = await draft(b); await notice(w); w.h.clock.now = at("2026-11-12T11:00"); return w; }
   const decide = (w: Awaited<ReturnType<typeof noticed>>, jar: any, nid: string, body: Record<string, unknown>) => w.h.call("POST", voterUrl(w, `/nominations/${nid}/decide`), body, jar);
 
-  test("only the returning officer decides; a rejection needs a reason and is final for the officer", async () => {
+  test("only the inspector of elections decides; a rejection needs a reason and is final for the officer", async () => {
     const w = await noticed(); const nid = (await nominate(w, 0, 0)).json.nomination.id as string;
     w.h.clock.now = at("2026-11-13T10:00");
     const ro = await asMember(w, RO), agent = await asMember(w, "agent@sample.example"), observer = await asMember(w, "observer@sample.example"), voter = await asMember(w, emailOf(3));
@@ -175,7 +175,7 @@ describe("scrutiny, appeals and withdrawal", () => {
     const mine = await w.h.call("GET", voterUrl(w, "/own-nominations"), undefined, await asMember(w, emailOf(0)));
     expect(mine.json.nominations[0]).toMatchObject({ status: "rejected", decisionReason: "The proposer is not a voter of this association." });
     expect(mine.json.nominations[0].appealUntil).toBe(at("2026-11-13T10:00") + 24 * 3_600_000);
-    // the official list hides the candidates' e-mail IDs from everyone but the returning officer
+    // the official list hides the candidates' email addresses from everyone but the inspector of elections
     const forObserver = await w.h.call("GET", voterUrl(w, "/nominations"), undefined, observer);
     expect(forObserver.json.nominations[0].email).toMatch(/^\*{8}/); expect((await w.h.call("GET", voterUrl(w, "/nominations"), undefined, voter)).status).toBe(403);
     expect((await w.h.call("GET", voterUrl(w, "/nominations"), undefined, ro)).json.nominations[0].email).toBe(emailOf(0));
@@ -183,7 +183,7 @@ describe("scrutiny, appeals and withdrawal", () => {
 
   test("a rejected candidate can appeal once, in time; a different person decides the appeal", async () => {
     const b = await base({ voters: 8 }); const w = await draft(b);
-    // the pages refuse an Organizer as returning officer (tested below); old data is put in by hand here, to prove that the appeal step stands on its own
+    // the pages refuse an Organizer as inspector of elections (tested below); old data is put in by hand here, to prove that the appeal step stands on its own
     await notice(w); w.h.clock.now = at("2026-11-12T11:00"); const nid = (await nominate(w, 0, 0)).json.nomination.id as string;
     for (const t of ["trg_el_officials_frozen_d", "trg_el_officials_frozen_i"]) w.h.raw.query(`DROP TRIGGER ${t}`).run();
     w.h.raw.query("DELETE FROM el_officials WHERE election_id = ? AND role = 'returning_officer'").run(w.eid);
@@ -196,9 +196,9 @@ describe("scrutiny, appeals and withdrawal", () => {
     expect((await appeal("Please look again at the seconder.")).json.code).toBe("appeal_once");
     const url = staffUrl(w, `/nominations/${nid}/appeal/decide`);
     expect((await w.h.call("POST", url, { decision: "upheld", reason: "The seconder is on the list." }, b.coJar)).status).toBe(403); // a co-organizer cannot decide it
-    // the Organizer is also the returning officer here, so the same person cannot decide the appeal
+    // the Organizer is also the inspector of elections here, so the same person cannot decide the appeal
     expect((await w.h.call("POST", url, { decision: "upheld", reason: "The seconder is on the list." }, b.jar)).json.code).toBe("same_decider");
-    // with another returning officer the Organizer can decide: upheld puts the nomination back as accepted
+    // with another inspector of elections the Organizer can decide: upheld puts the nomination back as accepted
     const w2 = await noticed(); const n2 = (await nominate(w2, 0, 0)).json.nomination.id as string; w2.h.clock.now = at("2026-11-13T10:00");
     await decide(w2, await asMember(w2, RO), n2, { decision: "rejected", reason: "The seconder is not a voter of this association." });
     const me2 = await asMember(w2, emailOf(0));

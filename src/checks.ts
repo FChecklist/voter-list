@@ -62,7 +62,7 @@ export function runChecks(rows: ListRow[], s: Settings): CheckReport {
   const nonEmpty = rows.filter((r) => r.unitKey);
 
   if (!rows.length) add({ code: "E_EMPTY_LIST", severity: "error", unit: "", rowIds: [], message: "The list has no people yet. Share the voter link, or upload a list, and approve at least one record first." });
-  if (s.duesEnabled && !s.duesCutoff) add({ code: "E_DUES_CUTOFF_MISSING", severity: "error", unit: "", rowIds: [], message: "The dues check is on but no cut-off date is chosen.", hint: "Pick the cut-off date, or switch the dues check off." });
+  if (s.duesEnabled && !s.duesCutoff) add({ code: "E_DUES_CUTOFF_MISSING", severity: "error", unit: "", rowIds: [], message: "The dues check is on but no cutoff date is chosen.", hint: "Pick the cutoff date, or switch the dues check off." });
 
   // ---- row level
   const seenDup = new Map<string, number>();
@@ -74,8 +74,8 @@ export function runChecks(rows: ListRow[], s: Settings): CheckReport {
     if (!r.mobile.trim()) add({ code: "E_MOBILE_MISSING", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the phone number is missing.` });
     else if (!m.ok) add({ code: "E_MOBILE_BAD", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the phone number does not look right.`, hint: m.problem });
     const e = cleanEmail(r.email);
-    if (!r.email.trim()) add({ code: "E_EMAIL_MISSING", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the e-mail ID is missing.` });
-    else if (!e.ok) add({ code: "E_EMAIL_BAD", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the e-mail ID does not look right.`, hint: e.problem });
+    if (!r.email.trim()) add({ code: "E_EMAIL_MISSING", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the email address is missing.` });
+    else if (!e.ok) add({ code: "E_EMAIL_BAD", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the email address does not look right.`, hint: e.problem });
     if (!r.capacity) add({ code: "E_CAPACITY_BAD", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the capacity is blank. Choose ${capLabel("Owner")}, Co-owner, Tenant or Member.`, hint: "The voting rule needs to know who this person is." });
     const dk = dupKey(r);
     if (seenDup.has(dk)) add({ code: "E_DUP_ROW", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: this line repeats row ${seenDup.get(dk)} exactly.`, hint: "Delete the repeated line.", fix: { type: "remove_rows", rowIds: [r.id] } });

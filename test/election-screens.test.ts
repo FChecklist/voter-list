@@ -19,7 +19,7 @@ describe("EL-6: the whole election through the screens", () => {
   test("set up, notice, nominations, final list, voting, count, challenge, declare, report", async () => {
     const b = await base({ voters: 8 });
     const h = b.h;
-    // ---- Step 1: the Organizer sets the draft up. No returning officer yet: the notice is refused in the server's words.
+    // ---- Step 1: the Organizer sets the draft up. No inspector of elections yet: the notice is refused in the server's words.
     let org = await runElection(h, b.jar, { hash: `#/${b.sid}` });
     expect(st(org, "setup")).toBe("Status: Not started");
     expect(org.by("e-none")?.textContent).toContain("No election has been set up");
@@ -38,7 +38,7 @@ describe("EL-6: the whole election through the screens", () => {
     expect(heard(org)).toContain("The notice was issued.");
     const w: World = { h, jar: b.jar, coJar: b.coJar, organizer: b.organizer, sid: b.sid, slug: b.slug, eid, posts: q(b, "SELECT id, n, title FROM el_posts WHERE election_id = ? ORDER BY n", eid), cand: {}, voters: 8 };
 
-    // ---- Step 3: voters send nominations (not on this page); the returning officer decides them on the page. A rejection needs a reason, in the server's words.
+    // ---- Step 3: voters send nominations (not on this page); the inspector of elections decides them on the page. A rejection needs a reason, in the server's words.
     h.clock.now = at("2026-11-12T11:00");
     for (const [p, plan] of [[0, [0, 1, 2]], [1, [3, 4, 5, 6]], [2, [7]]] as const) for (const who of plan) expect((await nominate(w, who, p)).status).toBe(201);
     const ro = await runElection(h, await asMember(w, RO), { hash: `#/v/${w.slug}/${eid}` });
@@ -101,9 +101,9 @@ describe("EL-6: the whole election through the screens", () => {
     expect(obs.must("count-line").textContent).toContain("Count 1"); expect(obs.by("count-go")).toBeNull();
     // the Organizer's page never asks for the count at all
     const org2 = await runElection(h, w.jar, { hash: `#/${w.sid}/${eid}` }); await stepOpen(org2, "count");
-    expect(org2.calls.filter((c) => /\/count$/.test(c.url))).toEqual([]); expect(org2.text()).toContain("Counting is done by the returning officer");
+    expect(org2.calls.filter((c) => /\/count$/.test(c.url))).toEqual([]); expect(org2.text()).toContain("Counting is done by the inspector of elections");
 
-    // ---- Step 7 and 8: a challenge is sent by a voter (not on this page); declaring too early is refused in the server's words; the answer is typed by the returning officer
+    // ---- Step 7 and 8: a challenge is sent by a voter (not on this page); declaring too early is refused in the server's words; the answer is typed by the inspector of elections
     expect((await w.h.call("POST", voterUrl(w, "/challenges"), { text: "Please explain the blank ballots in the committee post." }, await asMember(w, emailOf(0)))).status).toBe(201);
     const ro2 = await runElection(h, await asMember(w, RO), { hash: `#/v/${w.slug}/${eid}` }); await stepOpen(ro2, "declare");
     await ro2.press("declare-go"); expect(ro2.must("declare-ask").textContent).toContain("cannot be undone"); await ro2.press("declare-yes");
@@ -113,7 +113,7 @@ describe("EL-6: the whole election through the screens", () => {
     ro2.set("ch-a-1", "short"); await ro2.press("ch-go-1"); expect(st(ro2, "challenge")).toBe("Status: Blocked: " + EL.challengeNeeds);
     ro2.set("ch-a-1", "The blank ballots are voters who left that post empty."); await ro2.press("ch-go-1");
     expect(q(b, "SELECT status FROM el_challenges")[0].status).toBe("answered"); expect(ro2.must("ch-ans-1").textContent).toContain("The blank ballots");
-    h.clock.now = at("2026-11-21T18:06"); // a sign-in of the returning officer lasts hours, not a day: signed in again
+    h.clock.now = at("2026-11-21T18:06"); // a sign-in of the inspector of elections lasts hours, not a day: signed in again
     const ro3 = await runElection(h, await asMember(w, RO), { hash: `#/v/${w.slug}/${eid}` }); await stepOpen(ro3, "declare"); await ro3.press("declare-go"); await ro3.press("declare-yes");
     expect(status(w)).toBe("declared"); expect(ro3.step("declare")).toContain("Done");
     // ---- Step 10: the report, on every page

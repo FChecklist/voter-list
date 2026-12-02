@@ -3,6 +3,7 @@
 // A "closing" is a meeting or an election that has closed, with its counts. A result is made only from one (CP-312, CP-333).
 import { HttpError } from "./errors";
 import { squeeze } from "./text";
+import type { Tz } from "./tz";
 import { canonical } from "./vendor/canonical";
 import { sha256Hex } from "./vendor/crypto";
 import { scanPublic } from "./vendor/masking";
@@ -64,7 +65,7 @@ export const RES = {
   badTieRule: "Please choose how a tie is settled: lot, chair or revote.",
   badTieWinners: (post: string, open: number) => `For "${post}", please name exactly ${open} of the tied candidates as the winners of the tie.`,
   noTie: (post: string) => `"${post}" has no tie, so no winners of a tie can be named.`,
-  contact: (where: string) => `Please do not write phone numbers or e-mail IDs in ${where}.`,
+  contact: (where: string) => `Please do not write phone numbers or email addresses in ${where}.`,
   noFinalList: "The final voter list must be frozen before a result can be made. Please freeze the list first.",
   noSuchList: "That final voter list was not found in this list.",
   noSuchAttendance: "That attendance session was not found in this list.",
@@ -289,7 +290,7 @@ export const percentText = (bp: number): string => (bp / 100).toFixed(2).replace
 
 // ------------------------------------------------------------------------------------------------------------------ the checks
 export interface Check { code: string; level: "ok" | "warn" | "fail"; text: string }
-export interface Basis { society: string; version: number; supersedesFp: string | null; correctionReason: string | null; closingRevision: number; source: string; closedAt: number; closedAtLocal: string; tz: number; now: number; list: ListFacts; att: AttFacts | null }
+export interface Basis { society: string; version: number; supersedesFp: string | null; correctionReason: string | null; closingRevision: number; source: string; closedAt: number; closedAtLocal: string; tz: Tz; now: number; list: ListFacts; att: AttFacts | null }
 
 /** The checks that guard a result. A "fail" stops it from becoming final (the database refuses it too) and shows a warning to everyone who reads it (CP-290, CP-334, CP-335). */
 export function makeChecks(c: Closing, b: Basis, qs: QuorumStatus, motions: MotionResult[] | null, election: ElectionResult | null): Check[] {
@@ -334,7 +335,7 @@ export function makeChecks(c: Closing, b: Basis, qs: QuorumStatus, motions: Moti
 // ------------------------------------------------------------------------------------------------------------------ the declared content and its fingerprint
 export interface Content {
   v: 1; society: string; kind: Kind; ref: string; title: string; version: number; closingRevision: number; source: string;
-  closedAt: number; closedAtLocal: string; tz: number; mode: VerifyMode;
+  closedAt: number; closedAtLocal: string; tz: Tz; mode: VerifyMode;
   rule: { text: string; voterRule: string };
   list: ListFacts; attendance: AttFacts | null; quorum: QuorumStatus;
   signoff: { countedBy: string[]; validatedBy: string[]; observers: string[]; supervisedBy: string[] };
@@ -367,7 +368,7 @@ export async function buildContent(c: Closing, b: Basis): Promise<{ content: Con
  * Every free-text field is left out (title, reference, motion texts, post names, the reason of a correction, event and attendance titles, the words of the rules and of the checks),
  * so a name typed into any of them can never reach this view. A new field in Content stays out of it until it is added here on purpose. */
 export interface MaskedContent {
-  v: 1; society: string; kind: Kind; version: number; closingRevision: number; source: string; closedAt: number; closedAtLocal: string; tz: number; mode: VerifyMode; challengeHours: number;
+  v: 1; society: string; kind: Kind; version: number; closingRevision: number; source: string; closedAt: number; closedAtLocal: string; tz: Tz; mode: VerifyMode; challengeHours: number;
   list: { pubId: string; finalNo: number; fingerprint: string; cutoffAt: number; publishedAt: number; voters: number; limit: number; weightMode: string; eventType: string };
   attendance: { id: string; startsAt: string; startsAtMs: number; closedAt: number | null; status: string; eligible: number; present: number } | null;
   quorum: QuorumStatus;
