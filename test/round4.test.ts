@@ -11,8 +11,8 @@ async function twoSpellings() {
   return { h, jar, sid, slug, sita };
 }
 
-describe("H1: a withdrawn person leaves the public draft whatever way the flat was typed", () => {
-  test("the same flat typed two ways: the withdrawn person is gone from the list and the CSV", async () => {
+describe("H1: a withdrawn person leaves the public draft whatever way the unit was typed", () => {
+  test("the same unit typed two ways: the withdrawn person is gone from the list and the CSV", async () => {
     const { h, slug, sita } = await twoSpellings();
     expect((await h.call("GET", `/api/v/${slug}/list`)).json.total).toBe(2);
     await h.call("POST", `/api/v/${slug}/records/${sita.rec.id}/withdraw`, {}, sita.jar);

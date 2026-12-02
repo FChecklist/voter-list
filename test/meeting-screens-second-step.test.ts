@@ -9,7 +9,7 @@ const posts = (p: Awaited<ReturnType<typeof runMeeting>>, tail: string) => p.cal
 const live = (p: Awaited<ReturnType<typeof runMeeting>>) => p.body.children.find((c: any) => c.attrs?.id === "live") as any;
 const open = async (p: Awaited<ReturnType<typeof runMeeting>>, key: string) => { if (p.by("h-" + key) && p.all().some((e) => e.attrs.id === "step-" + key && /now/.test(e.attrs.class ?? ""))) return; const b = p.all().find((e) => e.tagName === "button" && /^(Open|Change): Step/.test(e.attrs["aria-label"] ?? "") && e.attrs["aria-label"]!.includes(`Step ${["setup", "agenda", "rules", "notice", "attend", "motions", "result", "minutes", "sign", "close"].indexOf(key) + 1}.`)); if (b) await p.fire(b, "click"); };
 const draft = async (w: W) => {
-  ok(await w.h.call("PUT", `${w.base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bye-law 12", adjournClause: "Meet again after seven days." }, w.jar), 200);
+  ok(await w.h.call("PUT", `${w.base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bylaw 12", adjournClause: "Meet again after seven days." }, w.jar), 200);
   const m = ok(await w.h.call("POST", w.base, { title: "AGM", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person", visibility: "private" }, w.jar), 201).meeting.id as string;
   ok(await w.h.call("POST", `${w.base}/${m}/agenda`, { title: "Budget", kind: "decision", minutes: 5 }, w.jar), 201);
   w.h.clock.now = START - 30 * 86_400_000; w.jar.vl = (await w.h.staff("organizer@sample.example")).vl;

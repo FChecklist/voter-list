@@ -70,7 +70,7 @@ export async function checksView(ctx: StaffCtx, find = "") {
   // many flats with nobody authorized would crowd out the other warnings, so beyond a few they become one line
   const noOne = report.issues.filter((i) => i.code === "W_NO_VOTER"), others = report.issues.filter((i) => i.code !== "W_NO_VOTER");
   const noOneAll = report.byCode["W_NO_VOTER"] ?? 0; // the report keeps only the first few hundred lines of one kind, but counts them all
-  const issues = (noOneAll > 10 ? [...others.slice(0, 89), ...noOne.slice(0, 10), { code: "W_NO_VOTER", severity: "warning" as const, unit: "", message: `${noOneAll - 10} more flats have nobody authorized to vote yet (the first ten are listed above).`, hint: "Authorize people in the flats table below, or leave them if nobody from those flats should vote." }] : report.issues).slice(0, 100);
+  const issues = (noOneAll > 10 ? [...others.slice(0, 89), ...noOne.slice(0, 10), { code: "W_NO_VOTER", severity: "warning" as const, unit: "", message: `${noOneAll - 10} more units have nobody authorized to vote yet (the first ten are listed above).`, hint: "Authorize people in the units table below, or leave them if nobody from those units should vote." }] : report.issues).slice(0, 100);
   const wl = ctx.society.weight_mode === "unequal" ? report.units.slice(0, 500).map((u) => ({ unit: u.unit, weightMilli: u.weightMilli })) : [];
   return {
     summary: report.summary, errors: report.errors, warnings: report.warnings, canFreeze: report.errors === 0 && roll.rows.length > 0, onList: roll.rows.length, notIncluded: roll.notIncluded,

@@ -48,7 +48,7 @@ export async function setRule(ctx: StaffCtx, type: string, raw: unknown) {
   const maxDays = input.noticeDaysMax === undefined || input.noticeDaysMax === null ? null : whole(input.noticeDaysMax, 1, 3650, MSG.badMaxDays);
   if (maxDays !== null && dayType === null) throw new HttpError(400, MSG.maxNeedsDayType, "bad_day_type");
   if (maxDays !== null && maxDays < days) throw new HttpError(400, MSG.badMaxDays, "bad_number");
-  const clause = words(input.clause, "the bye-law clause", 2, 200, true);
+  const clause = words(input.clause, "the bylaw clause", 2, 200, true);
   const adjourn = words(input.adjournClause, "the rule for a meeting without a quorum", 2, 300, true);
   // MT-5: two more optional days, typed by the Organizer; absent = null = nothing is checked (as before). No number is written in the code.
   const renotice = input.renoticeDays === undefined || input.renoticeDays === null ? null : whole(input.renoticeDays, 0, 3650, MSG.badRenotice);

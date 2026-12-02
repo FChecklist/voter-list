@@ -163,10 +163,10 @@ export function rulesInWords(e: ElectionRow, posts: PostRow[], society: Pick<Soc
   const out: string[] = [];
   out.push(`Election: ${e.title}${e.term ? `, term ${e.term}` : ""}, for ${society.name}.`);
   out.push(`How people vote: ${MODE_WORDS[e.mode].toLowerCase()}.`);
-  out.push(e.roll_pub_id ? `Who may vote: each person marked as the voter for a flat or house on the final voter list (${e.roll_voters ?? 0} people), fixed on ${msToLocal(e.notice_at ?? 0, tz).replace("T", " ")}.` : "Who may vote: each person marked as the voter for a flat or house on the final voter list. The list is fixed when the notice goes out.");
+  out.push(e.roll_pub_id ? `Who may vote: each person marked as the voter for a unit or house on the final voter list (${e.roll_voters ?? 0} people), fixed on ${msToLocal(e.notice_at ?? 0, tz).replace("T", " ")}.` : "Who may vote: each person marked as the voter for a unit or house on the final voter list. The list is fixed when the notice goes out.");
   out.push("Who may stand: a person who is on the final voter list as a voter. The returning officer, the counting agents, the observers, the Organizer and the co-organizers cannot stand.");
   for (const p of posts) out.push(`Post ${p.n}, ${p.title}: ${p.seats} seat${p.seats === 1 ? "" : "s"}; each voter may choose up to ${p.max_votes}.`);
-  out.push(e.weighting === "equal" ? "Every vote counts the same." : "A vote counts as many parts as the voter list gives to the flat or house.");
+  out.push(e.weighting === "equal" ? "Every vote counts the same." : "A vote counts as many parts as the voter list gives to the unit or house.");
   out.push(e.nota ? "The ballot has a \"none of the above\" choice for each post." : "The ballot has no \"none of the above\" choice.");
   out.push(e.random_order ? "Names are shown in a new random order to each voter." : "Names are shown in alphabetical order.");
   out.push("Each voter gets one ballot. The system keeps who voted apart from what was chosen, and nobody can join the two.");

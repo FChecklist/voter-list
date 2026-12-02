@@ -16,7 +16,7 @@ async function twoInOneFlat() {
 }
 const flats = async (h: Awaited<ReturnType<typeof makeHarness>>, sid: string, jar: Jar) => (await h.call("GET", `/api/lists/${sid}/checks`, undefined, jar)).json;
 
-describe("Owner / 1st Name in Registration, and several people in one flat", () => {
+describe("Owner / 1st Name in Registration, and several people in one unit", () => {
   test("the stored role stays 'Owner'; every page, list and export shows the new words", async () => {
     const { h, jar, sid, slug } = await twoInOneFlat();
     const c = await flats(h, sid, jar);
@@ -30,7 +30,7 @@ describe("Owner / 1st Name in Registration, and several people in one flat", () 
     expect(pub.rows.map((r: { capacity: string }) => r.capacity)).not.toContain("Owner");
   });
 
-  test("a flat with two people: nobody is authorized until the Organizer says so; only a warning, never a block; a lone person votes by default", async () => {
+  test("a unit with two people: nobody is authorized until the Organizer says so; only a warning, never a block; a lone person votes by default", async () => {
     const { h, jar, sid } = await twoInOneFlat();
     const c = await flats(h, sid, jar);
     expect(c.flats).toHaveLength(1); // the lone person in C-2 is not in the "more than one person" table
@@ -40,7 +40,7 @@ describe("Owner / 1st Name in Registration, and several people in one flat", () 
     expect(c.canFreeze).toBe(true);
   });
 
-  test("any number of people in a flat may be authorized, and each can be taken away again; the other people are never touched", async () => {
+  test("any number of people in a unit may be authorized, and each can be taken away again; the other people are never touched", async () => {
     const { h, jar, sid } = await twoInOneFlat();
     const ids: string[] = (await flats(h, sid, jar)).flats[0].people.map((p: { voterId: string }) => p.voterId);
     for (const id of ids) expect((await h.call("POST", `/api/lists/${sid}/units/choose`, { unit: "C-1", voterId: id }, jar)).status).toBe(200);
@@ -59,7 +59,7 @@ describe("Owner / 1st Name in Registration, and several people in one flat", () 
     expect(kinds).toContain("unit.voter_authorized"); expect(kinds).toContain("unit.voter_unauthorized");
   });
 
-  test("the frozen list holds every authorized person of the flat, with the flat's weight, and its fingerprint is checkable", async () => {
+  test("the frozen list holds every authorized person of the unit, with the unit's weight, and its fingerprint is checkable", async () => {
     const { h, jar, sid, slug } = await twoInOneFlat();
     const ids: string[] = (await flats(h, sid, jar)).flats[0].people.map((p: { voterId: string }) => p.voterId);
     for (const id of ids) await h.call("POST", `/api/lists/${sid}/units/choose`, { unit: "C-1", voterId: id }, jar);
@@ -72,9 +72,9 @@ describe("Owner / 1st Name in Registration, and several people in one flat", () 
     expect(pub.rows.filter((r: { unit: string; mayVote: boolean }) => r.unit.startsWith("C-1") && r.mayVote)).toHaveLength(2);
   });
 
-  test("an upload may mark several people in a flat as authorized; people left blank in that flat stay undecided for the Organizer", async () => {
+  test("an upload may mark several people in a unit as authorized; people left blank in that unit stay undecided for the Organizer", async () => {
     const { parseUpload } = await import("../src/importer");
-    const csv = ["Flat / House / Member ID,Name,Capacity,Mobile,E-mail,Authorized to vote (Yes or leave blank)",
+    const csv = ["Unit / House / Member ID,Name,Capacity,Phone,E-mail,Authorized to vote (Yes or leave blank)",
       "D-1,Asha One,Owner,9000000301,a1@sample.example,Yes", "D-1,Bela Two,Co-owner,9000000302,b2@sample.example,Yes", "D-1,Chandra Three,Tenant,9000000303,c3@sample.example,",
       "D-2,Dev One,Owner,9000000304,d1@sample.example,", "D-2,Esha Two,Co-owner,9000000305,e2@sample.example,", "D-3,Farid Only,Owner,9000000306,f1@sample.example,"].join("\n");
     const p = await parseUpload({ format: "csv", text: csv }, { country: "India", ruleCode: 2 });
@@ -91,7 +91,7 @@ describe("Owner / 1st Name in Registration, and several people in one flat", () 
     const ui = readFileSync(new URL("../public/assets/ui.js", import.meta.url), "utf8");
     expect(ui).toContain(LABEL);
     const work = readFileSync(new URL("../public/assets/organizer-work.js", import.meta.url), "utf8");
-    expect(work).not.toContain("A flat has one vote");
+    expect(work).not.toContain("A unit has one vote");
   });
 
   test("the e-mail wording and the text helper map only the first role", async () => {
@@ -100,7 +100,7 @@ describe("Owner / 1st Name in Registration, and several people in one flat", () 
     expect(capLabel("Co-owner")).toBe("Co-owner"); expect(capLabel("Tenant")).toBe("Tenant"); expect(capLabel("")).toBe(""); expect(capLabel(null)).toBe("");
   });
 
-  test("authorizing is staff-only, checks the person belongs to that flat of this list, needs a real true/false, and stops when the list is frozen", async () => {
+  test("authorizing is staff-only, checks the person belongs to that unit of this list, needs a real true/false, and stops when the list is frozen", async () => {
     const { h, jar, sid } = await twoInOneFlat();
     const c = await flats(h, sid, jar);
     const [a, b]: string[] = c.flats[0].people.map((p: { voterId: string }) => p.voterId);
@@ -124,7 +124,7 @@ describe("Owner / 1st Name in Registration, and several people in one flat", () 
     expect((await h.call("POST", `/api/lists/${sid}/units/choose`, { unit: "C-1", voterId: a, authorized: false, reason: "tenant" }, jar)).status).toBe(409);
   });
 
-  test("the frozen list with two authorized people in a flat proves itself (signature and lines match the fingerprint)", async () => {
+  test("the frozen list with two authorized people in a unit proves itself (signature and lines match the fingerprint)", async () => {
     const { h, jar, sid, slug } = await twoInOneFlat();
     for (const p of (await flats(h, sid, jar)).flats[0].people) await h.call("POST", `/api/lists/${sid}/units/choose`, { unit: "C-1", voterId: p.voterId }, jar);
     await h.call("POST", `/api/lists/${sid}/publish/frozen`, { eventName: "AGM", eventType: "meeting", confirm: "FREEZE", closeNow: true }, jar);
@@ -132,14 +132,14 @@ describe("Owner / 1st Name in Registration, and several people in one flat", () 
     expect(p.json.ok).toBe(true); expect(p.json.signature.valid).toBe(true); expect(p.json.linesMatchFingerprint).toBe(true);
   });
 
-  test("flats still waiting for a choice come first; the page and the add-a-person dialog use the new words", async () => {
+  test("units still waiting for a choice come first; the page and the add-a-person dialog use the new words", async () => {
     const { h, jar, sid } = await twoInOneFlat();
     const c = (await flats(h, sid, jar));
     expect(c.flatsMore).toBe(0);
     const work = readFileSync(new URL("../public/assets/organizer-work.js", import.meta.url), "utf8");
     expect(work).toContain("options: caps.map((c) => ({ value: c, label: window.VL.cap(c) }))");
     const csvHead = (await import("../src/register")).registerCsv({ society: "S", kind: "RWA", state: "", country: "", regNo: "", regOffice: "", title: "t", versionLabel: "v", ruleCode: 2, weightMode: "equal", duesCutoff: null, fingerprint: "f" }, [], false);
-    expect(csvHead).toContain("Weight (of the flat)");
+    expect(csvHead).toContain("Weight (of the unit)");
   });
 
   test("a Host can neither take back the Organizer's authorization (undo) nor set it through an upload sheet", async () => {
@@ -156,7 +156,7 @@ describe("Owner / 1st Name in Registration, and several people in one flat", () 
     // the Organizer can
     expect((await h.call("POST", `/api/lists/${sid}/undo`, { key: chosen.key }, jar)).status).toBe(200);
     // an upload by a Host: the "Authorized to vote" column is ignored
-    const csv = ["Flat / House / Member ID,Name,Capacity,Mobile,E-mail,Authorized to vote", "D-9,Esha One,Owner,9000000501,e1@sample.example,Yes", "D-9,Farid Two,Co-owner,9000000502,f2@sample.example,"].join("\n");
+    const csv = ["Unit / House / Member ID,Name,Capacity,Phone,E-mail,Authorized to vote", "D-9,Esha One,Owner,9000000501,e1@sample.example,Yes", "D-9,Farid Two,Co-owner,9000000502,f2@sample.example,"].join("\n");
     expect((await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text: csv }, hostJar)).status).toBe(200);
     expect(h.raw.query("SELECT is_voter FROM voters WHERE unit_key = 'D9' ORDER BY email").all()).toEqual([{ is_voter: null }, { is_voter: null }]);
   });
@@ -179,7 +179,7 @@ describe("Owner / 1st Name in Registration, and several people in one flat", () 
     expect((await flats(h, sid, jar)).errors).toBe(1);
   });
 
-  test("authorization does not travel with a person who moves to another flat (voter's own edit, or a correction by staff)", async () => {
+  test("authorization does not travel with a person who moves to another unit (voter's own edit, or a correction by staff)", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
     await enrolVoter(h, slug, "asha@sample.example", { unit: "F-1", name: "Asha One", mobile: "9000000151" });
     await enrolVoter(h, slug, "dev@sample.example", { unit: "F-1", name: "Dev Four", capacity: "Co-owner", mobile: "9000000154" });
@@ -190,15 +190,15 @@ describe("Owner / 1st Name in Registration, and several people in one flat", () 
     expect((await h.call("POST", `/api/lists/${sid}/units/choose`, { unit: "F-1", voterId: asha.id, authorized: true }, jar)).status).toBe(200);
     expect(h.raw.query("SELECT is_voter FROM voters WHERE id = ?").get(asha.id)).toEqual({ is_voter: 1 });
     // staff correct the flat: the choice made for F-1 does not follow her into F-2
-    expect((await h.call("PATCH", `/api/lists/${sid}/records/${asha.id}`, { unit: "F-2", reason: "Moved to the right flat" }, jar)).status).toBe(200);
+    expect((await h.call("PATCH", `/api/lists/${sid}/records/${asha.id}`, { unit: "F-2", reason: "Moved to the right unit" }, jar)).status).toBe(200);
     expect(h.raw.query("SELECT is_voter FROM voters WHERE id = ?").get(asha.id)).toEqual({ is_voter: null });
     const c = await flats(h, sid, jar);
     expect(c.flats[0].people.every((p: { authorized: boolean }) => !p.authorized)).toBe(true); // F-2 now has three people and none chosen
   });
 
-  test("an invited person marked Yes by the Organizer's upload who changes the flat in their own record does not carry the mark along", async () => {
+  test("an invited person marked Yes by the Organizer's upload who changes the unit in their own record does not carry the mark along", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
-    const csv = ["Flat / House / Member ID,Name,Capacity,Mobile,E-mail,Authorized to vote", "G-1,Gita One,Owner,9000000161,gita@sample.example,Yes", "G-1,Hari Two,Co-owner,9000000162,hari@sample.example,"].join("\n");
+    const csv = ["Unit / House / Member ID,Name,Capacity,Phone,E-mail,Authorized to vote", "G-1,Gita One,Owner,9000000161,gita@sample.example,Yes", "G-1,Hari Two,Co-owner,9000000162,hari@sample.example,"].join("\n");
     expect((await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text: csv }, jar)).status).toBe(200);
     const g = await h.member(slug, "gita@sample.example");
     const rec = (await h.call("GET", `/api/v/${slug}/me`, undefined, g)).json.records[0];
@@ -208,7 +208,7 @@ describe("Owner / 1st Name in Registration, and several people in one flat", () 
     expect(h.raw.query("SELECT unit, is_voter FROM voters WHERE email = 'gita@sample.example'").get()).toEqual({ unit: "G-2", is_voter: null });
   });
 
-  test("the Organizer can look up ANY flat, even one with a lone person, and say no to that person", async () => {
+  test("the Organizer can look up ANY unit, even one with a lone person, and say no to that person", async () => {
     const { h, jar, sid } = await twoInOneFlat();
     const r = (await h.call("GET", `/api/lists/${sid}/checks?find=c-2`, undefined, jar)).json;
     expect(r.lookup).toHaveLength(1); expect(r.lookup[0].people).toHaveLength(1); expect(r.lookup[0].people[0].authorized).toBe(true); // the lone person votes by default
@@ -235,15 +235,15 @@ describe("Owner / 1st Name in Registration, and several people in one flat", () 
     expect((await h.call("POST", `/api/lists/${sid}/records`, { unit: "C-2", name: row.name, capacity: "Owner", mobile: row.mobile, email: row.email, agreed: true }, hostJar)).status).toBe(201);
     expect(h.raw.query("SELECT is_voter FROM voters WHERE email = ?").get(row.email)).toEqual({ is_voter: 0 });
     // the Organizer may move a person; the mark is cleared and the trail says so
-    expect((await h.call("PATCH", `/api/lists/${sid}/records/${ids[0]}`, { unit: "C-9", reason: "Moved to the right flat" }, jar)).status).toBe(200);
+    expect((await h.call("PATCH", `/api/lists/${sid}/records/${ids[0]}`, { unit: "C-9", reason: "Moved to the right unit" }, jar)).status).toBe(200);
     expect(h.raw.query("SELECT is_voter FROM voters WHERE id = ?").get(ids[0]!)).toEqual({ is_voter: null });
   });
 
-  test("an upload does not take the default vote from someone already registered in a flat, and the new label is accepted in an upload", async () => {
+  test("an upload does not take the default vote from someone already registered in a unit, and the new label is accepted in an upload", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
     await enrolVoter(h, slug, "alice@sample.example", { unit: "E-1", name: "Alice Early", mobile: "9000000171" });
     await h.call("POST", `/api/lists/${sid}/records/decide`, { items: await waiting(h, sid, jar), decision: "approve" }, jar);
-    const csv = ["Flat / House / Member ID,Name,Capacity,Mobile,E-mail,Authorized to vote", "E-1,Bob Later,Owner / 1st Name in Registration,9000000172,bob@sample.example,", "E-2,Cara New,Owner,9000000173,cara@sample.example,"].join("\n");
+    const csv = ["Unit / House / Member ID,Name,Capacity,Phone,E-mail,Authorized to vote", "E-1,Bob Later,Owner / 1st Name in Registration,9000000172,bob@sample.example,", "E-2,Cara New,Owner,9000000173,cara@sample.example,"].join("\n");
     expect((await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text: csv }, jar)).status).toBe(200);
     expect(h.raw.query("SELECT email, capacity, is_voter FROM voters WHERE email IN ('bob@sample.example','cara@sample.example') ORDER BY email").all())
       .toEqual([{ email: "bob@sample.example", capacity: "Owner", is_voter: null }, { email: "cara@sample.example", capacity: "Owner", is_voter: 1 }]); // Bob joins a flat that has Alice: nothing is decided for him; Cara is alone in her flat

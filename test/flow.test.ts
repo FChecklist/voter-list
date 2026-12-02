@@ -100,10 +100,10 @@ describe("the check loop: approve, or not approved -> back with a reason -> resu
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
     const v = await enrolVoter(h, slug, "asha@sample.example");
     let w = await waiting(h, sid, jar);
-    const sb = await h.call("POST", `/api/lists/${sid}/records/decide`, { items: w, decision: "send_back", reason: "Please give the full name as on the sale deed." }, jar);
+    const sb = await h.call("POST", `/api/lists/${sid}/records/decide`, { items: w, decision: "send_back", reason: "Please give the full name as on the deed." }, jar);
     expect(sb.json.applied).toBe(1);
     let me = (await h.call("GET", `/api/v/${slug}/me`, undefined, v.jar)).json.records[0];
-    expect(me.status).toBe("sent_back"); expect(me.reason).toContain("sale deed");
+    expect(me.status).toBe("sent_back"); expect(me.reason).toContain("deed");
     // the voter fixes it and sends it again
     const fix = await h.call("PATCH", `/api/v/${slug}/records/${v.rec.id}`, { name: "Asha Kumari Sample" }, v.jar); expect(fix.status).toBe(200);
     expect(fix.json.status).toBe("sent_back");
@@ -222,7 +222,7 @@ describe("publishing: draft first, then frozen at a date-and-time cut-off", () =
     expect(f.json.cutoffAt).toBe(h.clock.now);
   });
 
-  test("a flat may have several registered people; the Organizer authorizes any of them, and the system never forces one vote per flat", async () => {
+  test("a unit may have several registered people; the Organizer authorizes any of them, and the system never forces one vote per unit", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
     await enrolVoter(h, slug, "o@sample.example", { unit: "C-1", name: "Olga Owner", mobile: "9000000121" });
     await enrolVoter(h, slug, "co@sample.example", { unit: "C-1", name: "Ravi Coowner", capacity: "Co-owner", mobile: "9000000122" });

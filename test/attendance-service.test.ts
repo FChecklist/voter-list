@@ -127,7 +127,7 @@ async function meetingWorld(o: { settings?: "on" | "none" | "half" } = {}) {
   const f = o.settings === "none" ? null : turnOn(h);
   if (o.settings === "half") delete h.env.ATTENDANCE_SERVICE_KEY;
   const base = `/api/lists/${sid}/meetings`;
-  const rule = (pct: number) => h.call("PUT", `${base}/rules/annual`, { noticeDays: 21, quorumPercent: pct, clause: "Bye-law 12", adjournClause: "Meet again after seven days." }, jar);
+  const rule = (pct: number) => h.call("PUT", `${base}/rules/annual`, { noticeDays: 21, quorumPercent: pct, clause: "Bylaw 12", adjournClause: "Meet again after seven days." }, jar);
   const meeting = (o2: Record<string, unknown> = {}) => h.call("POST", base, { title: "Annual General Meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person", ...o2 }, jar);
   const quorum = async (mid: string) => (await h.call("GET", `${base}/${mid}/quorum`, undefined, jar)).json.quorum;
   return { h, jar, sid, slug, f: f!, base, rule, meeting, quorum };

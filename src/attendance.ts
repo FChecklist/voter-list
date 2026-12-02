@@ -95,7 +95,7 @@ export async function sheetCsv(ctx: StaffCtx, id: string) {
   const full = seesFull(ctx);
   const marks = new Map((await ctx.env.DB.prepare("SELECT voter_id, method, marked_at, unit_at_mark FROM att_marks WHERE session_id = ?").bind(id).all<{ voter_id: string; method: string; marked_at: number; unit_at_mark: string | null }>()).results.map((m) => [m.voter_id, m]));
   const lines = await eligibleLines(ctx.env, ctx.society.id);
-  const rows: unknown[][] = [["Flat / House / Member ID", full ? "Name" : "Name (partly hidden)", full ? "E-mail ID" : "E-mail ID (partly hidden)", "Present", "Marked how", "Marked at"]];
+  const rows: unknown[][] = [["Unit / House / Member ID", full ? "Name" : "Name (partly hidden)", full ? "E-mail ID" : "E-mail ID (partly hidden)", "Present", "Marked how", "Marked at"]];
   for (const l of lines) {
     const m = marks.get(l.voterId);
     rows.push([m?.unit_at_mark ?? l.row.unit, full ? l.row.name : maskName(l.row.name), full ? l.row.email : maskEmail(l.row.email), m ? "Yes" : "No", m ? (m.method === "email" ? "E-mail code" : "Organizer or co-organizer") : "", m ? msToLocal(m.marked_at, ctx.society.tz_offset_min) : ""]);

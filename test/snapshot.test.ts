@@ -168,7 +168,7 @@ describe("VL-2 eligibility snapshot v1", () => {
     const voter = await w.h.member(w.slug, "p1@sample.example"); // a voter on the list, signed in on the common link
     const v = await w.snap("2026-12-15", voter); expect(v.status).toBe(401); seen(v);
     const other = await w.h.staff("another.organizer@sample.example"); // an Organizer of some other list
-    await w.h.call("POST", "/api/lists", { name: "Other Society", kind: "RWA", country: "India", state: "Karnataka", ruleCode: 4 }, other);
+    await w.h.call("POST", "/api/lists", { name: "Other Association", kind: "RWA", country: "India", state: "Karnataka", ruleCode: 4 }, other);
     const o = await w.snap("2026-12-15", other); expect([o.status, o.json.code]).toEqual([404, "not_found"]); seen(o);
     const ghost = await w.snap("2026-12-15", w.jar, "0123456789abcdef"); expect(ghost.status).toBe(404);
     expect(w.h.raw.query("SELECT COUNT(*) AS n FROM audit_entries WHERE type = 'snapshot.issued'").get()).toEqual({ n: 0 }); // refusals write nothing

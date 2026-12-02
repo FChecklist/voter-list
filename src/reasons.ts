@@ -18,7 +18,7 @@ export const REASONS: ReasonDef[] = [
   { code: "dues", label: "Dues unpaid", text: "Dues unpaid - not allowed to vote", role: false },
   { code: "tenant", label: "Tenant", text: "Tenant - not allowed to vote", role: true },
   { code: "coowner", label: "Co-owner, or not the 1st name", text: "Co-owner - not allowed to vote. Only the Owner / 1st name may vote", role: true },
-  { code: "not_member", label: "Not a member of the society", text: "Not a member of the society - not allowed to vote", role: true },
+  { code: "not_member", label: "Not a member of the association", text: "Not a member of the association - not allowed to vote", role: true },
   { code: "proxy_papers", label: "Proxy papers awaited", text: "Proxy papers awaited - not allowed to vote for now", role: false },
   { code: "other", label: "Another reason (I will write it)", text: "Not allowed to vote", role: false },
 ];
@@ -52,8 +52,8 @@ export function publicOk(kind: ReasonKind, code: string | null | undefined, mode
 /** Reason for a role the voting rule does not allow. */
 export const ruleReason = (capacity: string | null | undefined): string => `${capLabel(capacity ?? "") || "This role"} - not allowed to vote under this list's rule`;
 export const DUES_REASON = "Dues unpaid - not allowed to vote";
-export const OTHER_CHOSEN = "Not chosen to vote for this flat - the Organizer has authorized another person of the flat";
-export const PENDING_REASON = "Waiting for the Organizer to choose who may vote for this flat";
+export const OTHER_CHOSEN = "Not chosen to vote for this unit - the Organizer has authorized another person of the unit";
+export const PENDING_REASON = "Waiting for the Organizer to choose who may vote for this unit";
 
 /** Reads a chosen reason from request fields: a known code, and the person's own words (needed for "another reason"). */
 export function chooseReason(code: unknown, note: unknown): { code: string; note: string } | string {

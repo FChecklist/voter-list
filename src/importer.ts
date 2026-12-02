@@ -7,12 +7,12 @@ import { reasonFromSheet } from "./reasons";
 import { cleanEmail, cleanMobile, cleanName, parseCapacity, parseDate, parseWeight, parseYesNo, squeeze, unitDisplay, unitKey } from "./text";
 
 export type Field = "unit" | "name" | "capacity" | "mobile" | "email" | "voter" | "weight" | "attend" | "vote" | "dues" | "reason";
-export const FIELD_LABEL: Record<Field, string> = { unit: "Flat / House / Member ID", name: "Name", capacity: "Capacity", mobile: "Mobile", email: "E-mail", voter: "Authorized to vote", weight: "Weight", attend: "Allowed to attend", vote: "Allowed to vote", dues: "Dues paid on", reason: "Reason (if not allowed to vote)" };
+export const FIELD_LABEL: Record<Field, string> = { unit: "Unit / House / Member ID", name: "Name", capacity: "Capacity", mobile: "Phone", email: "E-mail", voter: "Authorized to vote", weight: "Weight", attend: "Allowed to attend", vote: "Allowed to vote", dues: "Dues paid on", reason: "Reason (if not allowed to vote)" };
 
 /** Rows that were marked "authorized" only because they are alone in the sheet (not because the sheet said Yes). */
 export const autoMarked = new WeakSet<object>();
 const ALIASES: Record<Field, string[]> = {
-  unit: ["id", "flatno", "flatnumber", "flat", "houseno", "housenumber", "house", "memberid", "memberno", "unit", "unitno", "unitid", "flathousememberid", "flathousememberidno", "flathouseno", "plot", "plotno", "flatid", "houseid", "apartment", "apt", "aptno", "flathouse", "unitnumber"],
+  unit: ["id", "flatno", "flatnumber", "flat", "houseno", "housenumber", "house", "memberid", "memberno", "unit", "unitno", "unitid", "flathousememberid", "unithousememberid", "unithousememberidno", "unithouseno", "unithouse", "flathousememberidno", "flathouseno", "plot", "plotno", "flatid", "houseid", "apartment", "apt", "aptno", "flathouse", "unitnumber"],
   name: ["name", "ownername", "membername", "fullname", "votername", "nameofowner", "nameofmember", "resident", "residentname", "nameofvoter", "ownersname"],
   capacity: ["capacity", "type", "ownertype", "relation", "role", "occupancy", "ownership"],
   mobile: ["mobile", "mobileno", "mobilenumber", "phone", "phoneno", "phonenumber", "contact", "contactno", "contactnumber", "cell", "whatsapp", "mob"],
@@ -62,7 +62,7 @@ export function mapHeaders(rows: string[][]): HeaderMap {
     if (map.unit !== undefined && score > bestScore) { best = { headerIndex: i, map, unknown, claims, pastLimit: [] }; bestScore = score; }
   }
   if (best) best.pastLimit = (pastLimitCells.get(rows)?.get(best.headerIndex) ?? []).flatMap((name) => { const f = LOOKUP.get(norm(name)); return f && isRight(f) ? [{ field: f, name: squeeze(name).slice(0, 60) }] : []; });
-  if (!best) throw new Error("We could not find the heading row. The first column should be called 'Flat / House / Member ID' (or 'ID'). Please use the template.");
+  if (!best) throw new Error("We could not find the heading row. The first column should be called 'Unit / House / Member ID' (or 'ID'). Please use the template.");
   return best;
 }
 
@@ -186,10 +186,10 @@ export function normalizeRows(raw: RawRow[], hm: HeaderMap, opt: NormalizeOption
     unit_tidy: "IDs written in a tidier form (spaces and letter case)", unit_variants: "units that were written two ways and now read one way",
     name_case: "names written in capitals or in small letters now start with capital letters", name_tidy: "names tidied (stray spaces and marks)",
     capacity_blank: "blank capacities left blank (the Checks ask you to choose; one click can fill them all)", capacity_blank_nocol: "rows with no Capacity column left blank (the Checks ask you to choose; one click can fill them all)",
-    capacity_words: "capacities written another way (such as 'owner' or 'tenant')", mobile_format: "mobile numbers written in a tidier form (no +91, spaces or dashes)",
+    capacity_words: "capacities written another way (such as 'owner' or 'tenant')", mobile_format: "phone numbers written in a tidier form (no +91 or +1, spaces or dashes)",
     email_format: "e-mail IDs written in small letters and tidied", date_format: "dates read and written one way",
     reason_marks: "people with a reason written but no No in the Yes / No columns: marked not allowed to vote, with that reason",
-    voter_single: "flats with one person: that person marked as authorized to vote (the Organizer's upload; the Organizer decides this)", weight_inherit: "co-owner lines given the same weight as their unit",
+    voter_single: "units with one person: that person marked as authorized to vote (the Organizer's upload; the Organizer decides this)", weight_inherit: "co-owner lines given the same weight as their unit",
   };
   const mends: Mend[] = Object.entries(counts).map(([kind, count]) => ({ kind, label: label[kind] ?? kind, count })).sort((a, b) => b.count - a.count);
   return { rows, mends, problems };

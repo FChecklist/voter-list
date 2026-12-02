@@ -74,7 +74,7 @@ describe("the notice window, as a pure check", () => {
     expect(checkWindow(w, NOW, NOW + 21 * 86_400_000, TZ)).toEqual({ ok: true });
     const r = checkWindow(w, NOW, NOW + 21 * 86_400_000 - 1, TZ);
     expect(r).toMatchObject({ ok: false, code: "short_notice", earliest: "2026-11-22T10:00", latest: null });
-    expect((r as { message: string }).message).toBe("This notice is too short. The bye-laws need 21 days of notice, so the meeting cannot be earlier than 2026-11-22 10:00 (UTC+05:30). Please move the meeting later, or send the notice sooner.");
+    expect((r as { message: string }).message).toBe("This notice is too short. The bylaws need 21 days of notice, so the meeting cannot be earlier than 2026-11-22 10:00 (UTC+05:30). Please move the meeting later, or send the notice sooner.");
     expect(checkWindow(w, NOW, NOW + 3650 * 86_400_000, TZ)).toEqual({ ok: true }); // nothing is invented as a latest day
   });
 
@@ -98,7 +98,7 @@ async function world(n = 3) {
 }
 type Wd = Awaited<ReturnType<typeof world>>;
 const need = (r: { status: number; json: any; text: string }, status: number) => { if (r.status !== status) throw new Error(`expected ${status}, got ${r.status}: ${r.text.slice(0, 300)}`); return r.json; };
-const rule = (w: Wd, o: Record<string, unknown> = {}, type = "annual") => w.h.call("PUT", `${w.base}/rules/${type}`, { quorumPercent: 0, clause: "Bye-law 12", ...o }, w.jar);
+const rule = (w: Wd, o: Record<string, unknown> = {}, type = "annual") => w.h.call("PUT", `${w.base}/rules/${type}`, { quorumPercent: 0, clause: "Bylaw 12", ...o }, w.jar);
 /** A draft with one agenda item and the given start (list time). */
 async function draft(w: Wd, startsAt: string, visibility = "private") {
   const mid = need(await w.h.call("POST", w.base, { title: "Annual General Meeting", type: "annual", startsAt, place: "Club house", mode: "in_person", visibility }, w.jar), 201).meeting.id as string;
@@ -222,7 +222,7 @@ describe("a notice outside the window is refused", () => {
     const mid = await draft(w, "2026-12-02T11:29");
     const r = await notice(w, mid);
     expect(r.status).toBe(409); expect(r.json.code).toBe("short_notice");
-    expect(r.json.error).toBe("This notice is too short. The bye-laws need 21 days of notice, so the meeting cannot be earlier than 2026-12-02 11:30 (UTC+05:30). Please move the meeting later, or send the notice sooner.");
+    expect(r.json.error).toBe("This notice is too short. The bylaws need 21 days of notice, so the meeting cannot be earlier than 2026-12-02 11:30 (UTC+05:30). Please move the meeting later, or send the notice sooner.");
     need(await startAt(w, mid, "2026-12-02T11:30"), 200);
     const n = need(await notice(w, mid), 201).notice;
     expect(n).toMatchObject({ requiredDays: 21, requiredMaxDays: null, dayType: null });

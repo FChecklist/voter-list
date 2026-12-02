@@ -501,7 +501,7 @@ describe("two requests at the same moment", () => {
 describe("a list made from an uploaded attendance sheet has no Results", () => {
   test("it has no final voter list, so every Results address answers not found for it, for staff and for the public", async () => {
     const h = await makeHarness({ RESULTS_ENABLED: "1" }); const jar = await h.staff("solo@sample.example");
-    const sheet = "Flat / House / Member ID,Name,Mobile,E-mail\nA-1,Asha Sample,9000000201,asha@sample.example\nA-2,Bharat Sample,9000000202,bharat@sample.example";
+    const sheet = "Unit / House / Member ID,Name,Phone,E-mail\nA-1,Asha Sample,9000000201,asha@sample.example\nA-2,Bharat Sample,9000000202,bharat@sample.example";
     const up = must(await h.call("POST", "/api/attendance/rosters", { title: "Spring meeting list", format: "paste", text: sheet }, jar), 201);
     const sid = up.json.list.id as string, slug = (up.json.list.link as string).split("/").pop()!;
     for (const [m, p] of [["GET", `/api/lists/${sid}/results`], ["POST", `/api/lists/${sid}/results/closings`], ["POST", `/api/lists/${sid}/results`], ["GET", `/api/v/${slug}/results`]] as const) {

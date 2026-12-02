@@ -92,7 +92,7 @@
     const title = el("input", { id: "ut", type: "text", maxlength: "80", required: true });
     const country = el("select", { id: "uc" }, S.me.countries.map((c) => el("option", { value: c }, c)));
     const fmt = el("select", { id: "uf" }, [["paste", "Paste the rows"], ["csv", "CSV file"], ["xlsx", "Excel file"]].map(([v, t]) => el("option", { value: v }, t)));
-    const text = el("textarea", { id: "ux", rows: "6", placeholder: "Flat / House / Member ID, Name, E-mail ID" });
+    const text = el("textarea", { id: "ux", rows: "6", placeholder: "Unit / House / Member ID, Name, E-mail ID" });
     const file = el("input", { id: "ufile", type: "file", accept: ".csv,.xlsx" });
     const read = () => new Promise((ok, no) => {
       if (fmt.value === "paste") return ok({ text: text.value });
@@ -122,7 +122,7 @@
     };
     out.append(el("label", { for: "ut" }, "Name of the list"), title, el("label", { for: "uc" }, "Country"), country, el("label", { for: "uf" }, "How to bring in the rows"), fmt,
       el("label", { for: "ux" }, "Rows"), text, el("label", { for: "ufile" }, "Or choose a file"), file,
-      el("p", { class: "tiny muted" }, "Each row needs a Flat / House / Member ID, a Name and an e-mail ID. The e-mail ID is how a person signs in."),
+      el("p", { class: "tiny muted" }, "Each row needs a Unit / House / Member ID, a Name and an e-mail ID. The e-mail ID is how a person signs in."),
       el("p", { class: "small" }, "Get the template: ", el("a", { href: "/api/attendance/template.xlsx" }, "Excel"), " or ", el("a", { href: "/api/attendance/template.csv" }, "CSV"), "."),
       err, note, el("div", { class: "row" }, prev, make));
     return [out];
@@ -160,9 +160,9 @@
     // which view this is comes from the server (the Organizer sees names and e-mail IDs in full, a co-organizer partly hidden); the sheet and the find box follow it
     const limited = (d.view || (isOrg() ? "full" : "limited")) === "limited";
     out.push(el("p", { class: "note" }, limited ? "Limited view: names and e-mail IDs are partly hidden, here and in the downloaded sheet. Only the Organizer sees them in full." : "Full view: names and e-mail IDs are shown in full, here and in the downloaded sheet."));
-    const find = el("input", { id: "fd", type: "search", value: S.find, maxlength: "60", placeholder: limited ? "Flat / House / Member ID" : "Flat / House / Member ID or Name" });
+    const find = el("input", { id: "fd", type: "search", value: S.find, maxlength: "60", placeholder: limited ? "Unit / House / Member ID" : "Unit / House / Member ID or Name" });
     out.push(el("form", { on: { submit: async (e) => { e.preventDefault(); S.find = find.value; await loadDetail(s.id); draw(); } } }, el("label", { for: "fd" }, "Find a person"), find, el("div", { class: "row" }, el("button", { class: "btn small", type: "submit" }, "Find"))));
-    out.push(window.VL.table(["Flat / House / Member ID", "Name", "E-mail ID", "Status", ""], d.people.map((p) => el("tr", {}, el("td", {}, p.unit), el("td", {}, p.name), el("td", {}, p.email), el("td", {}, p.present ? "Present" : "Not marked"),
+    out.push(window.VL.table(["Unit / House / Member ID", "Name", "E-mail ID", "Status", ""], d.people.map((p) => el("tr", {}, el("td", {}, p.unit), el("td", {}, p.name), el("td", {}, p.email), el("td", {}, p.present ? "Present" : "Not marked"),
       el("td", {}, !p.present && open ? el("button", { class: "btn small", type: "button", "aria-label": "Mark present: " + p.unit, on: { click: () => markOne(s.id, p.voterId) } }, "Mark present") : null)))));
     if (d.people.length >= 50) out.push(el("p", { class: "tiny muted" }, "Only the first 50 matches are shown. Use the find box, or download the sheet."));
     out.push(el("p", { class: "tiny muted" }, "Mark only a person who is present in the room or on paper."), el("p", { class: "tiny muted" }, "By pressing Mark present, the entry is recorded under the ", terms(), "."));

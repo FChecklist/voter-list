@@ -5,7 +5,7 @@
   const root = document.getElementById("app");
   const OR = (window.OR = { S: { me: null, sid: null, ov: null, open: null, codeSent: false, email: "", creating: false }, body: {}, extras: () => [] });
   const S = OR.S;
-  const WHATS = { "list.created": "List created", "list.updated": "Settings changed", "list.reopened": "List reopened for a new round", "list.erased": "Personal details erased", "enrolment.closed": "Enrolment closed", "member.signed_in": "A voter signed in", "staff.signed_in": "The team signed in", "record.created": "A voter started a record", "record.confirmed": "A voter sent a record", "record.edited": "A record was changed", "record.resubmitted": "A voter sent a record again", "record.withdrawn": "A voter withdrew a record", "record.added": "A record was added by the team", "record.corrected": "A record was corrected by the team", "record.opened": "A record was opened", "record.approved": "A record was approved", "record.sent_back": "A record was sent back", "records.approved": "Records were approved", "records.sent_back": "Records were sent back", "records.imported": "A list was uploaded", "records.removed": "Records were removed", "records.undone": "An action was undone", "records.weighted": "Vote weights were set", "unit.voter_chosen": "Who votes for a flat was chosen", "unit.voter_choice_undone": "An authorization to vote was taken back", "unit.voter_authorized": "A person was authorized to vote", "unit.voter_unauthorized": "A person's authorization to vote was taken away", "doc.added": "A document was added", "doc.removed": "A document was removed", "doc.opened": "A document was opened", "publication.draft": "Draft list published", "publication.frozen": "Final list frozen", "team.host_added": "A co-organizer was added", "team.host_removed": "A co-organizer was removed", "team.organizer_changed": "The Organizer role was handed over", "export.full": "Full list downloaded", "export.masked": "Masked list downloaded", "order.created": "Order started", "order.test_paid": "Test payment" };
+  const WHATS = { "list.created": "List created", "list.updated": "Settings changed", "list.reopened": "List reopened for a new round", "list.erased": "Personal details erased", "enrolment.closed": "Enrolment closed", "member.signed_in": "A voter signed in", "staff.signed_in": "The team signed in", "record.created": "A voter started a record", "record.confirmed": "A voter sent a record", "record.edited": "A record was changed", "record.resubmitted": "A voter sent a record again", "record.withdrawn": "A voter withdrew a record", "record.added": "A record was added by the team", "record.corrected": "A record was corrected by the team", "record.opened": "A record was opened", "record.approved": "A record was approved", "record.sent_back": "A record was sent back", "records.approved": "Records were approved", "records.sent_back": "Records were sent back", "records.imported": "A list was uploaded", "records.removed": "Records were removed", "records.undone": "An action was undone", "records.weighted": "Vote weights were set", "unit.voter_chosen": "Who votes for a unit was chosen", "unit.voter_choice_undone": "An authorization to vote was taken back", "unit.voter_authorized": "A person was authorized to vote", "unit.voter_unauthorized": "A person's authorization to vote was taken away", "doc.added": "A document was added", "doc.removed": "A document was removed", "doc.opened": "A document was opened", "publication.draft": "Draft list published", "publication.frozen": "Final list frozen", "team.host_added": "A co-organizer was added", "team.host_removed": "A co-organizer was removed", "team.organizer_changed": "The Organizer role was handed over", "export.full": "Full list downloaded", "export.masked": "Masked list downloaded", "order.created": "Order started", "order.test_paid": "Test payment" };
   OR.words = (t) => WHATS[t] || t;
   OR.isOrg = () => S.ov && S.ov.role === "organizer";
   const roleWord = () => (S.ov ? (S.ov.permanentHost ? "Townhall Records co-organizer" : S.ov.role === "organizer" ? "Organizer" : "Co-organizer") : "");
@@ -40,7 +40,7 @@
           el("label", { for: "cd" }, "The code"), cd, el("p", { class: "tiny muted" }, "You can paste it, with or without spaces."), err,
           el("div", { class: "row" }, btn, el("button", { class: "btn ghost", type: "button", on: { click: () => { S.codeSent = false; drawSignIn(); } } }, "Use a different e-mail ID"))));
     }
-    root.replaceChildren(el("div", { class: "page" }, el("div", { class: "hero" }, el("h1", {}, "Voter List for a society"), el("p", { class: "muted" }, "Build, check, publish and freeze the voter list for a meeting or election. For Organizers and Co-organizers.")),
+    root.replaceChildren(el("div", { class: "page" }, el("div", { class: "hero" }, el("h1", {}, "Voter List for an association"), el("p", { class: "muted" }, "Build, check, publish and freeze the voter list for a meeting or election. For Organizers and Co-organizers.")),
       el("section", { class: "step now" }, el("header", {}, el("span", { class: "dot now" }, "1"), el("h2", {}, "Sign in")), el("div", { class: "body" }, web)),
       el("p", { class: "tiny muted center" }, "Voters do not sign in here. They use the link you share with them.")));
     document.getElementById("who").replaceChildren();
@@ -80,28 +80,30 @@
     const switcher = S.me.lists.length > 1 ? el("div", { class: "row" }, el("label", { for: "sw", class: "tiny" }, "Lists"), el("select", { id: "sw", on: { change: async (e) => { S.sid = e.target.value; location.hash = "#/" + S.sid; S.open = null; await reload(); } } }, S.me.lists.map((l) => el("option", { value: l.id, selected: l.id === S.sid }, l.name)))) : null;
     const newBtn = ov.role === "organizer" || true ? el("button", { class: "btn ghost small", type: "button", on: { click: () => { S.creating = true; S.ov = null; draw(); } } }, "Start another list") : null;
     const frozenNote = ov.list.phase === "frozen" ? el("p", { class: "note ok" }, "This list is frozen. Its records are fixed. Step 7 has the final list and the way to reopen it for a new meeting.") : null;
-    const page = el("div", { class: "page" }, el("div", { class: "hero" }, el("h1", {}, ov.list.name), el("p", { class: "muted" }, "You are signed in as ", el("b", {}, roleWord()), ov.masked ? ". Names, mobiles and e-mail IDs are masked for you until you open a record." : "."), switcher, el("div", { class: "row" }, newBtn)),
+    const page = el("div", { class: "page" }, el("div", { class: "hero" }, el("h1", {}, ov.list.name), el("p", { class: "muted" }, "You are signed in as ", el("b", {}, roleWord()), ov.masked ? ". Names, phones and e-mail IDs are masked for you until you open a record." : "."), switcher, el("div", { class: "row" }, newBtn)),
       frozenNote, window.VL.stepbar(steps, OR.go), window.VL.stepcards(steps, OR.go), ...OR.extras());
     root.replaceChildren(page);
     if (focusKey) window.VL.focusStep(focusKey);
   }
   OR.draw = draw;
 
+  // The kinds offered: HOA and Others (a condominium or townhome association can use Others). A list that already has an older kind keeps it.
+  const kindChoices = (L) => ["HOA", "Others"].concat(L && !["HOA", "Others"].includes(L.kind) ? [L.kind] : []);
   // ------------------------------------------------------------------------------------------------ Step 1: set up
   OR.body.setup = function () {
     const ov = S.ov, L = ov ? ov.list : null, creating = !ov, org = creating || ov.role === "organizer", frozen = L && L.phase === "frozen";
     const rules = creating ? S.me.rules : ov.rules;
     const err = window.VL.err();
     const f = {
-      name: el("input", { id: "ln", type: "text", required: true, maxlength: "120", value: L ? L.name : "", placeholder: "e.g. Sample Heights Residents Welfare Association" }),
-      kind: el("select", { id: "lk" }, (creating ? S.me.kinds : ["RWA", "AOA", "HOA", "Co-operative society", "Others"]).map((k) => el("option", { value: k, selected: L ? L.kind === k : k === "RWA" }, k))),
+      name: el("input", { id: "ln", type: "text", required: true, maxlength: "120", value: L ? L.name : "", placeholder: "e.g. Sample Heights Homeowners Association" }),
+      kind: el("select", { id: "lk" }, kindChoices(L).map((k) => el("option", { value: k, selected: L ? L.kind === k : k === "HOA" }, k))),
       kindOther: el("input", { id: "lo", type: "text", maxlength: "60", value: L ? L.kindOther : "", placeholder: "What kind of body is it?" }),
-      state: el("input", { id: "ls", type: "text", maxlength: "60", value: L ? L.state : "", placeholder: "e.g. Karnataka" }),
+      state: el("input", { id: "ls", type: "text", maxlength: "60", value: L ? L.state : "", placeholder: "e.g. Texas" }),
       regNo: el("input", { id: "lr", type: "text", maxlength: "40", required: "", "aria-required": "true", value: L ? L.regNo : "" }),
       regOffice: el("input", { id: "lg", type: "text", maxlength: "100", value: L ? L.regOffice : "" }),
       cutoff: el("input", { id: "lc", type: "datetime-local", value: L && L.cutoffLocal ? L.cutoffLocal : "" }),
       docs: window.VL.toggle("Ask every voter for one supporting document", !!(L && L.docsRequired)),
-      weight: el("select", { id: "lw" }, [["equal", "Equal: every flat has the same weight"], ["unequal", "Votes are weighted (for example by share of the building)"]].map(([v, t]) => el("option", { value: v, selected: L ? L.weightMode === v : v === "equal" }, t))),
+      weight: el("select", { id: "lw" }, [["equal", "Equal: every unit has the same weight"], ["unequal", "Votes are weighted (for example by share of the building)"]].map(([v, t]) => el("option", { value: v, selected: L ? L.weightMode === v : v === "equal" }, t))),
       reasonPublic: el("select", { id: "lq" }, [["role", "Only reasons that follow from the role (for example Tenant or Co-owner). Dues and private notes stay private."], ["none", "No reasons at all on the public list"], ["all", "Every reason, including unpaid dues and private notes"]].map(([v, t]) => el("option", { value: v, selected: (L && L.reasonPublic ? L.reasonPublic : "role") === v }, t))),
     };
     let rule = L ? L.ruleCode : 2;
@@ -111,8 +113,8 @@
     const dis = !org || frozen;
     const form = el("form", { on: { submit: async (e) => {
       e.preventDefault(); err.clear();
-      if (!f.regNo.value.trim()) { err.show("Please type the registration number / ID of the society or association."); f.regNo.focus(); return; }
-      const body = { name: f.name.value, kind: f.kind.value, kindOther: f.kindOther.value, state: f.state.value, country: "India", regNo: f.regNo.value, regOffice: f.regOffice.value, ruleCode: rule, weightMode: f.weight.value, reasonPublic: f.reasonPublic.value, docsRequired: f.docs.isOn(), cutoff: f.cutoff.value || null };
+      if (!f.regNo.value.trim()) { err.show("Please type the registration number / ID of the association."); f.regNo.focus(); return; }
+      const body = { name: f.name.value, kind: f.kind.value, kindOther: f.kindOther.value, state: f.state.value, ...(creating ? { country: "United States", tzOffsetMin: -new Date().getTimezoneOffset() } : {}), regNo: f.regNo.value, regOffice: f.regOffice.value, ruleCode: rule, weightMode: f.weight.value, reasonPublic: f.reasonPublic.value, docsRequired: f.docs.isOn(), cutoff: f.cutoff.value || null };
       await window.VL.busy(btn, async () => {
         try {
           if (creating) { const x = await api("POST", "/api/lists", body); S.me = await api("GET", "/api/me"); S.sid = x.list.id; location.hash = "#/" + S.sid; S.creating = false; await reload("share"); window.VL.focusStep("share"); toast("The list is ready. Here is the link."); }
@@ -120,11 +122,11 @@
         } catch (x) { err.show(x.message); }
       });
     } } },
-    el("label", { for: "ln" }, "Name of the society or association"), f.name,
+    el("label", { for: "ln" }, "Name of the association"), f.name,
     el("div", { class: "fieldrow" }, el("div", {}, el("label", { for: "lk" }, "Kind"), f.kind), el("div", {}, el("label", { for: "ls" }, "State"), f.state)),
     el("div", {}, el("label", { for: "lo" }, "Kind (please describe)"), f.kindOther),
     el("div", { class: "fieldrow" }, el("div", {}, el("label", { for: "lr" }, "Registration number / ID"), f.regNo), el("div", {}, el("label", { for: "lg" }, "Registering office (optional)"), f.regOffice)),
-    el("fieldset", { style: "border:0;padding:0;margin:10px 0" }, el("legend", { class: "big", style: "font-weight:600" }, "Who may vote?"), ruleBox, el("p", { class: "tiny muted" }, "Please choose what the bye-laws say. A registrar or a lawyer can confirm it.")),
+    el("fieldset", { style: "border:0;padding:0;margin:10px 0" }, el("legend", { class: "big", style: "font-weight:600" }, "Who may vote?"), ruleBox, el("p", { class: "tiny muted" }, "Please choose what the bylaws say. An attorney can confirm it.")),
     el("label", { for: "lw" }, "How are votes counted?"), f.weight,
     el("label", { for: "lq" }, "When someone is not allowed to vote, what may the public list say?"), f.reasonPublic, el("p", { class: "tiny muted" }, "The Organizer and the Co-organizers always see the reason, and so does the person, when they look up their own status. This only decides what everyone else can read on the published list. It applies when you publish the next draft or the final list; a draft that is already public stays as it was until you publish it again."),
     el("label", { for: "lc" }, "Enrolment closes on (optional)"), f.cutoff, el("p", { class: "tiny muted" }, "Voters can enrol and change their details until this time. You can also close it yourself later."),
@@ -153,7 +155,7 @@
       ov.list.phase === "open" ? up : null];
   };
   function uploadBox() {
-    const err = window.VL.err(); const out = el("div"); const ta = el("textarea", { id: "up", placeholder: "Or paste rows here: Flat, Name, Role, Mobile, E-mail", style: "min-height:90px" }); const file = el("input", { id: "uf", type: "file", accept: ".csv,.xlsx" });
+    const err = window.VL.err(); const out = el("div"); const ta = el("textarea", { id: "up", placeholder: "Or paste rows here: Unit, Name, Role, Phone, E-mail", style: "min-height:90px" }); const file = el("input", { id: "uf", type: "file", accept: ".csv,.xlsx" });
     const send = async (dry) => {
       err.clear(); const f = file.files[0]; let body;
       try {
@@ -161,7 +163,7 @@
         else if (ta.value.trim()) body = { format: "paste", text: ta.value }; else { err.show("Please choose a file or paste some rows."); return; }
         const x = await api("POST", `/api/lists/${S.sid}/records/import`, { ...body, dryRun: dry });
         if (dry) {
-          window.VL.fill(out, el("div", { class: "note" }, el("b", {}, `${x.willAdd} people will be invited`), `, out of ${x.read} rows read.`, " Skipped: ", Object.entries(x.skipped).filter(([, n]) => n).map(([k, n]) => `${n} ${({ duplicate: "already there", noEmail: "without a usable e-mail ID", noUnit: "without a flat", notAllowed: "with a role this list does not allow", noName: "without a name", badUnit: "with a flat or member ID that could not be used (too long, odd characters, or a phone number or e-mail ID)" })[k]}`).join(", ") || "none", "."),
+          window.VL.fill(out, el("div", { class: "note" }, el("b", {}, `${x.willAdd} people will be invited`), `, out of ${x.read} rows read.`, " Skipped: ", Object.entries(x.skipped).filter(([, n]) => n).map(([k, n]) => `${n} ${({ duplicate: "already there", noEmail: "without a usable e-mail ID", noUnit: "without a unit", notAllowed: "with a role this list does not allow", noName: "without a name", badUnit: "with a flat or member ID that could not be used (too long, odd characters, or a phone number or e-mail ID)" })[k]}`).join(", ") || "none", "."),
             x.problems.length ? el("ul", { class: "small" }, x.problems.slice(0, 8).map((p) => el("li", {}, typeof p === "string" ? p : p.message || JSON.stringify(p)))) : null,
             x.rights && x.rights.wouldRefuse ? el("p", { class: "note bad" }, x.rights.wouldRefuse) : null,
             x.willAdd && !(x.rights && x.rights.wouldRefuse) ? el("div", { class: "row" }, el("button", { class: "btn brass", type: "button", on: { click: () => send(false) } }, `Invite ${x.willAdd} people`)) : null);

@@ -144,7 +144,7 @@ describe("attendance sheet (CSV)", () => {
     const r = await s.h.call("GET", `/api/lists/${s.sid}/attendance/sessions/${s.id}/sheet.csv`, undefined, s.jar);
     expect(r.status).toBe(200); expect(r.headers.get("content-type")).toContain("text/csv"); expect(r.headers.get("content-disposition")).toContain("attendance-sheet.csv");
     const rows = rowsOf(r.text);
-    expect(rows[0]).toBe("Flat / House / Member ID,Name,E-mail ID,Present,Marked how,Marked at");
+    expect(rows[0]).toBe("Unit / House / Member ID,Name,E-mail ID,Present,Marked how,Marked at");
     expect(rows).toHaveLength(3);
     expect(rows[1]).toMatch(/^A-1,Asha Sample,asha@sample.example,Yes,Organizer or co-organizer,\d{4}-\d\d-\d\dT\d\d:\d\d$/);
     expect(rows[2]).toBe("B-2,Bharat Sample,bharat@sample.example,No,,");
@@ -183,7 +183,7 @@ describe("attendance sheet (CSV)", () => {
   });
   test("a cell that starts like a formula is defused; a list made from an uploaded sheet has the same CSV", async () => {
     const h = await makeHarness(); const jar = await h.staff("solo@sample.example");
-    const up = await h.call("POST", "/api/attendance/rosters", { title: "Spring list", format: "paste", text: "Flat / House / Member ID,Name,E-mail ID\nA-1,=Asha Sample,asha@sample.example\nB-2,Bharat Sample,bharat@sample.example\n" }, jar);
+    const up = await h.call("POST", "/api/attendance/rosters", { title: "Spring list", format: "paste", text: "Unit / House / Member ID,Name,E-mail ID\nA-1,=Asha Sample,asha@sample.example\nB-2,Bharat Sample,bharat@sample.example\n" }, jar);
     expect(up.status).toBe(201); const sid = up.json.list.id;
     const ses = await h.call("POST", `/api/lists/${sid}/attendance/sessions`, { title: "Spring meeting", startsAt: "2026-12-05T18:00", mode: "offline" }, jar);
     const t = (await h.call("GET", `/api/lists/${sid}/attendance/sessions/${ses.json.session.id}/sheet.csv`, undefined, jar)).text;
@@ -204,7 +204,7 @@ describe("what the pages ask the API", () => {
     expect(r.json.lists[0]).toMatchObject({ id: s.sid, kind: "voter_list", role: "organizer", link: "/attend/" + s.slug });
     expect(r.json.countries).toContain("India");
     const co = await s.h.call("GET", "/api/attendance/lists", undefined, s.coJar); expect(co.json.lists[0].role).toBe("co-organizer");
-    await s.h.call("POST", "/api/attendance/rosters", { title: "Sheet list", format: "paste", text: "Flat / House / Member ID,Name,E-mail ID\nA-1,Asha Sample,asha@sample.example\n" }, s.jar);
+    await s.h.call("POST", "/api/attendance/rosters", { title: "Sheet list", format: "paste", text: "Unit / House / Member ID,Name,E-mail ID\nA-1,Asha Sample,asha@sample.example\n" }, s.jar);
     expect((await s.h.call("GET", "/api/attendance/lists", undefined, s.jar)).json.lists.map((l: any) => l.kind).sort()).toEqual(["sheet", "voter_list"]);
   });
   test("a signed-in voter sees only where this e-mail ID is on the list; signed-out is refused; a stranger sees none", async () => {

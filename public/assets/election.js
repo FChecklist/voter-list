@@ -26,7 +26,7 @@
   // started before a switch finds a different generation when it comes back and is ignored.
   const resetElection = () => { S.gen++; S.ask = null; S.R = {}; S.drafts = {}; S.drawn = ""; S.st = {}; S.open = "setup"; S.d = null; S.noms = null; S.cnt = null; S.chal = null; S.sg = null; S.rep = null; S.roles = []; S.F = null; S.answer = null; S.trailN = 20; S.paperOn = false; announce(""); };
   const resetList = () => { resetElection(); S.elections = []; S.efind = ""; S.eshown = 20; S.eid = null; };
-  const LAWYER = "These rules come from the bye-laws of the society and the law where it is. Please verify with a local lawyer before relying on them.";
+  const LAWYER = "These rules come from the bylaws of the association and the law where it is. Please verify with a local lawyer before relying on them.";
   const STATUS = { draft: "Draft (not public)", notice: "Notice issued, nominations", candidates_final: "Final candidate list published", voting: "Voting", closed: "Voting closed, waiting for the count", counted: "Counted, time for challenges", declared: "Result declared", cancelled: "Cancelled" };
   const RANK = { draft: 0, notice: 1, candidates_final: 2, voting: 3, closed: 4, counted: 5, declared: 6 };
   const MODES = [["online", "Online"], ["in_person", "In person"], ["offline", "Offline (paper)"], ["mixed", "Mixed: online and in person"]];
@@ -432,14 +432,14 @@
     const search = () => { f.q = find.value.trim(); f.rows = []; f.state = f.q ? "idle" : "ready"; draw(); };
     find.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); search(); } });
     if (f.state === "idle" && f.q) loadRoll();
-    const kids = [el("h3", {}, "Paper ballot desk"), ...field("v-find", "Find a person (flat number or name)", find, "Only people on the final voter list are found. The server shows at most 20 matches: type more of the flat number or the name to narrow it."),
+    const kids = [el("h3", {}, "Paper ballot desk"), ...field("v-find", "Find a person (unit number or name)", find, "Only people on the final voter list are found. The server shows at most 20 matches: type more of the unit number or the name to narrow it."),
       el("div", { class: "row" }, el("button", { class: "btn ghost", type: "button", id: "v-find-go", on: { click: search } }, "Search"))];
     if (f.state === "failed") kids.push(el("p", { class: "note bad", role: "alert" }, "The search could not be done just now. Nothing was changed."), f.err ? el("p", { class: "tiny muted" }, f.err) : null, el("div", { class: "row" }, goBtn("v-retry", "Try again", () => { f.state = "idle"; draw(); }, "btn ghost")));
     else if (f.state === "loading") kids.push(el("p", { class: "muted", role: "status", id: "v-loading" }, "Searching…"));
     else if (f.q) {
       kids.push(f.rows.length ? el("ul", { class: "plain", id: "v-results" }, f.rows.map((r) => el("li", {}, `${r.unit}, ${r.name}. `, r.voted ? "Has already voted." : goBtn("pp-go-" + r.rollId, "Give a paper ballot", () => askFor("voting", "paper", { rollId: r.rollId, label: `${r.unit}, ${r.name}` }), "btn ghost small"))))
         : el("p", { class: "note", id: "v-none" }, "No person on the final voter list matches this search."));
-      if (f.rows.length >= 20) kids.push(el("p", { class: "tiny muted", id: "v-more" }, "These are the first 20 matches. Type more of the flat number or the name to narrow the search."));
+      if (f.rows.length >= 20) kids.push(el("p", { class: "tiny muted", id: "v-more" }, "These are the first 20 matches. Type more of the unit number or the name to narrow the search."));
     }
     return el("div", {}, kids);
   }

@@ -40,7 +40,7 @@ const submit = (p: P, id: string) => { const b = p.must(id), f = p.all().find((e
 const press = (e: any) => { for (const fn of e.listeners.click ?? []) void fn({ preventDefault() {} }); return tick(); };
 const byLabel = (p: P, re: RegExp) => { const b = p.all().find((e) => e.tagName === "button" && re.test(e.attrs["aria-label"] ?? "")); if (!b) throw new Error("no button " + re); return b; };
 const typeItem = (p: P, title: string) => { p.set("a-title", title); p.set("a-kind", "decision"); p.set("a-min", "10"); };
-const typeRule = (p: P) => { p.set("q-days", "21"); p.set("q-pct", "50"); p.set("q-clause", "Bye-law 12"); p.set("q-adj", "Again after seven days."); };
+const typeRule = (p: P) => { p.set("q-days", "21"); p.set("q-pct", "50"); p.set("q-clause", "Bylaw 12"); p.set("q-adj", "Again after seven days."); };
 const openStep = async (p: P, n: number, id: string) => { if (!p.by(id)) await press(byLabel(p, new RegExp(`^(Open|Change): Step ${n}\\.`))); };
 const openRules = (p: P) => openStep(p, 3, "q-days");
 const said = (p: P) => p.body.children.map((c: any) => c.textContent).join(" ");

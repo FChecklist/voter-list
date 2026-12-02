@@ -7,7 +7,7 @@
   const root = document.getElementById("app");
   const DOCS = ["Sale Deed or Share Certificate", "Allotment or Possession Letter", "Rent Agreement", "Proxy Nomination Form", "Society ID", "Registration Paper", "Others"];
   const maskMail = (e) => e.replace(/^(.).*(@)(.).*(\..+)$/, "$1****$2$3****$4");
-  const CAP_HELP = { Owner: "You own the flat or house", "Co-owner": "You share ownership with someone", Tenant: "You live here on rent", Proxy: "You act for the owner, with their written authority", Member: "You are a member of the society" };
+  const CAP_HELP = { Owner: "You own the unit or house", "Co-owner": "You share ownership with someone", Tenant: "You live here on rent", Proxy: "You act for the owner, with their written authority", Member: "You are a member of the association" };
 
   const recs = () => (S.me ? S.me.records.filter((r) => r.status !== "removed") : []);
   const cur = () => { const r = recs(); return r.find((x) => x.id === S.rid) || r[0] || null; };
@@ -113,8 +113,8 @@
     } } },
     el("fieldset", { style: "border:0;padding:0;margin:0" }, el("legend", { class: "big", style: "font-weight:600" }, "I am the"), el("div", { class: "choices" }, radios)),
     proxyRow,
-    el("div", { class: "fieldrow" }, el("div", {}, el("label", { for: "un" }, "Flat or house number"), unit, lockUnit ? el("p", { class: "tiny muted" }, "The flat cannot be changed once approved. Please ask the list team.") : null), el("div", {}, el("label", { for: "nm" }, "Full name, as in the sale deed or society record"), name)),
-    el("div", { class: "fieldrow" }, el("div", {}, el("label", { for: "mb" }, "Mobile number"), mobile), el("div", {}, el("label", {}, "E-mail ID"), el("p", { class: "mono", style: "margin:8px 0" }, S.me.email))),
+    el("div", { class: "fieldrow" }, el("div", {}, el("label", { for: "un" }, "Unit or house number"), unit, lockUnit ? el("p", { class: "tiny muted" }, "The unit cannot be changed once approved. Please ask the list team.") : null), el("div", {}, el("label", { for: "nm" }, "Full name, as in the deed or association record"), name)),
+    el("div", { class: "fieldrow" }, el("div", {}, el("label", { for: "mb" }, "Phone number"), mobile), el("div", {}, el("label", {}, "E-mail ID"), el("p", { class: "mono", style: "margin:8px 0" }, S.me.email))),
     err, el("div", { class: "row" }, btn));
   }
 
@@ -126,10 +126,10 @@
     if (list.length && !S.adding) {
       const r = cur();
       parts.push(el("p", { class: "big" }, r.status === "invited" ? "The list team has prepared the details. Please check them in the next step." : "You are enrolled for "), list.length > 1 ? chipsFor(list) : el("p", {}, el("b", {}, `${r.unit}, as ${window.VL.cap(r.capacity)}`), r.proxyFor ? ` for ${r.proxyFor}` : ""));
-      if (S.info.enrolOpen && list.length < 5) parts.push(el("div", { class: "row" }, el("button", { class: "btn ghost", type: "button", on: { click: () => { S.adding = true; draw("enrol"); } } }, "Add another flat or house")));
+      if (S.info.enrolOpen && list.length < 5) parts.push(el("div", { class: "row" }, el("button", { class: "btn ghost", type: "button", on: { click: () => { S.adding = true; draw("enrol"); } } }, "Add another unit or house")));
       return parts;
     }
-    parts.push(el("p", { class: "muted" }, S.adding ? "Add another flat or house you own, rent or look after." : "Please tell us about the flat or house you are enrolling for."),
+    parts.push(el("p", { class: "muted" }, S.adding ? "Add another unit or house you own, rent or look after." : "Please tell us about the unit or house you are enrolling for."),
       recordForm(null, { cta: "Save and continue", save: async (b) => { const x = await api("POST", A("/records"), b); S.adding = false; await loadMe(); S.rid = x.id; S.open = null; S.justMoved = true; draw(); } }));
     if (S.adding) parts.push(el("button", { class: "btn ghost", type: "button", on: { click: () => { S.adding = false; draw("enrol"); } } }, "Cancel"));
     return parts;
@@ -154,15 +154,15 @@
       needsLetter || needsDoc ? docsBody() : null,
       el("form", { on: { submit: async (e) => { e.preventDefault(); err.clear();
         await window.VL.busy(btn, async () => { btn.textContent = "Sending…"; try { await api("POST", A(`/records/${r.id}/confirm`), {}); await loadMe(); S.open = null; S.justMoved = true; draw(); toast("Sent to the list team."); } catch (x) { err.show(x.message); } }); } } },
-      el("p", { class: "note" }, "By pressing the button below, the details are used to build this society's voter list, under the ", el("a", { href: "/terms/", target: "_blank", rel: "noopener" }, "Terms and Conditions"), ". The list team, its co-organizers and the Townhall Records co-organizer who helps societies check records can see them. The public list shows the flat number, the role and a masked name, mobile number and e-mail ID. The record can be withdrawn while the list is open."),
+      el("p", { class: "note" }, "By pressing the button below, the details are used to build this association's voter list, under the ", el("a", { href: "/terms/", target: "_blank", rel: "noopener" }, "Terms and Conditions"), ". The list team, its co-organizers and the Townhall Records co-organizer who helps associations check records can see them. The public list shows the unit number, the role and a masked name, phone number and e-mail ID. The record can be withdrawn while the list is open."),
       el("details", { class: "small", style: "margin:8px 0" }, el("summary", {}, "How the details are looked after"),
-        el("ul", {}, el("li", {}, "Used only to build and check this society's voter list."), el("li", {}, "Kept safely with the list, for as long as the society keeps its voter records. A signed fingerprint of each final list stays, so that nobody can change it later."),
+        el("ul", {}, el("li", {}, "Used only to build and check this association's voter list."), el("li", {}, "Kept safely with the list, for as long as the association keeps its voter records. A signed fingerprint of each final list stays, so that nobody can change it later."),
           el("li", {}, "The voter may ask to see or correct the details, and may withdraw the record until the list is final. The contact is the Organizer: the person who shared this link. Every correction is written to a signed trail. A record withdrawn by the voter is cleared after 30 days."),
           el("li", {}, "Any document that is added can be opened only by the list team, and each opening is logged."), el("li", {}, "A final list that was already signed stays exactly as it was, so a later withdrawal takes effect from the next list."))),
       err, el("div", { class: "row" }, btn)),
       el("p", { class: "tiny muted" }, "What happens next: the list team checks the record. You can see the answer in Step 6.")];
   }
-  const summary = (r) => el("dl", { class: "kv" }, el("dt", {}, "Flat or house"), el("dd", {}, r.unit), el("dt", {}, "Name"), el("dd", {}, r.name), el("dt", {}, "Role"), el("dd", {}, window.VL.cap(r.capacity) + (r.proxyFor ? ` for ${r.proxyFor}` : "")), el("dt", {}, "Mobile"), el("dd", {}, r.mobile), el("dt", {}, "E-mail ID"), el("dd", {}, r.email));
+  const summary = (r) => el("dl", { class: "kv" }, el("dt", {}, "Unit or house"), el("dd", {}, r.unit), el("dt", {}, "Name"), el("dd", {}, r.name), el("dt", {}, "Role"), el("dd", {}, window.VL.cap(r.capacity) + (r.proxyFor ? ` for ${r.proxyFor}` : "")), el("dt", {}, "Phone"), el("dd", {}, r.mobile), el("dt", {}, "E-mail ID"), el("dd", {}, r.email));
 
   // ---- step 4
   function detailsBody() {
@@ -180,7 +180,7 @@
     const r = cur(); if (!r) return [];
     const err = window.VL.err(); const max = r.docsMax || 3;
     const uidn = "-" + (S.open || "x"); // the same form can be on the page in two steps at once: ids must differ
-    const type = el("select", { id: "dt" + uidn }, (r.status === "approved" ? ["Proxy Nomination Form"] : DOCS).map((d) => el("option", { value: d, selected: d === (r.capacity === "Proxy" && !r.docs.some((x) => x.docType === "Proxy Nomination Form") ? "Proxy Nomination Form" : r.capacity === "Tenant" ? "Rent Agreement" : "Sale Deed or Share Certificate") }, d)));
+    const type = el("select", { id: "dt" + uidn }, (r.status === "approved" ? ["Proxy Nomination Form"] : DOCS).map((d) => el("option", { value: d, selected: d === (r.capacity === "Proxy" && !r.docs.some((x) => x.docType === "Proxy Nomination Form") ? "Proxy Nomination Form" : r.capacity === "Tenant" ? "Rent Agreement" : "Sale Deed or Share Certificate") }, window.VL.docLabel(d))));
     const file = el("input", { id: "fl" + uidn, type: "file", accept: ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" });
     const btn = el("button", { class: "btn", type: "button" }, "Add this document");
     btn.addEventListener("click", async () => {
@@ -196,8 +196,8 @@
       });
     });
     return [...(S.open === "confirm" ? [] : homeChips()),
-      el("p", { class: "muted" }, `You can add up to ${max} documents (PDF, JPG or PNG, 400 KB each). Please cover any Aadhaar or other ID number before you add a photo or scan.`),
-      r.docs.length ? el("ul", { class: "docs", style: "list-style:none;padding:0" }, r.docs.map((d) => el("li", {}, el("span", {}, el("b", {}, d.docType), " ", el("span", { class: "muted small" }, d.filename)),
+      el("p", { class: "muted" }, `You can add up to ${max} documents (PDF, JPG or PNG, 400 KB each). Please cover any Social Security number or other ID number before you add a photo or scan.`),
+      r.docs.length ? el("ul", { class: "docs", style: "list-style:none;padding:0" }, r.docs.map((d) => el("li", {}, el("span", {}, el("b", {}, window.VL.docLabel(d.docType)), " ", el("span", { class: "muted small" }, d.filename)),
         el("a", { class: "btn ghost small", href: A(`/records/${r.id}/docs/${d.id}`), target: "_blank", rel: "noopener" }, "View"),
         r.status !== "approved" ? el("button", { class: "btn ghost small", type: "button", on: { click: async () => { try { await api("DELETE", A(`/records/${r.id}/docs/${d.id}`)); await loadMe(); draw(S.open || "docs"); } catch (x) { fail(x); } } } }, "Remove") : null))) : el("p", { class: "muted" }, "No documents added yet."),
       r.docs.length >= max ? el("p", { class: "note" }, "You have added the most documents allowed. Remove one to add another.") : [el("label", { for: "dt" + uidn }, "What is this document?"), type, el("label", { for: "fl" + uidn }, "The file"), file, err, el("div", { class: "row" }, btn)],
@@ -224,12 +224,12 @@
     const p = S.info.shown;
     if (!S.pub.loaded) { loadPub().then(() => { if (S.open === "list") draw("list"); }).catch(() => {}); return [el("p", { class: "muted" }, "Loading…")]; }
     if (!p) return [el("p", {}, "The list has not been published yet. When the list team publishes it, you will find it here with the name masked as ", el("span", { class: "mono" }, "Ra**** Sh****"), ".")];
-    const q = el("input", { id: "q", type: "search", placeholder: "Search by flat number, e.g. A-101", value: S.pub.q, "aria-label": "Search by flat number" });
+    const q = el("input", { id: "q", type: "search", placeholder: "Search by unit number, e.g. A-101", value: S.pub.q, "aria-label": "Search by unit number" });
     let t; q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(async () => { await loadPub(q.value.trim()); const pos = q.selectionStart; draw("list"); const n = document.getElementById("q"); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 350); });
     return [el("p", { class: "note " + (p.provisional ? "warn" : "ok") }, p.provisional ? `Provisional list ${p.seq}, published ${window.VL.fmtDate(p.publishedAt)}. It may still change.` : `Final list${p.event ? " for " + p.event : ""}, frozen at the cut-off of ${window.VL.localTime(p.cutoffLocal)}. It cannot change.`),
-      el("p", { class: "small muted" }, `${(p.provisional && !S.pub.q ? S.pub.total : p.people)} ${(p.provisional && !S.pub.q ? S.pub.total : p.people) === 1 ? "person" : "people"}${p.provisional ? "" : ` in ${p.units} ${p.units === 1 ? "flat" : "flats"}`}. Fingerprint `, el("span", { class: "mono" }, p.fingerprintShort), ". Names, mobile numbers and e-mail IDs are masked."),
+      el("p", { class: "small muted" }, `${(p.provisional && !S.pub.q ? S.pub.total : p.people)} ${(p.provisional && !S.pub.q ? S.pub.total : p.people) === 1 ? "person" : "people"}${p.provisional ? "" : ` in ${p.units} ${p.units === 1 ? "unit" : "units"}`}. Fingerprint `, el("span", { class: "mono" }, p.fingerprintShort), ". Names, phone numbers and e-mail IDs are masked."),
       q,
-      S.pub.rows.length ? window.VL.table(S.pub.rows.some((x) => x.reason) ? ["Flat", "Name", "Role", "May vote", "Why not", "Mobile", "E-mail ID"] : ["Flat", "Name", "Role", "May vote", "Mobile", "E-mail ID"], S.pub.rows.map((x) => el("tr", {}, el("td", {}, x.unit), el("td", {}, x.name), el("td", {}, x.capacity + (x.forOwner ? " for " + x.forOwner : "")), el("td", {}, x.mayVote ? "Yes" : "No"), S.pub.rows.some((y) => y.reason) ? el("td", {}, x.reason || "") : null, el("td", { class: "mono" }, x.mobile), el("td", { class: "mono" }, x.email)))) : el("p", { class: "muted" }, S.pub.q ? "No one is listed for that flat." : "No one is listed."),
+      S.pub.rows.length ? window.VL.table(S.pub.rows.some((x) => x.reason) ? ["Unit", "Name", "Role", "May vote", "Why not", "Phone", "E-mail ID"] : ["Unit", "Name", "Role", "May vote", "Phone", "E-mail ID"], S.pub.rows.map((x) => el("tr", {}, el("td", {}, x.unit), el("td", {}, x.name), el("td", {}, x.capacity + (x.forOwner ? " for " + x.forOwner : "")), el("td", {}, x.mayVote ? "Yes" : "No"), S.pub.rows.some((y) => y.reason) ? el("td", {}, x.reason || "") : null, el("td", { class: "mono" }, x.mobile), el("td", { class: "mono" }, x.email)))) : el("p", { class: "muted" }, S.pub.q ? "No one is listed for that unit." : "No one is listed."),
       S.pub.rows.length < S.pub.total ? el("div", { class: "row" }, el("button", { class: "btn ghost", type: "button", on: { click: async () => { await loadPub(undefined, true); draw("list"); } } }, `Show more (${S.pub.total - S.pub.rows.length} left)`)) : null,
       el("div", { class: "row" }, el("a", { class: "btn ghost small", href: A("/list.pdf") }, "Download PDF"), el("a", { class: "btn ghost small", href: A("/list.csv") }, "Download CSV"),
         !p.provisional ? el("button", { class: "btn ghost small", type: "button", on: { click: () => showProof() } }, "Check the proof") : null),

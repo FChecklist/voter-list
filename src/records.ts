@@ -56,13 +56,13 @@ export function checkOwned(society: SocietyRow, input: RecordInput, cur?: VoterR
   const rule = ruleOf(society.rule_code);
   const unitRaw = input.unit !== undefined ? input.unit : cur?.unit ?? "";
   const unit = unitDisplay(String(unitRaw)); const uk = unitKey(unit);
-  if (!uk || unit.length > 40) throw new HttpError(400, "Please type the Flat / House / Member ID (up to 40 characters).");
-  if (!/^[A-Za-z0-9][A-Za-z0-9 \-\/.,#()]*$/.test(unit) || (unit.match(/[A-Za-z]{3,}/g) ?? []).length > 2) throw new HttpError(400, "Please type only the flat or house number, such as A-101 or Tower 2, 304.", "bad_unit");
-  if (looksPrivate(unit) && !(cur && uk === cur.unit_key)) throw new HttpError(400, "That ID looks like a phone number or an e-mail ID. Please check it and type the flat, house or member ID instead.");
+  if (!uk || unit.length > 40) throw new HttpError(400, "Please type the Unit / House / Member ID (up to 40 characters).");
+  if (!/^[A-Za-z0-9][A-Za-z0-9 \-\/.,#()]*$/.test(unit) || (unit.match(/[A-Za-z]{3,}/g) ?? []).length > 2) throw new HttpError(400, "Please type only the unit or house number, such as A-101 or Tower 2, 304.", "bad_unit");
+  if (looksPrivate(unit) && !(cur && uk === cur.unit_key)) throw new HttpError(400, "That ID looks like a phone number or an e-mail ID. Please check it and type the unit, house or member ID instead.");
   const nm = cleanName(input.name !== undefined ? String(input.name) : cur?.name ?? "").value;
   if (nm.length < 2 || nm.length > 120) throw new HttpError(400, "Please type the full name (2 to 120 letters).");
   const mb = cleanMobile(input.mobile !== undefined ? String(input.mobile) : cur?.mobile ?? "", society.country);
-  if (!mb.ok) throw new HttpError(400, "Please type a proper mobile number.");
+  if (!mb.ok) throw new HttpError(400, "Please type a proper phone number.");
   const capRaw = input.capacity !== undefined ? String(input.capacity) : cur?.capacity ?? "";
   const cap = parseCapacity(capRaw);
   if (!cap) throw new HttpError(400, "Please choose how you are connected to this home.");
@@ -154,9 +154,9 @@ export async function editRecord(c: VoterCtx, id: string, input: RecordInput) {
   await rateLimit(c.env, `rec-edit:${c.society.id}:${c.email}`, 60, 3_600_000, c.now);
   const v = await ownRow(c, id);
   const locked = !!v.approved_json || v.status === "approved"; // a flat, once approved, is not renamed: remove it and enrol the right one
-  if (locked && input.unit !== undefined && unitKey(unitDisplay(String(input.unit))) !== v.unit_key) throw new HttpError(409, "The Flat / House ID cannot be changed once it was approved. Please ask the list team.", "unit_locked");
+  if (locked && input.unit !== undefined && unitKey(unitDisplay(String(input.unit))) !== v.unit_key) throw new HttpError(409, "The Unit / House ID cannot be changed once it was approved. Please ask the list team.", "unit_locked");
   const { unit, unitKey: uk, owned } = checkOwned(c.society, input, v);
-  if (uk !== v.unit_key && v.no_vote_by === "organizer") throw new HttpError(409, "The Organizer has decided about the vote for this flat, so the flat cannot be changed here. Please ask the Organizer.", "unit_locked");
+  if (uk !== v.unit_key && v.no_vote_by === "organizer") throw new HttpError(409, "The Organizer has decided about the vote for this unit, so the unit cannot be changed here. Please ask the Organizer.", "unit_locked");
   const was = ownedOf(v);
   const fields: string[] = (["name", "mobile", "capacity", "proxyFor"] as const).filter((k) => was[k] !== owned[k]);
   if (unit !== v.unit) fields.push("unit");

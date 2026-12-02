@@ -13,7 +13,7 @@ const S: Settings = { ruleCode: 3, weightMode: "equal", duesEnabled: false, dues
 const toRows = (p: Awaited<ReturnType<typeof parseUpload>>): ListRow[] => p.rows.map((r, i) => ({ ...r, id: i + 1 }));
 
 describe("text cleaning", () => {
-  test("mobile: India formats are mended, bad ones are kept as typed", () => {
+  test("phone: India formats are mended, bad ones are kept as typed", () => {
     expect(cleanMobile("+91 90000-00101")).toMatchObject({ value: "9000000101", ok: true, mended: true });
     expect(cleanMobile("09000000101").value).toBe("9000000101");
     expect(cleanMobile("9000000101.0")).toMatchObject({ value: "9000000101", ok: true });
@@ -85,7 +85,7 @@ describe("xlsx", () => {
   });
   test("a compressed workbook with shared strings, numbers, booleans and a date cell", async () => {
     const enc = (s: string) => new TextEncoder().encode(s);
-    const ssx = `<sst><si><t>Flat / House / Member ID</t></si><si><t>Name</t></si><si><t>Mobile</t></si><si><t>Dues paid on (date)</t></si><si><t>A-101</t></si><si><r><t>Asha </t></r><r><t>&amp; Co</t></r></si></sst>`;
+    const ssx = `<sst><si><t>Unit / House / Member ID</t></si><si><t>Name</t></si><si><t>Phone</t></si><si><t>Dues paid on (date)</t></si><si><t>A-101</t></si><si><r><t>Asha </t></r><r><t>&amp; Co</t></r></si></sst>`;
     const sheet = `<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c><c r="E1" t="s"><v>3</v></c></row><row r="2"><c r="A2" t="s"><v>4</v></c><c r="B2" t="s"><v>5</v></c><c r="C2"><v>9.000000101E9</v></c><c r="E2" s="1"><v>46000</v></c></row></sheetData></worksheet>`;
     const styles = `<styleSheet><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>`;
     const wb = `<workbook><sheets><sheet name="S" sheetId="1" r:id="rId9"/></sheets></workbook>`;
@@ -94,7 +94,7 @@ describe("xlsx", () => {
     const files = [["xl/workbook.xml", wb], ["xl/_rels/workbook.xml.rels", rels], ["xl/sharedStrings.xml", ssx], ["xl/styles.xml", styles], ["xl/worksheets/sheetX.xml", sheet]] as const;
     const zip = deflateZip(files.map(([n, s]) => ({ name: n, data: enc(s) })));
     const t = await readXlsx(zip);
-    expect(t[0]).toEqual(["Flat / House / Member ID", "Name", "Mobile", "", "Dues paid on (date)"]);
+    expect(t[0]).toEqual(["Unit / House / Member ID", "Name", "Phone", "", "Dues paid on (date)"]);
     expect(t[1]).toEqual(["A-101", "Asha & Co", "9.000000101E9", "", "2025-12-09"]);
   });
   test("not a zip, and a zip bomb, are refused with a plain message", async () => {
@@ -155,7 +155,7 @@ describe("importer", () => {
     expect(rep.byCode.E_MOBILE_MISSING).toBe(2); expect(rep.byCode.E_EMAIL_MISSING).toBe(2); expect(rep.canPublish).toBe(false);
   });
   test("unparseable cells are kept and reported by row, not guessed", async () => {
-    const p = await parseUpload({ format: "csv", text: "ID,Name,Mobile,E-mail,Weight,Voter\nA-1,Asha,9000000101,a@s.example,heavy,maybe" }, { country: "India", ruleCode: 1 });
+    const p = await parseUpload({ format: "csv", text: "ID,Name,Phone,E-mail,Weight,Voter\nA-1,Asha,9000000101,a@s.example,heavy,maybe" }, { country: "India", ruleCode: 1 });
     expect(p.problems.map((x) => x.field).sort()).toEqual(["voter", "weight"]);
   });
   test("a heading repeated halfway down is skipped", async () => {
@@ -213,7 +213,7 @@ describe("rules and weights", () => {
     expect(r.summary.duesPending).toBe(2);
     expect(rep(rows, { duesEnabled: true, duesCutoff: null }).byCode.E_DUES_CUTOFF_MISSING).toBe(1);
   });
-  test("warnings: same mobile on two units, same name, near-duplicate within a unit", () => {
+  test("warnings: same phone on two units, same name, near-duplicate within a unit", () => {
     const rows = [mk({}, 1), mk({ unit: "B-1", unitKey: "B1", name: "Asha", email: "x@s.example" }, 2), mk({ unit: "C-1", unitKey: "C1", name: "Chitra Rao", mobile: "9000000103", email: "c@s.example" }, 3), mk({ unit: "C-1", unitKey: "C1", name: "Chitra Raao", mobile: "9000000104", email: "c2@s.example", isVoter: false }, 4)];
     const r = rep(rows);
     expect(r.byCode.W_SAME_MOBILE).toBe(1); expect(r.byCode.W_DUP_NAME).toBe(1); expect(r.byCode.W_NEAR_DUP).toBe(1);

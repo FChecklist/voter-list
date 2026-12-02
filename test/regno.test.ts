@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { LIST, makeHarness, newList } from "./harness";
 
-const MSG = "Please type the registration number / ID of the society or association.";
+const MSG = "Please type the registration number / ID of the association.";
 const { regNo: _omit, ...NO_REG } = LIST;
 
 describe("registration number / ID is mandatory", () => {
@@ -70,7 +70,7 @@ describe("registration number / ID is mandatory", () => {
     const field = js.split("\n").find((l) => /regNo:\s*el\("input"/.test(l)) || "";
     expect(field).toMatch(/\brequired\b/);
     // the client check: an empty field shows the plain message
-    expect(js).toMatch(/if\s*\(\s*!\s*f\.regNo\.value\.trim\(\)\s*\)[^\n]*err\.show\(\s*"Please type the registration number \/ ID of the society or association\."/);
+    expect(js).toMatch(/if\s*\(\s*!\s*f\.regNo\.value\.trim\(\)\s*\)[^\n]*err\.show\(\s*"Please type the registration number \/ ID of the association\."/);
     expect(js).toContain(MSG);
   });
 });

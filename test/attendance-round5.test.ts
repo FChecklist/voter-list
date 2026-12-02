@@ -44,7 +44,7 @@ describe("round 5", () => {
   test("2. CSV cells that start like a formula are defused, in every column of the sheet", () => {
     for (const v of ["=1+1", "+2", "-2+3", "@x", "\t=1", "\r=1", "=cmd|' /C calc'!A0"]) expect(csvCell(v).replace(/^"/, "").startsWith("'"), JSON.stringify(v)).toBe(true);
     const bad = ["=1+1", "+2", "-2+3", "@x", "\tsum"];
-    const out = toCsv([["Flat / House / Member ID", "Name"], ...bad.map((b) => [b, b, b])]);
+    const out = toCsv([["Unit / House / Member ID", "Name"], ...bad.map((b) => [b, b, b])]);
     for (const line of out.split("\r\n").slice(1)) for (const cell of line.split(",")) expect(/^"?[=+\-@\t\r]/.test(cell), cell).toBe(false);
     expect(out).toContain("'=1+1,'=1+1"); expect(out).toContain("'+2"); expect(out).toContain("'-2+3"); expect(out).toContain("'@x");
   });

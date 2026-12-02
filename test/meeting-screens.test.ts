@@ -17,7 +17,7 @@ const st = (p: P, key: string) => p.by("st-" + key)?.textContent ?? "";
 const login = async (w: W) => { w.h.clock.now = START; w.jar.vl = (await w.h.staff("organizer@sample.example")).vl; w.coJar.vl = (await w.h.staff("co@sample.example")).vl; };
 const session = async (w: W) => ok(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions`, { title: "Annual meeting", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person" }, w.jar), 201).session.id as string;
 const mark = async (w: W, aid: string, who: string[]) => { for (const x of who) ok(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions/${aid}/mark`, { voterId: w.v[x] }, w.jar), 200); };
-const setRule = async (w: W) => ok(await w.h.call("PUT", `${w.base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bye-law 12", adjournClause: "Meet again after seven days." }, w.jar), 200);
+const setRule = async (w: W) => ok(await w.h.call("PUT", `${w.base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bylaw 12", adjournClause: "Meet again after seven days." }, w.jar), 200);
 const draftMeeting = async (w: W, aid: string) => ok(await w.h.call("POST", w.base, { title: "AGM", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person", visibility: "private", attendanceSessionId: aid }, w.jar), 201).meeting.id as string;
 
 describe("MT-13: the full path, from set up to the signed result, closed and minuted", () => {
@@ -44,7 +44,7 @@ describe("MT-13: the full path, from set up to the signed result, closed and min
     expect(q(w.h, "SELECT status FROM mtg_meetings")[0].status).toBe("draft");
     // Step 3: the rule (with the lawyer line)
     await stepOpen(p, "rules"); expect(p.must("lawyer").textContent).toMatch(/verify with a local lawyer/i);
-    p.set("q-days", "21"); p.set("q-pct", "50"); p.set("q-clause", "Bye-law 12"); p.set("q-adj", "Meet again after seven days."); await p.press("q-go");
+    p.set("q-days", "21"); p.set("q-pct", "50"); p.set("q-clause", "Bylaw 12"); p.set("q-adj", "Meet again after seven days."); await p.press("q-go");
     expect(p.step("rules")).toContain("Done");
     // Step 4: the notice goes out
     await stepOpen(p, "notice"); await p.press("ntc-go"); await p.press("ntc-yes");

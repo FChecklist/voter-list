@@ -29,7 +29,7 @@ async function world(o: { n?: number; weights?: Record<string, string>; rule?: R
   if (o.weights) need(await h.call("PUT", `/api/lists/${sid}/weights`, { items: Object.entries(o.weights).map(([unit, weight]) => ({ unit, weight })) }, jar), 200);
   need(await h.call("POST", `/api/lists/${sid}/publish/frozen`, { eventName: "General meeting", eventType: "meeting", confirm: "FREEZE", closeNow: true, ackWarnings: true, ackPending: true }, jar), 201);
   const base = `/api/lists/${sid}/meetings`;
-  need(await h.call("PUT", `${base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bye-law 12", adjournClause: "Meet again after seven days.", ...(o.rule ?? {}) }, jar), 200);
+  need(await h.call("PUT", `${base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bylaw 12", adjournClause: "Meet again after seven days.", ...(o.rule ?? {}) }, jar), 200);
   const aid = await newSession(h, sid, jar);
   const m = need(await h.call("POST", base, { title: "Annual General Meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person", visibility: o.visibility ?? "private", attendanceSessionId: aid }, jar), 201).meeting;
   const items: string[] = [];
@@ -48,7 +48,7 @@ async function world(o: { n?: number; weights?: Record<string, string>; rule?: R
 async function signIn(w: Pick<World, "h" | "jar" | "coJar">) { w.jar.vl = (await w.h.staff("organizer@sample.example")).vl; w.coJar.vl = (await w.h.staff("co@sample.example")).vl; }
 const url = (w: World, tail = "") => `${w.base}/${w.mid}${tail}`;
 const quorum = async (w: World) => need(await w.h.call("GET", url(w, "/quorum"), undefined, w.jar), 200);
-const putRule = (w: World, body: Record<string, unknown>, jar: Jar = w.jar) => w.h.call("PUT", `${w.base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bye-law 12", adjournClause: "Meet again after seven days.", ...body }, jar);
+const putRule = (w: World, body: Record<string, unknown>, jar: Jar = w.jar) => w.h.call("PUT", `${w.base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bylaw 12", adjournClause: "Meet again after seven days.", ...body }, jar);
 const move = (w: World, itemIdx = 1) => w.h.call("POST", url(w, "/motions"), { itemId: w.items[itemIdx], text: "That the budget for the year is approved as circulated.", majority: "simple", moverVoterId: w.v.asha, seconderVoterId: w.v.bharat }, w.jar);
 const motionId = async (w: World, itemIdx = 1) => need(await move(w, itemIdx), 201).motion.id as string;
 const result = (w: World, x: string, jar: Jar = w.jar) => w.h.call("POST", url(w, `/motions/${x}/result`), { method: "show_of_hands", for: 1, against: 0, abstain: 0, countedBy: [{ name: "Ms Counter Person", email: "counter@sample.example" }] }, jar);
@@ -367,7 +367,7 @@ describe("before migration 0026 is applied, and erasing a list", () => {
     need(await h.call("POST", `/api/lists/${sid}/publish/frozen`, { eventName: "General meeting", eventType: "meeting", confirm: "FREEZE", closeNow: true, ackWarnings: true, ackPending: true }, jar), 201);
     const base = `/api/lists/${sid}/meetings`;
     for (const body of [{ quorumBasis: "weight" }, { repeatQuorumPercent: 10 }, { fallbackMinPersons: 2 }, { failureAction: "Hold again" }, { proceedWithoutQuorum: false }]) { const r = await h.call("PUT", `${base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, ...body }, jar); expect(r.status).toBe(409); expect(r.json.code).toBe("not_ready"); }
-    const rule = need(await h.call("PUT", `${base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bye-law 12" }, jar), 200).rule; expect(rule.quorumBasis).toBeUndefined();
+    const rule = need(await h.call("PUT", `${base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bylaw 12" }, jar), 200).rule; expect(rule.quorumBasis).toBeUndefined();
     const aid = await newSession(h, sid, jar);
     const m = need(await h.call("POST", base, { title: "Annual General Meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person", visibility: "all", attendanceSessionId: aid }, jar), 201).meeting;
     const item = need(await h.call("POST", `${base}/${m.id}/agenda`, { title: "Budget", kind: "decision", minutes: 5 }, jar), 201).agenda.at(-1).id;

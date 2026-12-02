@@ -34,10 +34,10 @@ export function localToMs(local: string, tzOffsetMin: number): number | null {
 }
 export const msToLocal = (ms: number, tzOffsetMin: number): string => new Date(ms + tzOffsetMin * 60_000).toISOString().slice(0, 16);
 
-const REG_MSG = "Please type the registration number / ID of the society or association.";
+const REG_MSG = "Please type the registration number / ID of the association.";
 function validate(i: Partial<ListInput>, creating: boolean, now: number, tz: number) {
   const out: Record<string, string | number | null> = {};
-  if (i.name !== undefined || creating) { const n = squeeze(i.name ?? ""); if (n.length < 2 || n.length > 120) throw new HttpError(400, "Please type the name of the society (2 to 120 letters)."); if (/https?:|www\.|@|\w\.[a-z]{2,}\/|[a-z0-9-]+\.(com|in|org|net|co|io|xyz|info|me|app|link)\b/i.test(n)) throw new HttpError(400, "Please type only the name of the society, without web addresses or e-mail IDs."); out.name = n; }
+  if (i.name !== undefined || creating) { const n = squeeze(i.name ?? ""); if (n.length < 2 || n.length > 120) throw new HttpError(400, "Please type the name of the association (2 to 120 letters)."); if (/https?:|www\.|@|\w\.[a-z]{2,}\/|[a-z0-9-]+\.(com|in|org|net|co|io|xyz|info|me|app|link)\b/i.test(n)) throw new HttpError(400, "Please type only the name of the association, without web addresses or e-mail IDs."); out.name = n; }
   if (i.kind !== undefined || creating) { if (!(KINDS as readonly string[]).includes(String(i.kind))) throw new HttpError(400, "Please choose the kind of body."); out.kind = String(i.kind); }
   if (i.kindOther !== undefined) out.kind_other = squeeze(i.kindOther).slice(0, 60);
   if (out.kind === "Others" && !squeeze(i.kindOther ?? "")) throw new HttpError(400, "Please write the kind of body.");
@@ -133,7 +133,7 @@ export async function listTeam(ctx: StaffCtx) {
 export async function inviteHost(ctx: StaffCtx, input: { email: string; mobile?: string }) {
   need(ctx, "team");
   const em = cleanEmail(input.email); if (!em.ok) throw new HttpError(400, "Please type a proper e-mail ID for the new co-organizer.");
-  const mob = input.mobile ? cleanMobile(input.mobile, ctx.society.country) : null; if (mob && !mob.ok) throw new HttpError(400, "That mobile number does not look right.");
+  const mob = input.mobile ? cleanMobile(input.mobile, ctx.society.country) : null; if (mob && !mob.ok) throw new HttpError(400, "That phone number does not look right.");
   await rateLimit(ctx.env, `invite:${ctx.society.id}`, 20, 3_600_000, ctx.now);
   await rateLimit(ctx.env, `invite-acct:${ctx.email}`, 15, 86_400_000, ctx.now); // one account cannot use up the day's staff mail
   await rateLimit(ctx.env, `invite-to:${em.value}`, 3, 86_400_000, ctx.now); // one inbox is never filled with invitations

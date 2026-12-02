@@ -79,7 +79,7 @@ export function parseRules(raw: unknown): ProxyRules {
   const clause = text("clause", 200), sourceUrl = text("sourceUrl", 300), formName = text("formName", 80);
   const confidence = String(pick(o, "confidence") ?? "").trim().toLowerCase();
   if (!["", "high", "medium", "low"].includes(confidence)) throw new HttpError(400, "Confidence must be high, medium or low.", "rules_confidence");
-  if (!clause && !sourceUrl) throw new HttpError(400, "Please say where these rules come from: the bye-law clause, or the source of the rule pack.", "rules_source");
+  if (!clause && !sourceUrl) throw new HttpError(400, "Please say where these rules come from: the bylaw clause, or the source of the rule pack.", "rules_source");
   if (sourceUrl && !/^https?:\/\/\S+$/i.test(sourceUrl)) throw new HttpError(400, "The source must be a web address starting with http:// or https://.", "rules_source");
   if (sourceUrl && !confidence) throw new HttpError(400, "A rule pack value needs its confidence (high, medium or low) with its source.", "rules_confidence");
   return { maxPerHolder: maxPerHolder!, expiryDays: expiryDays!, lodgeHours: lodgeHours!, bannedRoles: bannedRoles!, formRequired: formRequired!, formName, countInQuorum: countInQuorum!, separateBallots: separateBallots!, clause, sourceUrl, confidence: confidence as ProxyRules["confidence"] };

@@ -223,7 +223,7 @@ export const mayGoOn = (q: Pick<Quorum, "met" | "ruleSet" | "mayProceedWithoutQu
 export const noQuorumNext = (rule: RuleRow | null) => ({
   options: [
     { action: "adjourn", text: "Adjourn the meeting and write the reason." },
-    { action: "hold_again", text: rule?.adjourn_clause ? `Hold the meeting again as the bye-laws say: ${rule.adjourn_clause}` : "Hold the meeting again as the bye-laws allow. The Organizer can write that rule in the quorum settings." },
+    { action: "hold_again", text: rule?.adjourn_clause ? `Hold the meeting again as the bylaws say: ${rule.adjourn_clause}` : "Hold the meeting again as the bylaws allow. The Organizer can write that rule in the quorum settings." },
     ...(rule?.failure_action ? [{ action: "failure_action", text: `${FAILURE_NEXT} ${rule.failure_action} ${MSG.verifyLawyer}` }] : []),
   ],
 });

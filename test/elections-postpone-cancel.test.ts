@@ -10,7 +10,7 @@ const q = (w: World, sql: string, ...a: unknown[]) => w.h.raw.query(sql).all(...
 const CLOSE = at("2026-11-20T18:00");
 const REASON = "The hall is not free on that day.";
 const post = (w: World, schedule: Record<string, string>, reason: unknown = REASON, jar = w.jar) => w.h.call("POST", staffUrl(w, "/postpone"), { schedule, reason }, jar);
-const cancel = (w: World, reason: unknown = "The society meeting decided to hold a fresh election.", confirm: unknown = "CANCEL", jar = w.jar) => w.h.call("POST", staffUrl(w, "/cancel"), { confirm, reason }, jar);
+const cancel = (w: World, reason: unknown = "The association meeting decided to hold a fresh election.", confirm: unknown = "CANCEL", jar = w.jar) => w.h.call("POST", staffUrl(w, "/cancel"), { confirm, reason }, jar);
 const row = (w: World) => q(w, "SELECT status, cancelled_at, cancelled_from, notice_version, voting_close_at, voting_open_at FROM el_elections WHERE id = ?", w.eid)[0];
 const audit = (w: World, type: string) => q(w, "SELECT seq FROM audit_entries WHERE type = ?", type).length;
 const NEW = { nominationsOpen: "2026-11-13T10:00", nominationsClose: "2026-11-15T18:00", withdrawalClose: "2026-11-16T18:00", votingOpen: "2026-11-22T09:00", votingClose: "2026-11-22T18:00" };
@@ -132,11 +132,11 @@ describe("cancel", () => {
       const w = await make();
       expect([stage, (await cancel(w, "short")).json.code]).toEqual([stage, "need_reason"]);
       expect([stage, (await cancel(w, null)).json.code]).toEqual([stage, "need_reason"]);
-      expect([stage, (await cancel(w, "The society meeting decided to hold a fresh election.", "yes")).json.code]).toEqual([stage, "confirm"]);
-      expect([stage, (await cancel(w, "The society meeting decided to hold a fresh election.", null)).json.code]).toEqual([stage, "confirm"]);
+      expect([stage, (await cancel(w, "The association meeting decided to hold a fresh election.", "yes")).json.code]).toEqual([stage, "confirm"]);
+      expect([stage, (await cancel(w, "The association meeting decided to hold a fresh election.", null)).json.code]).toEqual([stage, "confirm"]);
       expect([stage, row(w).cancelled_at]).toEqual([stage, null]);
-      const r = await cancel(w, "The society meeting decided to hold a fresh election.", " cancel "); expect([stage, r.status]).toEqual([stage, 200]);
-      expect(r.json).toMatchObject({ mailed: false, election: { status: "cancelled", cancelled: { from: stage, reason: "The society meeting decided to hold a fresh election." }, turnout: null } });
+      const r = await cancel(w, "The association meeting decided to hold a fresh election.", " cancel "); expect([stage, r.status]).toEqual([stage, 200]);
+      expect(r.json).toMatchObject({ mailed: false, election: { status: "cancelled", cancelled: { from: stage, reason: "The association meeting decided to hold a fresh election." }, turnout: null } });
       expect([stage, audit(w, "election.cancelled")]).toEqual([stage, 1]);
       expect([stage, q(w, "SELECT COUNT(*) AS n FROM el_events WHERE type = 'election.cancelled'")[0].n]).toEqual([stage, 1]);
       // final: nothing more, and a second cancel is refused

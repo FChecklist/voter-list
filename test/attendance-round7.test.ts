@@ -79,10 +79,10 @@ describe("1. the public session list of a Voter List link", () => {
 });
 
 // ------------------------------------------------------------------------------------------------------------------ 2
-describe("2. one e-mail ID marks one person in a session, even when it is on more than one flat", () => {
+describe("2. one e-mail ID marks one person in a session, even when it is on more than one unit", () => {
   const here = (s: S, id: string, jar: object, voterId?: string) => s.h.call("POST", `/api/v/${s.slug}/attendance/${id}/here`, voterId ? { voterId } : {}, jar);
 
-  test("the second flat of the same e-mail ID is refused with a plain message, and nothing is written", async () => {
+  test("the second unit of the same e-mail ID is refused with a plain message, and nothing is written", async () => {
     const s = await society(); const id = (await mk(s, "online")).json.session.id;
     s.h.clock.now = START - 10 * 60_000;
     const f = await s.h.member(s.slug, "family@sample.example");
@@ -99,7 +99,7 @@ describe("2. one e-mail ID marks one person in a session, even when it is on mor
   test("the message explains the rule and the way out, in plain words", () => {
     const m = EM.ERR.onePerEmail as string;
     expect(typeof m).toBe("string");
-    expect(m).toContain("one person"); expect(m).toContain("more than one flat"); expect(m).toContain("Organizer or a co-organizer");
+    expect(m).toContain("one person"); expect(m).toContain("more than one unit"); expect(m).toContain("Organizer or a co-organizer");
     expect(possessivesIn(m)).toEqual([]);
     for (const g of [EM.ERR.onePerEmail, EM.ERR.alreadyPresent, EM.ERR.closedMeanwhile, EM.ERR.alreadyClosed]) expect(g.length, g).toBeLessThanOrEqual(200); // a guard keeps 200 letters, so a longer message would be cut when two requests meet
   });
@@ -125,7 +125,7 @@ describe("2. one e-mail ID marks one person in a session, even when it is on mor
     expect(marks(s)).toBe(1);
   });
 
-  test("two requests for the same flat at the same moment keep the old answer, already marked present, for an e-mail ID on one flat and for one on two flats", async () => {
+  test("two requests for the same unit at the same moment keep the old answer, already marked present, for an e-mail ID on one unit and for one on two units", async () => {
     const s = await society(); const one = (await mk(s, "online")).json.session.id, two = (await mk(s, "online", { title: "Second meeting" })).json.session.id;
     s.h.clock.now = START - 10 * 60_000;
     const a = await s.h.member(s.slug, "asha@sample.example"), f = await s.h.member(s.slug, "family@sample.example");
@@ -149,7 +149,7 @@ describe("2. one e-mail ID marks one person in a session, even when it is on mor
     expect(marks(s)).toBe(3);
   });
 
-  test("the team can still mark the other flat; another session allows one mark again; other e-mail IDs are not affected", async () => {
+  test("the team can still mark the other unit; another session allows one mark again; other e-mail IDs are not affected", async () => {
     const s = await society(); const one = (await mk(s, "online")).json.session.id, two = (await mk(s, "online", { title: "Second meeting" })).json.session.id;
     s.h.clock.now = START - 10 * 60_000;
     const f = await s.h.member(s.slug, "family@sample.example"), a = await s.h.member(s.slug, "asha@sample.example");
@@ -189,10 +189,10 @@ describe("3. the co-organizer's view: CSV, find box and the page", () => {
     const s = await society(); const id = (await mk(s, "in_person")).json.session.id;
     const full = await csvOf(s, id, s.jar), limited = await csvOf(s, id, s.coJar);
     const head = (t: string) => t.split("\r\n")[0];
-    expect(head(full.text)).toBe("Flat / House / Member ID,Name,E-mail ID,Present,Marked how,Marked at");
+    expect(head(full.text)).toBe("Unit / House / Member ID,Name,E-mail ID,Present,Marked how,Marked at");
     expect(full.headers.get("content-disposition")).toContain('filename="attendance-sheet.csv"');
     expect(full.text).toContain("Asha Sample,asha@sample.example");
-    expect(head(limited.text)).toBe("Flat / House / Member ID,Name (partly hidden),E-mail ID (partly hidden),Present,Marked how,Marked at");
+    expect(head(limited.text)).toBe("Unit / House / Member ID,Name (partly hidden),E-mail ID (partly hidden),Present,Marked how,Marked at");
     expect(limited.headers.get("content-disposition")).toContain('filename="attendance-sheet-limited.csv"');
     for (const hidden of ["Asha Sample", "asha@sample.example", "Bharat Sample", "family@sample.example", "Chitra", "Dev Family"]) expect(limited.text).not.toContain(hidden);
     expect(limited.text.trim().split("\r\n")).toHaveLength(5); // the head and the four people, as before
@@ -200,7 +200,7 @@ describe("3. the co-organizer's view: CSV, find box and the page", () => {
     expect(trail.map((r) => JSON.parse(r.entry_json).payload.full)).toEqual([true, false]); // the signed log records which view each download was
   });
 
-  test("a co-organizer finds a person by flat or member ID only, not by name; the Organizer can use both", async () => {
+  test("a co-organizer finds a person by unit or member ID only, not by name; the Organizer can use both", async () => {
     const s = await society(); const id = (await mk(s, "in_person")).json.session.id;
     expect((await detail(s, id, s.coJar, "asha")).json.people).toEqual([]); // typing a name must not show which row holds it
     expect((await detail(s, id, s.coJar, "sample")).json.people).toEqual([]);
@@ -222,15 +222,15 @@ describe("3. the co-organizer's view: CSV, find box and the page", () => {
     await pg.find((n) => n.tag === "button" && n.kids.join("") === "Open")[0].attrs.on.click(); await tick();
     return pg;
   }
-  test("the page shows the limited view to a co-organizer, and the find box asks for a flat or member ID only", async () => {
+  test("the page shows the limited view to a co-organizer, and the find box asks for a unit or member ID only", async () => {
     const pg = await pageAt("co-organizer", "limited");
     expect(pg.text()).toContain(LIMITED_LINE); expect(pg.text()).not.toContain(FULL_LINE);
-    expect(pg.find((n) => n.tag === "input" && n.attrs.id === "fd")[0].attrs.placeholder).toBe("Flat / House / Member ID");
+    expect(pg.find((n) => n.tag === "input" && n.attrs.id === "fd")[0].attrs.placeholder).toBe("Unit / House / Member ID");
   });
   test("the page shows the full view to the Organizer, and the find box also takes a name", async () => {
     const pg = await pageAt("organizer", "full");
     expect(pg.text()).toContain(FULL_LINE); expect(pg.text()).not.toContain(LIMITED_LINE);
-    expect(pg.find((n) => n.tag === "input" && n.attrs.id === "fd")[0].attrs.placeholder).toBe("Flat / House / Member ID or Name");
+    expect(pg.find((n) => n.tag === "input" && n.attrs.id === "fd")[0].attrs.placeholder).toBe("Unit / House / Member ID or Name");
   });
   test("the page follows the view the server names, not the role: when they differ, the server's view is the one shown", async () => {
     expect((await pageAt("organizer", "limited")).text()).toContain(LIMITED_LINE);
@@ -259,7 +259,7 @@ const hindiConsentHits = (lang: { words: Record<string, string>; patterns: Array
   ...lang.patterns.filter(([re, fn]) => reviewed.get(String(re)) !== pinOf(fn) && (CONSENT_ANY.test(re.source) || patternOutputs(re, fn).some((t) => CONSENT_ANY.test(t)))).map(([re]) => String(re)),
 ];
 /** The samples every exempt pattern is pinned for: short, long, with digits, and an e-mail-like text. */
-const PIN_SAMPLES = ["Sample", "Tower Two, Wing B, Ground Floor Residents of the Society", "Flat 204 B 12", "asha.s@sample.example"] as const;
+const PIN_SAMPLES = ["Sample", "Tower Two, Wing B, Ground Floor Residents of the Association", "Unit 204 B 12", "asha.s@sample.example"] as const;
 /** What a reviewed pattern is pinned to: the Hindi its function writes for each of the four samples, joined (a function that changes for any one sample is no longer exempt). */
 const pinOf = (fn: (...a: any[]) => string): string => PIN_SAMPLES.map((x) => { try { return String(fn(x)); } catch { return "<error>"; } }).join(" | ");
 const pinFor = (suffix: string): string => PIN_SAMPLES.map((x) => x + suffix).join(" | ");
@@ -275,13 +275,13 @@ const patternOutputs = (re: RegExp, fn: (...a: any[]) => string): string[] => {
 /** Lines of the Voter List that were in hi.js before Attendance and hold one of those Hindi words without being a consent line (each is about the right to vote, the bye-laws or a proxy's written authority). */
 const REVIEWED_NOT_CONSENT: ReadonlyMap<string, string> = new Map([
   // each English line is pinned to its exact Hindi value: if the Hindi changes, the line is no longer exempt and the scan looks at it again
-  ["Please choose what the bye-laws say. A registrar or a lawyer can confirm it.", "कृपया चुनिए कि उप-नियम क्या कहते हैं। रजिस्ट्रार या वकील इसकी पुष्टि कर सकते हैं।"],
+  ["Please choose what the bylaws say. An attorney can confirm it.", "कृपया चुनिए कि उप-नियम क्या कहते हैं। वकील इसकी पुष्टि कर सकते हैं।"],
   ["You act for the owner, with their written authority", "आप मालिक की लिखित अनुमति से उनकी ओर से काम करते हैं"],
   ["As the list stands now, you are not allowed to vote.", "सूची की मौजूदा स्थिति के अनुसार, आपको वोट देने की अनुमति नहीं है।"],
   ["Dues unpaid - not allowed to vote", "बकाया शुल्क जमा नहीं - वोट देने की अनुमति नहीं"],
   ["Tenant - not allowed to vote", "किरायेदार - वोट देने की अनुमति नहीं"],
   ["Co-owner - not allowed to vote. Only the Owner / 1st name may vote", "सह-मालिक - वोट देने की अनुमति नहीं। केवल मालिक / पहला नाम वोट दे सकता है"],
-  ["Not a member of the society - not allowed to vote", "सोसाइटी का सदस्य नहीं - वोट देने की अनुमति नहीं"],
+  ["Not a member of the association - not allowed to vote", "सोसाइटी का सदस्य नहीं - वोट देने की अनुमति नहीं"],
   ["Proxy papers awaited - not allowed to vote for now", "प्रॉक्सी के कागज़ात की प्रतीक्षा - अभी वोट देने की अनुमति नहीं"],
   ["Not allowed to vote", "वोट देने की अनुमति नहीं"],
   ["Not allowed to vote (the reason has not been chosen yet)", "वोट देने की अनुमति नहीं (कारण अभी चुना नहीं गया)"],
@@ -293,7 +293,7 @@ const REVIEWED_NOT_CONSENT: ReadonlyMap<string, string> = new Map([
 /** The page texts this round adds (the pages are checked against these exact words in the tests above and below). */
 const LIMITED_LINE = "Limited view: names and e-mail IDs are partly hidden, here and in the downloaded sheet. Only the Organizer sees them in full.";
 const FULL_LINE = "Full view: names and e-mail IDs are shown in full, here and in the downloaded sheet.";
-const MANY_FLATS_LINE = "This e-mail ID is on more than one flat. It counts as one person, so it can mark one person present in each session. To mark someone else, please ask the Organizer or a co-organizer.";
+const MANY_FLATS_LINE = "This e-mail ID is on more than one unit. It counts as one person, so it can mark one person present in each session. To mark someone else, please ask the Organizer or a co-organizer.";
 const LOAD_FAILED = "This page could not be opened just now. Nothing was changed. Please try again.";
 const TRY_AGAIN = "Try again";
 const PAGE_TEXTS_ADDED = [LIMITED_LINE, FULL_LINE, MANY_FLATS_LINE, LOAD_FAILED, TRY_AGAIN];
@@ -485,7 +485,7 @@ describe("5. my / mine / your / yours in text the server builds", () => {
     const tries: [string, string, unknown, object?][] = [
       ["POST", "/api/auth/start", { email: "nope" }], ["POST", "/api/auth/verify", { email: "a@b.example", code: "000000" }], ["GET", `/api/lists/${s.sid}/attendance/sessions`, undefined],
       ["POST", `/api/lists/${s.sid}/attendance/sessions`, { title: "x" }, s.coJar], ["POST", `/api/lists/${s.sid}/attendance/sessions/${sid}/mark`, { voterId: "nobody" }, s.jar],
-      ["POST", "/api/attendance/rosters", { title: "List", format: "paste", text: "nothing here" }, jar], ["POST", "/api/attendance/rosters", { title: "List", format: "paste", text: "Flat / House / Member ID,Name,E-mail ID\nA-1,Asha,\n", dryRun: true }, jar],
+      ["POST", "/api/attendance/rosters", { title: "List", format: "paste", text: "nothing here" }, jar], ["POST", "/api/attendance/rosters", { title: "List", format: "paste", text: "Unit / House / Member ID,Name,E-mail ID\nA-1,Asha,\n", dryRun: true }, jar],
       ["GET", `/api/v/${s.slug}/attend/me`, undefined], ["GET", "/api/v/0123456789abcdef/attendance", undefined],
     ];
     for (const [m, p, b, j] of tries) texts.push((await s.h.call(m, p, b, j ?? (p.startsWith("/api/attendance") ? jar : undefined))).text);
@@ -579,7 +579,7 @@ describe("6. a failed first load shows a kind error with a retry, not a stuck Lo
     expect(EM.ERROR_MESSAGES).toContain(LOAD_FAILED);
   });
 
-  test("the voter page explains the one-person rule to an e-mail ID that is on more than one flat, and not to one that is on a single flat", async () => {
+  test("the voter page explains the one-person rule to an e-mail ID that is on more than one unit, and not to one that is on a single unit", async () => {
     const api = (rows: object[]) => async (_m: string, p: string) => {
       if (p.endsWith("/attend/me")) return { email: "a@b.com", rows };
       return { list: "Hall list", sessions: [{ id: "att_1", title: "Meeting", place: "Hall", mode: "online", modeText: "Online", status: "open", startsAt: "2026-12-05T18:00" }] };

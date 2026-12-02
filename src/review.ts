@@ -147,7 +147,7 @@ export async function staffEdit(ctx: StaffCtx, id: string, input: StaffPatch, ra
     const { unit, unitKey: uk, owned } = checkOwned(ctx.society, input, v);
     if (uk !== v.unit_key && ctx.role !== "organizer" && v.is_voter === null && await ctx.env.DB.prepare("SELECT 1 AS x FROM att_marks WHERE society_id = ? AND voter_id = ? LIMIT 1").bind(ctx.society.id, v.id).first()) throw new HttpError(403, MOVE_MARKED, "forbidden");
     if (uk !== v.unit_key) moveGuard = ctx.role !== "organizer" && v.is_voter === null;
-    if (uk !== v.unit_key && v.is_voter !== null && ctx.role !== "organizer") throw new HttpError(403, "The Organizer has chosen whether this person may vote in this flat, so only the Organizer can move them to another flat.", "forbidden");
+    if (uk !== v.unit_key && v.is_voter !== null && ctx.role !== "organizer") throw new HttpError(403, "The Organizer has chosen whether this person may vote in this unit, so only the Organizer can move them to another unit.", "forbidden");
     if (unit !== v.unit) { patch.unit = unit; patch.unit_key = uk; if (uk !== v.unit_key && v.is_voter !== null) { patch.is_voter = null; Object.assign(patch, v.can_vote !== 0 ? NO_REASON : {}); fields.push("authorization"); } fields.push("unit"); }
     if (owned.name !== v.name) { patch.name = owned.name; fields.push("name"); }
     if (owned.mobile !== v.mobile) { patch.mobile = owned.mobile; fields.push("mobile"); }
@@ -155,7 +155,7 @@ export async function staffEdit(ctx: StaffCtx, id: string, input: StaffPatch, ra
     if (owned.proxyFor !== v.proxy_for) { patch.proxy_for = owned.proxyFor; fields.push("proxyFor"); }
   }
   if (input.weight !== undefined) {
-    if (ctx.society.weight_mode !== "unequal") throw new HttpError(409, "Vote weight is equal for every flat on this list. Choose unequal weight in Step 1 first.", "equal_weights");
+    if (ctx.society.weight_mode !== "unequal") throw new HttpError(409, "Vote weight is equal for every unit on this list. Choose unequal weight in Step 1 first.", "equal_weights");
     const w = input.weight === null || input.weight === "" ? null : parseWeight(String(input.weight));
     if (w === undefined) throw new HttpError(400, "Weight should be a positive number such as 1 or 2.5.");
     if (w !== v.weight_milli) { patch.weight_milli = w; fields.push("weight"); }
@@ -312,7 +312,7 @@ export async function chooseVoter(ctx: StaffCtx, rawUnit: string, voterId: strin
   const uk = unitKey(rawUnit);
   const rows = (await ctx.env.DB.prepare("SELECT * FROM voters WHERE society_id = ? AND unit_key = ? AND status <> 'removed'").bind(ctx.society.id, uk).all<VoterRow>()).results.filter((v) => onList(v));
   const chosen = rows.find((v) => v.id === voterId);
-  if (!chosen) throw new HttpError(404, "That person is not on the list for this flat.", "not_found");
+  if (!chosen) throw new HttpError(404, "That person is not on the list for this unit.", "not_found");
   const batch = uid("bat"); const stmts: D1Stmt[] = [];
   const want = authorized ? 1 : 0;
   // a lone person (no choice recorded) is authorized by default, so "authorize" changes nothing there
@@ -327,16 +327,16 @@ export async function chooseVoter(ctx: StaffCtx, rawUnit: string, voterId: strin
 
 export async function setWeights(ctx: StaffCtx, items: Array<{ unit: string; weight: string | number }>) {
   need(ctx, "weights"); frozenCheck(ctx);
-  if (ctx.society.weight_mode !== "unequal") throw new HttpError(409, "Vote weight is equal for every flat on this list. Choose unequal weight in Step 1 first.", "equal_weights");
-  if (!Array.isArray(items) || !items.length || items.length > MAX_BULK) throw new HttpError(400, `Please give 1 to ${MAX_BULK} flats at a time.`);
-  if (items.some((it) => !it || typeof it !== "object" || typeof it.unit !== "string" || !it.unit.trim())) throw new HttpError(400, "Each line needs a flat and a weight.");
+  if (ctx.society.weight_mode !== "unequal") throw new HttpError(409, "Vote weight is equal for every unit on this list. Choose unequal weight in Step 1 first.", "equal_weights");
+  if (!Array.isArray(items) || !items.length || items.length > MAX_BULK) throw new HttpError(400, `Please give 1 to ${MAX_BULK} units at a time.`);
+  if (items.some((it) => !it || typeof it !== "object" || typeof it.unit !== "string" || !it.unit.trim())) throw new HttpError(400, "Each line needs a unit and a weight.");
   const batch = uid("bat"); const stmts: D1Stmt[] = []; let n = 0;
   const keys = [...new Set(items.map((it) => unitKey(String(it.unit))))];
   const all = (await ctx.env.DB.prepare(`SELECT * FROM voters WHERE society_id = ? AND status <> 'removed' AND unit_key IN (${ph(keys.length)})`).bind(ctx.society.id, ...keys).all<VoterRow>()).results; // one read for every flat
   const seen = new Set<string>();
   for (const it of items) {
     const w = parseWeight(String(it.weight)); if (!w) throw new HttpError(400, "Weight should be a positive number such as 1 or 2.5.");
-    const uk = unitKey(String(it.unit)); if (seen.has(uk)) throw new HttpError(400, "A flat appears twice in this list. Please give each flat once."); seen.add(uk);
+    const uk = unitKey(String(it.unit)); if (seen.has(uk)) throw new HttpError(400, "A unit appears twice in this list. Please give each unit once."); seen.add(uk);
     const rows = all.filter((v) => v.unit_key === unitKey(String(it.unit)));
     for (const v of rows) if (v.weight_milli !== w) { stmts.push(...mutation(ctx.env, ctx.now, v, { weight_milli: w }, { kind: "weight", actorEmail: ctx.email, actorRole: actorRole(ctx), batch }).stmts); n++; }
   }

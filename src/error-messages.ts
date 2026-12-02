@@ -11,7 +11,7 @@ export const ERR = {
   closed: "This session is closed. Nobody can be marked now.",
   personNotOnList: "This person is not on the list for this session.",
   alreadyPresent: "This person is already marked present.",
-  onePerEmail: "This e-mail ID has already marked one person present in this session. An e-mail ID counts as one person, even on more than one flat. To mark someone else, please ask the Organizer or a co-organizer.", // at most 200 letters: a guard keeps no more
+  onePerEmail: "This e-mail ID has already marked one person present in this session. An e-mail ID counts as one person, even on more than one unit. To mark someone else, please ask the Organizer or a co-organizer.", // at most 200 letters: a guard keeps no more
   closedMeanwhile: "This session was closed at the same moment.",
   alreadyClosed: "This session is already closed.",
   notOnline: "This session is not online. Please ask the Organizer or a co-organizer to mark you present.",
@@ -34,8 +34,8 @@ export const MODE_WORDS = { in_person: "In person", online: "Online", offline: "
 /** Why a row of an uploaded sheet is left out, as the server words it (`why` in the preview). */
 export const ROSTER_WHY = {
   noEmail: "No e-mail ID, or the e-mail ID is not valid. The e-mail ID is how a person is verified.",
-  noUnit: "No Flat / House / Member ID.",
-  badUnit: "The Flat / House / Member ID looks wrong (for example a phone number or an e-mail ID).",
+  noUnit: "No Unit / House / Member ID.",
+  badUnit: "The Unit / House / Member ID looks wrong (for example a phone number or an e-mail ID).",
   noName: "No name, or the name is too long.",
   duplicate: "The same ID and e-mail ID appear earlier.",
 } as const;
@@ -52,7 +52,7 @@ export const LIMIT_ERRORS: readonly string[] = [
   "A row has more than 1,000 columns. Please remove the extra columns.",
 ];
 export const UPLOAD_ERRORS: readonly string[] = [
-  "We could not find the heading row. The first column should be called 'Flat / House / Member ID' (or 'ID'). Please use the template.",
+  "We could not find the heading row. The first column should be called 'Unit / House / Member ID' (or 'ID'). Please use the template.",
   "The Excel file is empty.", "There is nothing to read. Please choose a file or paste the list.", "The heading row was found but there are no people below it.",
   "More than 6000 rows. Please split the list.",
   "This does not look like an Excel (.xlsx) file.", "This Excel file has too many parts.", "The Excel file is damaged.", "This Excel file expands to an unreasonable size.",

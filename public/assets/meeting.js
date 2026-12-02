@@ -25,7 +25,7 @@
   // Per-meeting state (the second-step question, refusals, what was typed) and per-list state (the people who can be chosen) start again on a switch.
   const resetMeeting = () => { S.ask = null; S.R = {}; S.drafts = {}; S.drawn = ""; S.st = {}; S.open = "setup"; announce(""); };
   const resetList = () => { resetMeeting(); S.V = null; S.lab = {}; S.meetings = []; S.sessions = []; };
-  const LAWYER = "These numbers come from the bye-laws of the list. Please verify with a local lawyer before relying on them.";
+  const LAWYER = "These numbers come from the bylaws of the list. Please verify with a local lawyer before relying on them.";
   const TYPES = [["annual", "Annual meeting"], ["special", "Special meeting"], ["committee", "Committee meeting"], ["emergency", "Emergency meeting"]];
   const MODES = [["in_person", "In person"], ["online", "Online"], ["offline", "Offline"]];
   const MAJ = [["simple", "An ordinary majority"], ["two_thirds", "Two thirds"], ["three_quarters", "Three quarters"]];
@@ -235,7 +235,7 @@
 
   function rulesBody() {
     const d = S.d, r = d.rule, kids = [statusLine("rules")];
-    kids.push(r.set ? el("div", {}, el("p", {}, `${r.typeText}: notice of ${r.noticeDays} days. ${r.quorumText}.`), r.clause ? el("p", { class: "small" }, "Bye-law clause: " + r.clause) : null)
+    kids.push(r.set ? el("div", {}, el("p", {}, `${r.typeText}: notice of ${r.noticeDays} days. ${r.quorumText}.`), r.clause ? el("p", { class: "small" }, "Bylaw clause: " + r.clause) : null)
       : el("p", { class: "muted" }, `The notice period and the quorum for a ${r.typeText.toLowerCase()} are not set yet.`));
     kids.push(el("p", { class: "note warn", id: "lawyer" }, LAWYER));
     if (!canSetup()) { kids.push(onlyOrganizer()); return kids; }
@@ -245,8 +245,8 @@
     const cl = text("q-clause", { maxlength: "200", value: r.set ? r.clause : "" }), ac = text("q-adj", { maxlength: "300", value: r.set ? r.adjournClause : "" });
     const btn = el("button", { class: "btn brass", type: "submit", id: "q-go" }, r.set ? "Save the rule again" : "Save the rule");
     kids.push(el("form", { novalidate: true, on: { submit: (e) => { e.preventDefault(); act("rules", err, btn, () => api("PUT", `/api/lists/${S.sid}/meetings/rules/${d.meeting.type}`, { noticeDays: intOrUndef(nd.value), quorumPercent: intOrUndef(qp.value), clause: cl.value.trim(), adjournClause: ac.value.trim() }), "The rule was saved.", /^q-/); } } },
-      field("q-days", "Days of notice", nd, "Type the number the bye-laws give for this kind of meeting."), field("q-pct", "Quorum, in percent of the people who may attend", qp, "Type 0 only if the bye-laws ask for no quorum."),
-      field("q-clause", "Bye-law clause (optional)", cl), field("q-adj", "What the bye-laws say when there is no quorum (optional)", ac), err, el("div", { class: "row" }, btn)));
+      field("q-days", "Days of notice", nd, "Type the number the bylaws give for this kind of meeting."), field("q-pct", "Quorum, in percent of the people who may attend", qp, "Type 0 only if the bylaws ask for no quorum."),
+      field("q-clause", "Bylaw clause (optional)", cl), field("q-adj", "What the bylaws say when there is no quorum (optional)", ac), err, el("div", { class: "row" }, btn)));
     return kids;
   }
   const running = () => !!S.d && ["open", "adjourned"].includes(S.d.meeting.status);
@@ -328,7 +328,7 @@
     find.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); search(); } });
     const page = (to) => () => { V.offset = to; loadVoters(); draw(); };
     const from = V.total ? V.offset + 1 : 0, upto = Math.min(V.offset + PAGE, V.total);
-    const bar = el("div", {}, ...field("x-find", "Find a person (flat number or name)", find, "Only approved voters are listed. Search by a part of the flat number or the name."),
+    const bar = el("div", {}, ...field("x-find", "Find a person (unit number or name)", find, "Only approved voters are listed. Search by a part of the unit number or the name."),
       el("div", { class: "row" }, el("button", { class: "btn ghost", type: "button", id: "x-find-go", on: { click: search } }, "Search"),
         V.offset > 0 ? el("button", { class: "btn ghost", type: "button", id: "x-prev", on: { click: page(Math.max(0, V.offset - PAGE)) } }, "Earlier people") : null,
         V.offset + PAGE < V.total ? el("button", { class: "btn ghost", type: "button", id: "x-next", on: { click: page(V.offset + PAGE) } }, "More people") : null),

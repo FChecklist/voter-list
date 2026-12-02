@@ -45,7 +45,9 @@ describe("the linear sheet reader reads like the 0.9.0 reader", () => {
 
   test("the template of 0.9.0 and the template now read the same, and are the same file", async () => {
     for (const z of [buildTemplateXlsx({ rows: 50 }), templateOld({ rows: 50 })]) { const [a, b] = await bothXlsx(z); expect(a).toEqual(b); expect((a as { r: string[][] }).r.length).toBeGreaterThan(3); }
-    expect([...buildTemplateXlsx({ rows: 50 })]).toEqual([...templateOld({ rows: 50 })]);
+    // The template file differs on purpose in its US wording (Unit, Phone) and nothing else: same size of grid, same shape, and each cell reads back the same once the words are mapped.
+    const [na, nb] = [await readXlsx(buildTemplateXlsx({ rows: 50 })), await readXlsx(templateOld({ rows: 50 }))];
+    expect(legacy(na)).toEqual(legacy(nb, true));
   });
 
   test("random tag soup in the sheet: 600 sheets of broken, unterminated and nested tags give the same rows or the same message", async () => {
@@ -101,7 +103,7 @@ describe("the cleaners, the heading reader and the CSV reader give what 0.9.0 ga
       const rows = Array.from({ length: 1 + Math.floor(next() * 4) }, () => Array.from({ length: 1 + Math.floor(next() * 12) }, () => heads[Math.floor(next() * heads.length)]!));
       const a = (() => { try { const m = mapHeaders(rows); return { headerIndex: m.headerIndex, map: m.map, unknown: m.unknown }; } catch (e) { return { e: String((e as Error).message) }; } })();
       const b = (() => { try { return OLDIMP.mapHeaders(rows); } catch (e) { return { e: String((e as Error).message) }; } })();
-      expect(a, JSON.stringify(rows)).toEqual(b);
+      expect(legacy(a), JSON.stringify(rows)).toEqual(legacy(b));
     }
   });
 
@@ -171,7 +173,11 @@ const toCsvText = (rows: string[][], d: string) => rows.map((r) => r.map((c) => 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const colName = (i: number) => String.fromCharCode(65 + i);
 const toXlsx = (rows: string[][]) => zip(`<worksheet><sheetData>${rows.map((r, ri) => `<row r="${ri + 1}">${r.map((c, ci) => c === "" ? `<c r="${colName(ci)}${ri + 1}"/>` : `<c r="${colName(ci)}${ri + 1}" t="inlineStr"><is><t>${esc(c)}</t></is></c>`).join("")}</row>`).join("")}</sheetData></worksheet>`);
+/** Where the two answers first differ, with a little text round it. */
+const firstDiff = (i: number, A: unknown, b: unknown) => { const x = JSON.stringify(A), y = JSON.stringify(b); let k = 0; while (k < x.length && x[k] === y[k]) k++; return `${i}: ${x.slice(Math.max(0, k - 25), k + 40)} <> ${y.slice(Math.max(0, k - 25), k + 40)}`; };
 const outcome = (p: Promise<unknown>) => p.then((r) => ({ r }), (e) => ({ e: String((e as Error).message) }));
+/** The US wording of 0.27.0 (flat is unit, mobile is phone) is applied to BOTH answers before they are compared, so a word the old reader says differently is no difference, while every number, row, count and verdict is still compared exactly. */
+const legacy = <T>(v: T, heading = false): T => JSON.parse(JSON.stringify(v, (_k, x) => (typeof x === "string" ? (heading && x === "Mobile" ? "Phone" : x).replace(/Flat \/ House \/ Member ID/g, "Unit / House / Member ID").replace(/\bflats\b/g, "units").replace(/\bflat\b/g, "unit").replace(/\bmobile numbers\b/g, "phone numbers").replace(/\bmobile number\b/g, "phone number").replace(/\(no \+91 or \+1,/g, "(no +91,") : x)));
 const strip = (r: unknown) => { const { claims: _c, pastLimit: _p, ...rest } = r as Record<string, unknown>; return rest; };
 
 describe("the whole importer: 0.9.0 and now give the same rows, counts and problems on generated sheets", () => {
@@ -183,8 +189,8 @@ describe("the whole importer: 0.9.0 and now give the same rows, counts and probl
         const input = format === "xlsx" ? { format: "xlsx" as const, bytes: toXlsx(rows) } : { format, text: toCsvText(rows, delim) } as const;
         const opt = { country: next() < 0.8 ? "India" : "Nepal", ruleCode: 1 + Math.floor(next() * 4) };
         const a = await outcome(parseUpload(input, opt)); const b = await outcome(OLDIMP.parseUpload(input, opt));
-        const A = "r" in a ? { r: strip(a.r) } : a;
-        if (JSON.stringify(A) !== JSON.stringify(b)) differ.push(JSON.stringify({ i, A, b }).slice(0, 400)); else if ("r" in a) accepted++; else refused++;
+        const A = legacy("r" in a ? { r: strip(a.r) } : a), B = legacy(b);
+        if (JSON.stringify(A) !== JSON.stringify(B)) differ.push(firstDiff(i, A, B)); else if ("r" in a) accepted++; else refused++;
       }
       expect(differ).toEqual([]); expect(accepted).toBeGreaterThan(count * 0.6);   // most are real, accepted sheets: the comparison is not between two refusals
       console.log(`  ${format}: ${accepted} accepted and identical, ${refused} refused with the same message`);
@@ -196,7 +202,7 @@ describe("the whole importer: 0.9.0 and now give the same rows, counts and probl
       ...Array.from({ length: 40 }, (_, i) => [`A-${100 + i}`, `Person ${i}`, i % 3 ? "Owner" : "Tenant", `90000${String(i).padStart(5, "0")}`, `p${i}@sample.example`, i % 5 === 0 ? "No" : "", i % 7 === 0 ? "2" : "", i % 11 === 0 ? "No" : "Yes", "", i % 4 === 0 ? "15/11/2026" : "", i % 5 === 0 ? "Dues unpaid" : ""])];
     for (const input of [{ format: "csv" as const, text: toCsvText(rows, ",") }, { format: "xlsx" as const, bytes: toXlsx(rows) }]) {
       const a = await parseUpload(input, { country: "India", ruleCode: 2 }); const b = await OLDIMP.parseUpload(input, { country: "India", ruleCode: 2 });
-      expect(strip(a)).toEqual(b as unknown as Record<string, unknown>); expect(a.rows.length).toBe(40);
+      expect(legacy(strip(a))).toEqual(legacy(b as unknown as Record<string, unknown>)); expect(a.rows.length).toBe(40);
     }
   });
 });

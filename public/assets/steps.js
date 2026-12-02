@@ -30,7 +30,7 @@
   VL.err = () => { const n = el("p", { class: "note bad hidden", role: "alert" }); n.show = (m) => { n.textContent = m; n.classList.remove("hidden"); n.scrollIntoView({ block: "nearest" }); }; n.clear = () => n.classList.add("hidden"); return n; };
   VL.localTime = (s) => { // "2026-11-15T18:00" is already in the list's own time; show it as written, never shifted
     const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)$/.exec(s || ""); if (!m) return "";
-    return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5])).toLocaleString("en-IN", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
+    return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5])).toLocaleString("en-US", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
   };
   VL.busy = async (btn, fn) => { const t = btn.textContent; btn.disabled = true; try { return await fn(); } finally { btn.disabled = false; btn.textContent = t; } };
 })();

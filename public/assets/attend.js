@@ -71,7 +71,7 @@
   function session(s) {
     const err = window.VL.err();
     const many = S.me.rows.length > 1;
-    const which = many ? el("select", { id: "w" + s.id, "aria-label": "Flat / House / Member ID" }, S.me.rows.map((r) => el("option", { value: r.voterId }, r.unit))) : null;
+    const which = many ? el("select", { id: "w" + s.id, "aria-label": "Unit / House / Member ID" }, S.me.rows.map((r) => el("option", { value: r.voterId }, r.unit))) : null;
     const body = [el("h3", {}, s.title), el("p", { class: "small" }, window.VL.localTime(s.startsAt), s.place ? " | " + s.place : "", " | ", s.modeText)];
     if (s.mode !== "online") return el("section", { class: "card" }, body, el("p", { class: "note" }, "This session is not online. Please ask the Organizer or a co-organizer to mark present."));
     const btn = el("button", { class: "btn brass big", type: "button" }, "Mark present");
@@ -81,8 +81,8 @@
       catch (x) { if (x.code === "already_present") { toast("Already marked present."); } else err.show(x.message); }
     }));
     // an e-mail ID counts as one person, so it can mark one person in a session even when it is on more than one flat: say so before the button, not only after a refusal
-    const rule = many ? el("p", { class: "note" }, "This e-mail ID is on more than one flat. It counts as one person, so it can mark one person present in each session. To mark someone else, please ask the Organizer or a co-organizer.") : null;
-    return el("section", { class: "card" }, body, which ? [el("label", { for: "w" + s.id }, "Flat / House / Member ID"), which] : null, rule, err, el("div", { class: "row" }, btn),
+    const rule = many ? el("p", { class: "note" }, "This e-mail ID is on more than one unit. It counts as one person, so it can mark one person present in each session. To mark someone else, please ask the Organizer or a co-organizer.") : null;
+    return el("section", { class: "card" }, body, which ? [el("label", { for: "w" + s.id }, "Unit / House / Member ID"), which] : null, rule, err, el("div", { class: "row" }, btn),
       el("p", { class: "tiny muted" }, "By pressing Mark present, this e-mail ID is recorded as present under the ", terms(), "."));
   }
 

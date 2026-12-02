@@ -60,7 +60,7 @@ export async function notice(w: World, jar: Jar = w.jar) { return w.h.call("POST
 export async function nominate(w: World, who: number, postIdx: number, extra: Record<string, unknown> = {}) {
   const others = Array.from({ length: w.voters }, (_, i) => i).filter((i) => i !== who);
   const jar = await asMember(w, emailOf(who));
-  return w.h.call("POST", voterUrl(w, "/nominations"), { postId: w.posts[postIdx]!.id, proposerEmail: emailOf(others[0]!), seconderEmail: emailOf(others[1]!), declaration: "I am willing to serve and I meet the rules.", statement: "I will serve the society honestly.", ...extra }, jar);
+  return w.h.call("POST", voterUrl(w, "/nominations"), { postId: w.posts[postIdx]!.id, proposerEmail: emailOf(others[0]!), seconderEmail: emailOf(others[1]!), declaration: "I am willing to serve and I meet the rules.", statement: "I will serve the association honestly.", ...extra }, jar);
 }
 
 // A sign-in is reused for a few simulated hours, as a real person's session would be (the code limit is 4 an hour).

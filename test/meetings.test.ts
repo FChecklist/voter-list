@@ -26,7 +26,7 @@ async function world(n = 4, opts: Partial<Env> = {}) {
 }
 type W = Awaited<ReturnType<typeof world>>;
 const need = (r: { status: number; json: any; text: string }, status: number) => { if (r.status !== status) throw new Error(`expected ${status}, got ${r.status}: ${r.text.slice(0, 300)}`); return r.json; };
-const rule = (w: W, type = "annual", days = 21, pct = 50, more: Record<string, unknown> = {}) => w.h.call("PUT", `${w.base}/rules/${type}`, { noticeDays: days, quorumPercent: pct, clause: "Bye-law 12", adjournClause: "Meet again after seven days, at the same time and place.", ...more }, w.jar);
+const rule = (w: W, type = "annual", days = 21, pct = 50, more: Record<string, unknown> = {}) => w.h.call("PUT", `${w.base}/rules/${type}`, { noticeDays: days, quorumPercent: pct, clause: "Bylaw 12", adjournClause: "Meet again after seven days, at the same time and place.", ...more }, w.jar);
 const meeting = (w: W, o: Record<string, unknown> = {}) => w.h.call("POST", w.base, { title: "Annual General Meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person", ...o }, w.jar);
 const item = (w: W, mid: string, o: Record<string, unknown>) => w.h.call("POST", `${w.base}/${mid}/agenda`, o, w.jar);
 const CHAIR = { name: "Mr Chair Person", email: "chair@sample.example" }, SECRETARY = { name: "Ms Secretary Person", email: "secretary@sample.example" };
@@ -74,8 +74,8 @@ describe("meeting rules", () => {
       expect((await rule(w, "annual", 21, 50, bad as any)).status, JSON.stringify(bad)).toBe(400);
     expect((await rule(w, "yearly")).status).toBe(400);
     const r = (await w.h.call("GET", `${w.base}/rules`, undefined, w.jar)).json.rules;
-    expect(r[0]).toMatchObject({ type: "annual", set: true, noticeDays: 21, quorumPercent: 50, clause: "Bye-law 12" });
-    expect((await rule(w, "annual", 7, 0)).json.rule).toMatchObject({ noticeDays: 7, quorumPercent: 0, quorumText: "The bye-laws need no quorum for this kind of meeting." });
+    expect(r[0]).toMatchObject({ type: "annual", set: true, noticeDays: 21, quorumPercent: 50, clause: "Bylaw 12" });
+    expect((await rule(w, "annual", 7, 0)).json.rule).toMatchObject({ noticeDays: 7, quorumPercent: 0, quorumText: "The bylaws need no quorum for this kind of meeting." });
     expect(audits(w.h, "meeting.rules_set")).toBe(2);
   });
 });
@@ -150,7 +150,7 @@ describe("the notice", () => {
     expect(count(w.h, "SELECT COUNT(*) AS n FROM mtg_notices")).toBe(0);
   });
 
-  test("a notice shorter than the bye-laws allow is refused and nothing is written (CP-247)", async () => {
+  test("a notice shorter than the bylaws allow is refused and nothing is written (CP-247)", async () => {
     const w = await world(2); await rule(w, "annual", 30);
     const mid = need(await meeting(w), 201).meeting.id; need(await item(w, mid, { title: "Welcome", kind: "information" }), 201);
     const trail = audits(w.h);
@@ -186,7 +186,7 @@ describe("the notice", () => {
   test("the notice carries the agenda exactly as sent, with a fingerprint anyone can recompute, and fixes the agenda in the database too", async () => {
     const w = await world(3); const m = await noticed(w);
     const n = m.notice;
-    expect(n).toMatchObject({ version: 1, kind: "notice", requiredDays: 21, clause: "Bye-law 12", recipients: 3 });
+    expect(n).toMatchObject({ version: 1, kind: "notice", requiredDays: 21, clause: "Bylaw 12", recipients: 3 });
     expect(n.agenda.map((x: any) => [x.n, x.title, x.kind, x.minutes])).toEqual([[1, "Welcome and apologies", "information", 5], [2, "Approve the budget", "decision", 20], [3, "Elect the committee", "decision", 30]]);
     const row = w.h.raw.query("SELECT snapshot_json, fingerprint FROM mtg_notices WHERE meeting_id = ?").get(m.mid) as { snapshot_json: string; fingerprint: string };
     expect(row.fingerprint).toBe(await sha256Hex(canonical(JSON.parse(row.snapshot_json))));
@@ -777,7 +777,7 @@ describe("access, boundaries and erasure", () => {
 
   test("a list made only for attendance from an uploaded sheet never gets Meetings, even when Meetings is switched on", async () => {
     const h = await makeHarness({ MEETINGS_ENABLED: "1" }); const jar = await h.staff("organizer@sample.example");
-    const up = await h.call("POST", "/api/attendance/rosters", { title: "Sheet list", format: "paste", text: "Flat / House / Member ID,Name,E-mail\nA-1,Asha,asha@sample.example\n", country: "India" }, jar);
+    const up = await h.call("POST", "/api/attendance/rosters", { title: "Sheet list", format: "paste", text: "Unit / House / Member ID,Name,E-mail\nA-1,Asha,asha@sample.example\n", country: "India" }, jar);
     expect(up.status).toBe(201);
     const id = up.json.list.id as string, slug = String(up.json.list.link).replace("/v/", "");
     for (const [method, path, body] of [["GET", `/api/lists/${id}/meetings`], ["GET", `/api/lists/${id}/meetings/rules`], ["POST", `/api/lists/${id}/meetings`, { title: "x" }], ["GET", `/api/v/${slug}/meetings`]] as const) {

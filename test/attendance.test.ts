@@ -90,7 +90,7 @@ describe("attendance sessions", () => {
 });
 
 describe("Excel path for an organizer with no Voter List", () => {
-  const SHEET = "Flat / House / Member ID,Name,Mobile,E-mail\nA-1,Asha Sample,9000000201,asha@sample.example\nA-2,No Mail,9000000203,\nB-2,Bharat Sample,9000000202,bharat@sample.example\nB-2,Bharat Again,9000000202,bharat@sample.example\n";
+  const SHEET = "Unit / House / Member ID,Name,Phone,E-mail\nA-1,Asha Sample,9000000201,asha@sample.example\nA-2,No Mail,9000000203,\nB-2,Bharat Sample,9000000202,bharat@sample.example\nB-2,Bharat Again,9000000202,bharat@sample.example\n";
   test("the template downloads as .xlsx and .csv with the voter list columns including the e-mail ID", async () => {
     const h = await makeHarness();
     const x = await h.call("GET", "/api/attendance/template.xlsx"); expect(x.status).toBe(200); expect(x.headers.get("content-disposition")).toContain("attendance-list-template.xlsx"); expect([...x.bytes.slice(0, 2)]).toEqual([0x50, 0x4b]);
@@ -119,7 +119,7 @@ describe("Excel path for an organizer with no Voter List", () => {
 
   test("a sheet where no row has an e-mail ID is refused; a stranger cannot upload; a bad file is a clear error", async () => {
     const h = await makeHarness(); const jar = await h.staff("solo@sample.example");
-    const bad = await h.call("POST", "/api/attendance/rosters", { title: "List", format: "paste", text: "Flat / House / Member ID,Name,E-mail\nA-1,Asha,\n" }, jar); expect(bad.status).toBe(409);
+    const bad = await h.call("POST", "/api/attendance/rosters", { title: "List", format: "paste", text: "Unit / House / Member ID,Name,E-mail\nA-1,Asha,\n" }, jar); expect(bad.status).toBe(409);
     expect((await h.call("POST", "/api/attendance/rosters", { title: "List", format: "paste", text: SHEET })).status).toBe(401);
     expect((await h.call("POST", "/api/attendance/rosters", { title: "List", format: "xlsx", base64: "AAAA" }, jar)).status).toBe(400);
   });
@@ -195,7 +195,7 @@ describe("attendance audit fixes (0.2.2)", () => {
 
   test("an unknown country is refused, not given India time", async () => {
     const h = await makeHarness(); const jar = await h.staff("solo@sample.example");
-    const body = { title: "List", format: "paste", text: "Flat / House / Member ID,Name,E-mail\nA-1,Asha,asha@sample.example\n" };
+    const body = { title: "List", format: "paste", text: "Unit / House / Member ID,Name,E-mail\nA-1,Asha,asha@sample.example\n" };
     const r = await h.call("POST", "/api/attendance/rosters", { ...body, country: "Indai" }, jar); expect(r.status).toBe(400); expect(r.json.code).toBe("bad_country");
     expect((await h.call("POST", "/api/attendance/rosters", { ...body, country: "constructor" }, jar)).json.code).toBe("bad_country");
     expect(h.raw.query("SELECT COUNT(*) AS n FROM societies WHERE purpose = 'attendance_upload'").get()).toEqual({ n: 0 });
@@ -207,16 +207,16 @@ describe("attendance audit fixes (0.2.2)", () => {
     const h = await makeHarness(); const jar = await h.staff("solo@sample.example");
     h.env.TEST_MODE = "0"; h.env.ORGANIZERS = "someone.else@sample.example"; // sign-up is closed and this e-mail ID is not listed
     for (const dryRun of [true, false]) {
-      const r = await h.call("POST", "/api/attendance/rosters", { title: "List", format: "paste", text: "Flat / House / Member ID,Name,E-mail\nA-1,Asha,asha@sample.example\n", dryRun }, jar);
+      const r = await h.call("POST", "/api/attendance/rosters", { title: "List", format: "paste", text: "Unit / House / Member ID,Name,E-mail\nA-1,Asha,asha@sample.example\n", dryRun }, jar);
       expect(r.status).toBe(403); expect(r.json.code).toBe("not_organizer"); expect(r.text).not.toContain("willAdd");
     }
     h.env.ORGANIZERS = "solo@sample.example";
-    expect((await h.call("POST", "/api/attendance/rosters", { title: "List", format: "paste", text: "Flat / House / Member ID,Name,E-mail\nA-1,Asha,asha@sample.example\n", dryRun: true }, jar)).status).toBe(200);
+    expect((await h.call("POST", "/api/attendance/rosters", { title: "List", format: "paste", text: "Unit / House / Member ID,Name,E-mail\nA-1,Asha,asha@sample.example\n", dryRun: true }, jar)).status).toBe(200);
   });
 
   test("a roster upload list: Voter List staff routes refuse it, attendance routes work; the name is cleaned and capped at 80", async () => {
     const h = await makeHarness(); const jar = await h.staff("solo@sample.example");
-    const text = "Flat / House / Member ID,Name,E-mail\nA-1,Asha,asha@sample.example\n";
+    const text = "Unit / House / Member ID,Name,E-mail\nA-1,Asha,asha@sample.example\n";
     expect((await h.call("POST", "/api/attendance/rosters", { title: "x".repeat(81), format: "paste", text }, jar)).json.code).toBe("bad_title");
     const up = await h.call("POST", "/api/attendance/rosters", { title: "Club\u0007 \u0000list", format: "paste", text }, jar); expect(up.status).toBe(201);
     expect(up.json.list.name).toBe("Club list");

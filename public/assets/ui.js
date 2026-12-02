@@ -55,8 +55,10 @@
     document.body.append(t); setTimeout(() => t.remove(), bad ? 7000 : 3500);
   };
   VL.fail = (e) => VL.toast(e && e.message ? e.message : String(e), true);
-  VL.fmtDate = (ms) => (ms ? new Date(ms).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
-  VL.fmtDay = (iso) => (iso ? new Date(iso + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "");
+  VL.fmtDate = (ms) => (ms ? new Date(ms).toLocaleString("en-US", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
+  // The stored document type "Society ID" (fixed by a database check) is shown to a visitor as "Association ID"; the stored value is not changed.
+  VL.docLabel = (t) => (t === "Society ID" ? "Association ID" : t);
+  VL.fmtDay = (iso) => (iso ? new Date(iso + "T00:00:00").toLocaleDateString("en-US", { day: "2-digit", month: "short", year: "numeric" }) : "");
   VL.milli = (n) => { const v = n / 1000; return Number.isInteger(v) ? String(v) : v.toFixed(3).replace(/0+$/, ""); };
   VL.plural = (n, a, b) => `${n} ${n === 1 ? a : b || a + "s"}`;
   // modal: fields = [{name,label,type,options,value,help}] -> resolves to {name:value} or null
@@ -87,7 +89,7 @@
     });
   };
   // the short list offered whenever someone is marked "not allowed to vote" (mirrors src/reasons.ts)
-  VL.REASONS = [["dues", "Dues unpaid"], ["tenant", "Tenant"], ["coowner", "Co-owner, or not the 1st name (only the Owner / 1st name may vote)"], ["not_member", "Not a member of the society"], ["proxy_papers", "Proxy papers awaited"], ["other", "Another reason (I will write it below)"]];
+  VL.REASONS = [["dues", "Dues unpaid"], ["tenant", "Tenant"], ["coowner", "Co-owner, or not the 1st name (only the Owner / 1st name may vote)"], ["not_member", "Not a member of the association"], ["proxy_papers", "Proxy papers awaited"], ["other", "Another reason (I will write it below)"]];
   // asks for the reason: resolves to {reason, note} or null; never lets "no reason" through
   VL.askReason = async function askReason(title, intro, cur, okLabel, save) {
     for (;;) {

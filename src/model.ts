@@ -40,7 +40,7 @@ export const RULES: Rule[] = [
   { code: 2, name: "Owner or tenant", capacities: ["Owner", "Co-owner", "Tenant"], proxy: false, blurb: "The owner, or the tenant living in the unit, may vote." },
   { code: 3, name: "Owner or authorised proxy", capacities: ["Owner", "Co-owner", "Proxy"], proxy: true, blurb: "The owner, or a proxy the owner has authorised." },
   { code: 4, name: "Owner, tenant or authorised proxy", capacities: ["Owner", "Co-owner", "Tenant", "Proxy"], proxy: true, blurb: "The owner, the tenant, or an authorised proxy." },
-  { code: 5, name: "Member only", capacities: ["Member"], proxy: false, blurb: "Only a member of the society may vote." },
+  { code: 5, name: "Member only", capacities: ["Member"], proxy: false, blurb: "Only a member of the association may vote." },
 ];
 export const ruleOf = (code: number): Rule => RULES.find((r) => r.code === code) ?? RULES[0]!;
 

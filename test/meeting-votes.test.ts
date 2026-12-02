@@ -30,7 +30,7 @@ async function world(o: { n?: number; weights?: Record<string, string>; present?
   if (o.weights) need(await h.call("PUT", `/api/lists/${sid}/weights`, { items: Object.entries(o.weights).map(([unit, weight]) => ({ unit, weight })) }, jar), 200);
   need(await h.call("POST", `/api/lists/${sid}/publish/frozen`, { eventName: "General meeting", eventType: "meeting", confirm: "FREEZE", closeNow: true, ackWarnings: true, ackPending: true }, jar), 201);
   const base = `/api/lists/${sid}/meetings`;
-  need(await h.call("PUT", `${base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bye-law 12", adjournClause: "Meet again after seven days." }, jar), 200);
+  need(await h.call("PUT", `${base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bylaw 12", adjournClause: "Meet again after seven days." }, jar), 200);
   const aid = need(await h.call("POST", `/api/lists/${sid}/attendance/sessions`, { title: "Annual meeting", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person" }, jar), 201).session.id as string;
   const m = need(await h.call("POST", base, { title: "Annual General Meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person", visibility: o.visibility ?? "private", ...(o.link === false ? {} : { attendanceSessionId: aid }) }, jar), 201).meeting;
   const items: string[] = [];
@@ -219,7 +219,7 @@ describe("opening needs the quorum, never a secret motion, and one open vote at 
     expect(count(w.h, "SELECT COUNT(*) AS n FROM mtg_votes")).toBe(0);
   });
 
-  test("a motion the bye-laws mark as a secret ballot is refused an open vote, and still takes a typed result by secret ballot", async () => {
+  test("a motion the bylaws mark as a secret ballot is refused an open vote, and still takes a typed result by secret ballot", async () => {
     const w = await world(); const x = await motionId(w, 1, { secretBallot: true });
     expect((await move(w, 1, { secretBallot: "yes" })).status).toBe(400);
     const r = await openV(w, x); expect(r.status).toBe(409); expect(r.json.code).toBe("secret_needed"); expect(r.json.error).toContain("secret ballot");
@@ -328,11 +328,11 @@ describe("closed, cancelled, postponed and adjourned meetings; a closed vote", (
   test("losing the quorum while the vote is open stops it being closed into a decision", async () => {
     const w = await world({ n: 4, present: ["asha", "bharat"] }); const x = await motionId(w);
     need(await openV(w, x), 201); need(await cast(w, x, "asha", "for"), 201);
-    need(await w.h.call("PUT", `${w.base}/rules/annual`, { noticeDays: 21, quorumPercent: 100, clause: "Bye-law 12" }, w.jar), 200); // the rule changes while the vote is open: 2 of 4 is no longer enough
+    need(await w.h.call("PUT", `${w.base}/rules/annual`, { noticeDays: 21, quorumPercent: 100, clause: "Bylaw 12" }, w.jar), 200); // the rule changes while the vote is open: 2 of 4 is no longer enough
     const r = await closeV(w, x); expect(r.status).toBe(409); expect(r.json.code).toBe("no_quorum");
     expect(count(w.h, "SELECT COUNT(*) AS n FROM mtg_results")).toBe(0);
     expect((w.h.raw.query("SELECT state FROM mtg_votes").get() as { state: string }).state).toBe("open");
-    need(await w.h.call("PUT", `${w.base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bye-law 12" }, w.jar), 200);
+    need(await w.h.call("PUT", `${w.base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bylaw 12" }, w.jar), 200);
     need(await closeV(w, x), 200);
   });
 });
@@ -396,7 +396,7 @@ describe("who may do what", () => {
 });
 
 describe("what the public sees, the signed log, and erasing the list", () => {
-  test("the public page shows totals only, only after the vote closes, and never a name, an e-mail ID or a flat", async () => {
+  test("the public page shows totals only, only after the vote closes, and never a name, an e-mail ID or a unit", async () => {
     const w = await world({ visibility: "all" }); const x = await motionId(w);
     need(await openV(w, x), 201);
     need(await cast(w, x, "asha", "for"), 201); need(await cast(w, x, "bharat", "for"), 201); need(await cast(w, x, "chitra", "against"), 201);

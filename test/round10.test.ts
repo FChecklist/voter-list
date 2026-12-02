@@ -29,8 +29,8 @@ describe("reasons for 'not allowed to vote'", () => {
       expect((await choose(s, s.jar, "C-1", s.ravi, { authorized: false, ...bad })).status).toBe(400);
     expect(s.h.raw.query("SELECT is_voter, no_vote_reason FROM voters WHERE id = ?").get(s.ravi)).toEqual({ is_voter: null, no_vote_reason: null }); // nothing was written
     expect((await choose(s, s.jar, "C-1", s.ravi, { authorized: false, reason: "coowner" })).status).toBe(200);
-    expect((await choose(s, s.jar, "C-2", s.tara, { authorized: false, reason: "other", note: "Left the society" })).status).toBe(200);
-    expect(s.h.raw.query("SELECT no_vote_reason, no_vote_note, no_vote_by, is_voter FROM voters WHERE id = ?").get(s.tara)).toEqual({ no_vote_reason: "other", no_vote_note: "Left the society", no_vote_by: "organizer", is_voter: 0 });
+    expect((await choose(s, s.jar, "C-2", s.tara, { authorized: false, reason: "other", note: "Left the association" })).status).toBe(200);
+    expect(s.h.raw.query("SELECT no_vote_reason, no_vote_note, no_vote_by, is_voter FROM voters WHERE id = ?").get(s.tara)).toEqual({ no_vote_reason: "other", no_vote_note: "Left the association", no_vote_by: "organizer", is_voter: 0 });
     // giving the person their vote back clears the reason
     expect((await choose(s, s.jar, "C-2", s.tara, { authorized: true })).status).toBe(200);
     expect(s.h.raw.query("SELECT no_vote_reason, no_vote_note, no_vote_by, is_voter FROM voters WHERE id = ?").get(s.tara)).toEqual({ no_vote_reason: null, no_vote_note: null, no_vote_by: null, is_voter: 1 });
@@ -48,7 +48,7 @@ describe("reasons for 'not allowed to vote'", () => {
     // someone who is simply not chosen yet is told so, in words
     const pending = await society();
     const c = await checks(pending, pending.jar);
-    expect(c.flats[0].people[0].reason).toBe("Waiting for the Organizer to choose who may vote for this flat");
+    expect(c.flats[0].people[0].reason).toBe("Waiting for the Organizer to choose who may vote for this unit");
   });
 
   test("the person sees their own reason, and a person who may vote is told so", async () => {
@@ -172,7 +172,7 @@ describe("reasons for 'not allowed to vote'", () => {
 
   test("upload: a reason column carries the reason; a No without a reason is flagged and blocks the freeze until the Organizer fixes it", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
-    const csv = ["Flat / House / Member ID,Name,Capacity,Mobile,E-mail,Authorized to vote,Allowed to vote,Reason (if not allowed to vote)",
+    const csv = ["Unit / House / Member ID,Name,Capacity,Phone,E-mail,Authorized to vote,Allowed to vote,Reason (if not allowed to vote)",
       "H-1,Hema One,Owner,9000000301,h1@sample.example,Yes,,", "H-1,Indu Two,Co-owner,9000000302,i2@sample.example,No,,Co-owner",
       "H-2,Jai One,Owner,9000000303,j1@sample.example,,,Dues unpaid", "H-3,Kiran One,Owner,9000000304,k1@sample.example,,No,",
       "H-4,Lata One,Owner,9000000305,l1@sample.example,,,Out of station for a year"].join("\n");
@@ -195,12 +195,12 @@ describe("reasons for 'not allowed to vote'", () => {
 
   test("a reason written next to 'Yes' is a problem the Organizer must settle; a Host's upload cannot mark authorization or carry a reason for it", async () => {
     const h = await makeHarness(); const { jar, sid } = await newList(h);
-    const bad = ["Flat / House / Member ID,Name,Capacity,Mobile,E-mail,Authorized to vote,Reason", "M-1,Mona One,Owner,9000000311,m1@sample.example,Yes,Tenant"].join("\n");
+    const bad = ["Unit / House / Member ID,Name,Capacity,Phone,E-mail,Authorized to vote,Reason", "M-1,Mona One,Owner,9000000311,m1@sample.example,Yes,Tenant"].join("\n");
     const d = (await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text: bad, dryRun: true }, jar)).json;
     expect(d.problems.some((p: { field: string }) => p.field === "reason")).toBe(true);
     await h.call("POST", `/api/lists/${sid}/team`, { email: "hostq@sample.example" }, jar);
     const hostJar = await h.staff("hostq@sample.example");
-    const hostCsv = ["Flat / House / Member ID,Name,Capacity,Mobile,E-mail,Authorized to vote,Allowed to vote,Reason", "N-1,Nita One,Owner,9000000312,n1@sample.example,No,No,Tenant", "N-2,Omi One,Owner,9000000313,o1@sample.example,,,Tenant"].join("\n");
+    const hostCsv = ["Unit / House / Member ID,Name,Capacity,Phone,E-mail,Authorized to vote,Allowed to vote,Reason", "N-1,Nita One,Owner,9000000312,n1@sample.example,No,No,Tenant", "N-2,Omi One,Owner,9000000313,o1@sample.example,,,Tenant"].join("\n");
     expect((await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text: hostCsv }, hostJar)).status).toBe(200);
     expect(h.raw.query("SELECT is_voter, can_vote, no_vote_reason, no_vote_by FROM voters WHERE email = 'n1@sample.example'").get()).toEqual({ is_voter: null, can_vote: 0, no_vote_reason: "tenant", no_vote_by: "host" });
     expect(h.raw.query("SELECT is_voter, can_vote, no_vote_reason, no_vote_by FROM voters WHERE email = 'o1@sample.example'").get()).toEqual({ is_voter: null, can_vote: 0, no_vote_reason: "tenant", no_vote_by: "host" }); // a Host's sheet cannot mark authorization, so the reason switches "allowed to vote" off instead: the sheet said no, the list says no
@@ -233,7 +233,7 @@ describe("reasons for 'not allowed to vote'", () => {
 
   test("a reason in a sheet without an Authorized column still means 'not allowed to vote'", async () => {
     const h = await makeHarness(); const { jar, sid } = await newList(h);
-    const csv = ["Flat / House / Member ID,Name,Mobile,E-mail,Reason", "R-1,Ria One,9000000321,r1@sample.example,Dues unpaid", "R-2,Sunil Two,9000000322,s2@sample.example,"].join("\n");
+    const csv = ["Unit / House / Member ID,Name,Phone,E-mail,Reason", "R-1,Ria One,9000000321,r1@sample.example,Dues unpaid", "R-2,Sunil Two,9000000322,s2@sample.example,"].join("\n");
     expect((await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text: csv }, jar)).status).toBe(200);
     expect(h.raw.query("SELECT is_voter, can_vote, no_vote_reason, no_vote_by FROM voters WHERE email = 'r1@sample.example'").get()).toEqual({ is_voter: null, can_vote: 0, no_vote_reason: "dues", no_vote_by: "organizer" });
     expect(h.raw.query("SELECT can_vote, no_vote_reason FROM voters WHERE email = 's2@sample.example'").get()).toEqual({ can_vote: 1, no_vote_reason: null });
@@ -258,16 +258,16 @@ describe("reasons for 'not allowed to vote'", () => {
     const s = await society();
     for (const note of ["call 98765 43210", "98765-43210", "+91 98765 43210", "9 8 7 6 5 4 3 2 1 0", "ravi(at)example.com", "mail me ravi@example.com", "see www.example.com", "९८७६५४३२१०"])
       expect((await choose(s, s.jar, "C-1", s.ravi, { authorized: false, reason: "tenant", note })).status).toBe(400);
-    expect((await choose(s, s.jar, "C-1", s.ravi, { authorized: false, reason: "tenant", note: "Flat 3 rented since 2024" })).status).toBe(200);
+    expect((await choose(s, s.jar, "C-1", s.ravi, { authorized: false, reason: "tenant", note: "Unit 3 rented since 2024" })).status).toBe(200);
     const h = await makeHarness(); const { jar, sid } = await newList(h);
-    const csv = ["Flat / House / Member ID,Name,Capacity,Mobile,E-mail,Authorized to vote,Reason", "K-1,Kala One,Owner,9000000331,k1@sample.example,No,call 98765 43210"].join("\n");
+    const csv = ["Unit / House / Member ID,Name,Capacity,Phone,E-mail,Authorized to vote,Reason", "K-1,Kala One,Owner,9000000331,k1@sample.example,No,call 98765 43210"].join("\n");
     expect((await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text: csv }, jar)).status).toBe(200);
     expect(h.raw.query("SELECT no_vote_reason, no_vote_note FROM voters WHERE email = 'k1@sample.example'").get()).toEqual({ no_vote_reason: "other", no_vote_note: "reason not given" });
   });
 
-  test("a person the Organizer said no to cannot change their own flat to get out of it; a Host's harmless action stays undoable", async () => {
+  test("a person the Organizer said no to cannot change their own unit to get out of it; a Host's harmless action stays undoable", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
-    const csv = ["Flat / House / Member ID,Name,Capacity,Mobile,E-mail,Authorized to vote,Reason", "Z-1,Zoya One,Owner,9000000341,z1@sample.example,No,Tenant"].join("\n");
+    const csv = ["Unit / House / Member ID,Name,Capacity,Phone,E-mail,Authorized to vote,Reason", "Z-1,Zoya One,Owner,9000000341,z1@sample.example,No,Tenant"].join("\n");
     await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text: csv }, jar);
     const z = await h.member(slug, "z1@sample.example");
     const rec = (await h.call("GET", `/api/v/${slug}/me`, undefined, z)).json.records[0];
@@ -284,7 +284,7 @@ describe("reasons for 'not allowed to vote'", () => {
 
   test("a Host cannot undo the Organizer's upload to wipe a 'no' and then add the person again", async () => {
     const h = await makeHarness(); const { jar, sid } = await newList(h);
-    const csv = ["Flat / House / Member ID,Name,Capacity,Mobile,E-mail,Authorized to vote,Reason", "Y-1,Yash One,Owner,9000000351,y1@sample.example,No,Dues unpaid"].join("\n");
+    const csv = ["Unit / House / Member ID,Name,Capacity,Phone,E-mail,Authorized to vote,Reason", "Y-1,Yash One,Owner,9000000351,y1@sample.example,No,Dues unpaid"].join("\n");
     expect((await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text: csv }, jar)).status).toBe(200);
     await h.call("POST", `/api/lists/${sid}/team`, { email: "hosty@sample.example" }, jar);
     const hostJar = await h.staff("hosty@sample.example");
@@ -294,14 +294,14 @@ describe("reasons for 'not allowed to vote'", () => {
     expect(h.raw.query("SELECT is_voter, no_vote_reason FROM voters WHERE email = 'y1@sample.example'").get()).toEqual({ is_voter: 0, no_vote_reason: "dues" });
     // the Organizer may undo it; an upload with no marks stays undoable by a Host
     expect((await h.call("POST", `/api/lists/${sid}/undo`, { key: act.key }, jar)).status).toBe(200);
-    expect((await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text: "Flat / House / Member ID,Name,Capacity,Mobile,E-mail\nY-2,Yami Two,Owner,9000000352,y2@sample.example" }, hostJar)).status).toBe(200);
+    expect((await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text: "Unit / House / Member ID,Name,Capacity,Phone,E-mail\nY-2,Yami Two,Owner,9000000352,y2@sample.example" }, hostJar)).status).toBe(200);
     const a2 = ((await h.call("GET", `/api/lists/${sid}/actions`, undefined, hostJar)).json.actions as Array<{ key: string; kind: string; undoable: boolean }>).find((a) => a.kind === "imported")!;
     expect(a2.undoable).toBe(true);
   });
 
-  test("ordinary notes are accepted (dates, amounts, flat numbers); phone numbers in any script or spacing and links are refused", async () => {
+  test("ordinary notes are accepted (dates, amounts, unit numbers); phone numbers in any script or spacing and links are refused", async () => {
     const { hasContact } = await import("../src/reasons");
-    for (const ok of ["Dues Rs 15000 pending since 2024-03", "Flat 1204 and 1205", "rate 500 @ month", "Paid up to 15-03-2024", "Moved out in March"]) expect(hasContact(ok)).toBe(false);
+    for (const ok of ["Dues Rs 15000 pending since 2024-03", "Unit 1204 and 1205", "rate 500 @ month", "Paid up to 15-03-2024", "Moved out in March"]) expect(hasContact(ok)).toBe(false);
     for (const bad of ["98765 43210", "+91 98765-43210", "9 8 7 6 5 4 3 2 1 0", "९८७६५४३२१०", "９８７６５４３２１０", "ravi@example.com", "ravi(at)example", "t.me/ravi", "bit.ly/x", "www.x.com", "https://x.com/a"]) expect(hasContact(bad)).toBe(true);
   });
 
@@ -312,9 +312,9 @@ describe("reasons for 'not allowed to vote'", () => {
     expect(reasonFromSheet("Out of station")).toEqual({ code: "other", note: "Out of station" });
   });
 
-  test("a Host cannot undo an Organizer's upload whose only mark is 'Allowed: No' (no reason), cannot override it, and the person cannot retype their flat; the signed trail counts the reasons", async () => {
+  test("a Host cannot undo an Organizer's upload whose only mark is 'Allowed: No' (no reason), cannot override it, and the person cannot retype their unit; the signed trail counts the reasons", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
-    const csv = ["Flat / House / Member ID,Name,Capacity,Mobile,E-mail,Allowed to vote,Reason", "P-1,Pia One,Owner,9000000361,p1@sample.example,No,", "P-2,Quin One,Owner,9000000362,q1@sample.example,,Tenant"].join("\n");
+    const csv = ["Unit / House / Member ID,Name,Capacity,Phone,E-mail,Allowed to vote,Reason", "P-1,Pia One,Owner,9000000361,p1@sample.example,No,", "P-2,Quin One,Owner,9000000362,q1@sample.example,,Tenant"].join("\n");
     expect((await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text: csv }, jar)).status).toBe(200);
     const imp = (h.raw.query("SELECT entry_json FROM audit_entries WHERE type = 'records.imported' ORDER BY seq DESC").get() as { entry_json: string } | null);
     expect(imp!.entry_json).toContain(String.raw`"reasons"`); expect(imp!.entry_json).toContain(String.raw`"tenant":1`); expect(imp!.entry_json).not.toContain("Tenant");
@@ -332,7 +332,7 @@ describe("reasons for 'not allowed to vote'", () => {
 
   test("an Organizer's undo of an upload that carried a reason says in the trail which reasons it cleared", async () => {
     const h = await makeHarness(); const { jar, sid } = await newList(h);
-    const csv = ["Flat / House / Member ID,Name,Capacity,Mobile,E-mail,Allowed to vote,Reason", "R-1,Rina One,Owner,9000000371,r1@sample.example,,Tenant"].join("\n");
+    const csv = ["Unit / House / Member ID,Name,Capacity,Phone,E-mail,Allowed to vote,Reason", "R-1,Rina One,Owner,9000000371,r1@sample.example,,Tenant"].join("\n");
     await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text: csv }, jar);
     const act = ((await h.call("GET", `/api/lists/${sid}/actions`, undefined, jar)).json.actions as Array<{ key: string; kind: string }>).find((a) => a.kind === "imported")!;
     expect((await h.call("POST", `/api/lists/${sid}/undo`, { key: act.key }, jar)).status).toBe(200);
@@ -352,7 +352,7 @@ describe("reasons for 'not allowed to vote'", () => {
     expect(fromObject({ MAIL_FROM: "no-reply@townhall-records.com" } as never)).toBe("no-reply@townhall-records.com");
   });
 
-  test("a reason alone can be changed on a person the Organizer took off in Step 5; dues from the society's dues check stay private by default; the reason goes when the person moves flat", async () => {
+  test("a reason alone can be changed on a person the Organizer took off in Step 5; dues from the association's dues check stay private by default; the reason goes when the person moves unit", async () => {
     const s = await society();
     await choose(s, s.jar, "C-1", s.olga, { authorized: true });
     await choose(s, s.jar, "C-1", s.ravi, { authorized: false, reason: "tenant" });
@@ -360,7 +360,7 @@ describe("reasons for 'not allowed to vote'", () => {
     expect(s.h.raw.query("SELECT is_voter, no_vote_reason FROM voters WHERE id = ?").get(s.ravi)).toEqual({ is_voter: 0, no_vote_reason: "coowner" });
     expect((await s.h.call("PATCH", `/api/lists/${s.sid}/records/${s.ravi}`, { notAllowedReason: "dues", reason: "Host trying" }, s.hostJar)).status).toBe(403);
     // moving the person to another flat clears the mark and the reason
-    expect((await s.h.call("PATCH", `/api/lists/${s.sid}/records/${s.ravi}`, { unit: "C-7", reason: "Moved to the right flat" }, s.jar)).status).toBe(200);
+    expect((await s.h.call("PATCH", `/api/lists/${s.sid}/records/${s.ravi}`, { unit: "C-7", reason: "Moved to the right unit" }, s.jar)).status).toBe(200);
     expect(s.h.raw.query("SELECT is_voter, no_vote_reason, no_vote_by FROM voters WHERE id = ?").get(s.ravi)).toEqual({ is_voter: null, no_vote_reason: null, no_vote_by: null });
     // unpaid dues found by the society's dues check: in words for staff and the person, not on the public list by default
     await s.h.call("PATCH", `/api/lists/${s.sid}`, { duesEnabled: true, duesCutoff: "2026-04-01" }, s.jar);
@@ -371,22 +371,22 @@ describe("reasons for 'not allowed to vote'", () => {
     expect(pub.mayVote).toBe(false); expect(pub.reason).toBe("");
   });
 
-  test("more flats with nobody authorized than fit: the count in the summary line is the true count", async () => {
+  test("more units with nobody authorized than fit: the count in the summary line is the true count", async () => {
     const h = await makeHarness(); const { jar, sid } = await newList(h);
-    const lines = ["Flat / House / Member ID,Name,Capacity,Mobile,E-mail"];
+    const lines = ["Unit / House / Member ID,Name,Capacity,Phone,E-mail"];
     for (let i = 1; i <= 25; i++) { lines.push(`P-${i},Person A${i},Owner,98${String(10000000 + i * 2).slice(0, 8)},a${i}@sample.example`); lines.push(`P-${i},Person B${i},Co-owner,98${String(10000000 + i * 2 + 1).slice(0, 8)},b${i}@sample.example`); }
     expect((await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text: lines.join("\n") }, jar)).status).toBe(200);
     approveAll(h);
     const c = await checks({ h, jar, sid } as unknown as S, jar);
-    const line = c.issues.find((i: { message: string }) => /more flats have nobody authorized/.test(i.message));
-    expect(line.message).toMatch(/^15 more flats/);
+    const line = c.issues.find((i: { message: string }) => /more units have nobody authorized/.test(i.message));
+    expect(line.message).toMatch(/^15 more units/);
   });
 });
 
 describe("round 26: undo guard covers both kinds of mark", () => {
   test("a Host cannot undo an Organizer's upload whose only mark is 'Authorized: Yes'", async () => {
     const h = await makeHarness(); const { jar, sid } = await newList(h);
-    const csv = ["Flat / House / Member ID,Name,Capacity,Mobile,E-mail,Authorized to vote", "S-1,Sia One,Owner,9000000381,s1@sample.example,Yes"].join("\n");
+    const csv = ["Unit / House / Member ID,Name,Capacity,Phone,E-mail,Authorized to vote", "S-1,Sia One,Owner,9000000381,s1@sample.example,Yes"].join("\n");
     expect((await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text: csv }, jar)).status).toBe(200);
     await h.call("POST", `/api/lists/${sid}/team`, { email: "hosts@sample.example" }, jar);
     const hostJar = await h.staff("hosts@sample.example");

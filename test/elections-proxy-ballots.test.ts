@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { RO, SCHED, asMember, at, base, cand, castAs, closeAndCount, draft, emailOf, pick, staffUrl, toFinal, voterUrl, type World } from "./elections-world";
 
 const q = (w: World, sql: string, ...a: unknown[]) => w.h.raw.query(sql).all(...(a as never[])) as any[];
-const RULES = { maxPerHolder: 2, expiryDays: 30, lodgeHours: 0, bannedRoles: ["manager"], formRequired: false, countInQuorum: false, separateBallots: true, clause: "Bye-law 14 (made up for the test)" };
+const RULES = { maxPerHolder: 2, expiryDays: 30, lodgeHours: 0, bannedRoles: ["manager"], formRequired: false, countInQuorum: false, separateBallots: true, clause: "Bylaw 14 (made up for the test)" };
 const by = (r: any[]) => Object.fromEntries(r.map((x) => [x.title, x])) as Record<string, any>;
 
 /** An election at the stage where proxies can be lodged (the final candidate list is out, voting not yet open), with the register's rules set unless `rules` is null. */
@@ -219,7 +219,7 @@ describe("cancelled, closed and the closing time", () => {
     const w = await pworld(); const p = await approved(w, 1, 0); await open(w);
     const jar = await asMember(w, emailOf(0)); await w.h.call("POST", voterUrl(w, "/ballot-code"), { proxyId: p }, jar);
     const t = (await w.h.call("POST", voterUrl(w, "/ballot"), { code: w.h.code(emailOf(0)), proxyId: p }, jar)).json.ticket;
-    expect((await w.h.call("POST", staffUrl(w, "/cancel"), { confirm: "CANCEL", reason: "The society decided to start again." }, w.jar)).status).toBe(200);
+    expect((await w.h.call("POST", staffUrl(w, "/cancel"), { confirm: "CANCEL", reason: "The association decided to start again." }, w.jar)).status).toBe(200);
     for (const [u, b] of [["/ballot-code", { proxyId: p }], ["/ballot", { code: "123456", proxyId: p }], ["/vote", { ticket: t, choices: {}, proxyId: p }]] as const) { const r = await w.h.call("POST", voterUrl(w, u), b, jar); expect([u, r.status, r.json.code]).toEqual([u, 409, "cancelled"]); }
     expect(() => w.h.raw.query("INSERT INTO el_proxy_voted (election_id, roll_row_id, proxy_id, by_pid, voted_at) VALUES (?, 1, 'px_x', 'x', '2026-11-20')").run(w.eid)).toThrow(/cancelled/);
     expect(rowsOf(w, "el_proxy_voted")).toBe(0);

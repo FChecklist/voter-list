@@ -170,10 +170,10 @@ describe("scrutiny, appeals and withdrawal", () => {
     expect((await decide(w, await w.h.staff("co@sample.example"), nid, { decision: "accepted" })).status).toBe(401); // a staff cookie is not the voter cookie
     expect((await decide(w, ro, nid, { decision: "rejected" })).json.code).toBe("need_reason");
     expect((await decide(w, ro, nid, { decision: "maybe" })).status).toBe(400);
-    const r = await decide(w, ro, nid, { decision: "rejected", reason: "The proposer is not a voter of this society." }); expect(r.status).toBe(200);
+    const r = await decide(w, ro, nid, { decision: "rejected", reason: "The proposer is not a voter of this association." }); expect(r.status).toBe(200);
     expect((await decide(w, ro, nid, { decision: "accepted" })).json.code).toBe("decided");
     const mine = await w.h.call("GET", voterUrl(w, "/own-nominations"), undefined, await asMember(w, emailOf(0)));
-    expect(mine.json.nominations[0]).toMatchObject({ status: "rejected", decisionReason: "The proposer is not a voter of this society." });
+    expect(mine.json.nominations[0]).toMatchObject({ status: "rejected", decisionReason: "The proposer is not a voter of this association." });
     expect(mine.json.nominations[0].appealUntil).toBe(at("2026-11-13T10:00") + 24 * 3_600_000);
     // the official list hides the candidates' e-mail IDs from everyone but the returning officer
     const forObserver = await w.h.call("GET", voterUrl(w, "/nominations"), undefined, observer);
@@ -189,7 +189,7 @@ describe("scrutiny, appeals and withdrawal", () => {
     w.h.raw.query("DELETE FROM el_officials WHERE election_id = ? AND role = 'returning_officer'").run(w.eid);
     w.h.raw.query("INSERT INTO el_officials (election_id, email, role, name, added_at) VALUES (?, 'organizer@sample.example', 'returning_officer', 'The Organizer', 1)").run(w.eid);
     w.h.clock.now = at("2026-11-13T10:00"); const ro = await asMember(w, "organizer@sample.example");
-    await decide(w, ro, nid, { decision: "rejected", reason: "The seconder is not a voter of this society." });
+    await decide(w, ro, nid, { decision: "rejected", reason: "The seconder is not a voter of this association." });
     const me = await asMember(w, emailOf(0)), appeal = (text: unknown) => w.h.call("POST", voterUrl(w, `/nominations/${nid}/appeal`), { text }, me);
     expect((await appeal("no")).status).toBe(400);
     expect((await appeal("The seconder is a voter, see the final voter list.")).status).toBe(200);
@@ -200,7 +200,7 @@ describe("scrutiny, appeals and withdrawal", () => {
     expect((await w.h.call("POST", url, { decision: "upheld", reason: "The seconder is on the list." }, b.jar)).json.code).toBe("same_decider");
     // with another returning officer the Organizer can decide: upheld puts the nomination back as accepted
     const w2 = await noticed(); const n2 = (await nominate(w2, 0, 0)).json.nomination.id as string; w2.h.clock.now = at("2026-11-13T10:00");
-    await decide(w2, await asMember(w2, RO), n2, { decision: "rejected", reason: "The seconder is not a voter of this society." });
+    await decide(w2, await asMember(w2, RO), n2, { decision: "rejected", reason: "The seconder is not a voter of this association." });
     const me2 = await asMember(w2, emailOf(0));
     expect((await w2.h.call("POST", voterUrl(w2, `/nominations/${n2}/appeal`), { text: "The seconder is a voter, see the list." }, me2)).status).toBe(200);
     const up = await w2.h.call("POST", staffUrl(w2, `/nominations/${n2}/appeal/decide`), { decision: "upheld", reason: "The seconder is on the list." }, w2.jar);
@@ -208,7 +208,7 @@ describe("scrutiny, appeals and withdrawal", () => {
     expect(rows(w2.h, "SELECT status, appeal_status FROM el_nominations WHERE id = ?", n2)[0]).toEqual({ status: "accepted", appeal_status: "upheld" });
     // too late: an appeal after the appeal time is refused
     const w3 = await noticed(); const n3 = (await nominate(w3, 0, 0)).json.nomination.id as string; w3.h.clock.now = at("2026-11-13T10:00");
-    await decide(w3, await asMember(w3, RO), n3, { decision: "rejected", reason: "The seconder is not a voter of this society." });
+    await decide(w3, await asMember(w3, RO), n3, { decision: "rejected", reason: "The seconder is not a voter of this association." });
     w3.h.clock.now = at("2026-11-14T10:01");
     expect((await w3.h.call("POST", voterUrl(w3, `/nominations/${n3}/appeal`), { text: "The seconder is a voter, see the list." }, await asMember(w3, emailOf(0)))).json.code).toBe("appeal_closed");
   });
@@ -232,7 +232,7 @@ describe("scrutiny, appeals and withdrawal", () => {
     expect((await final()).json.code).toBe("undecided");
     const ro = await asMember(w, RO);
     const list = (await w.h.call("GET", voterUrl(w, "/nominations"), undefined, ro)).json.nominations as any[];
-    await decide(w, ro, nid, { decision: "rejected", reason: "The seconder is not a voter of this society." });
+    await decide(w, ro, nid, { decision: "rejected", reason: "The seconder is not a voter of this association." });
     for (const n of list) if (n.id !== nid) await decide(w, ro, n.id, { decision: "accepted" });
     expect((await final()).json.code).toBe("appeal_time"); // the rejected candidate may still appeal
     w.h.clock.now = at("2026-11-15T20:00");

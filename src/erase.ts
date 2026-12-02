@@ -25,7 +25,7 @@ export async function eraseList(ctx: StaffCtx, input: { confirm?: string }) {
   need(ctx, "reopen");
   const st = await eraseStatus(ctx);
   if (st.erased) throw new HttpError(409, "This list has already been erased.", "erased");
-  if (st.keptAlways) throw new HttpError(409, "Voter records are kept safely with the list, as long as the society keeps its voter records. To correct a detail, please edit the record.", "kept");
+  if (st.keptAlways) throw new HttpError(409, "Voter records are kept safely with the list, as long as the association keeps its voter records. To correct a detail, please edit the record.", "kept");
   if (!st.allowedNow) throw new HttpError(409, `The final list is kept for ${st.retentionDays} days after it was frozen, in case it is questioned. Erasing becomes possible after that.`, "retention");
   if (String(input.confirm ?? "").trim().toUpperCase() !== "ERASE") throw new HttpError(400, "Please type ERASE to confirm. This cannot be undone.", "confirm");
   const db = ctx.env.DB, sid = ctx.society.id;

@@ -6,7 +6,7 @@ import { noContactDetails, MAX_SCANNED_CHARS } from "../src/lists";
 import { rightsRefusal } from "../src/error-messages";
 import { makeHarness, newList, type Harness, type Jar } from "./harness";
 
-const HEAD = "Flat / House / Member ID,Name,Capacity,Mobile,E-mail,Authorized to vote,Weight,Allowed to attend,Allowed to vote,Dues paid on,Reason";
+const HEAD = "Unit / House / Member ID,Name,Capacity,Phone,E-mail,Authorized to vote,Weight,Allowed to attend,Allowed to vote,Dues paid on,Reason";
 const line = (unit: string, who: string, o: { voter?: string; weight?: string; attend?: string; vote?: string; dues?: string; reason?: string } = {}) =>
   [unit, `Person ${who}`, "Owner", `90000${String(who.charCodeAt(0)).padStart(5, "0")}`, `${who.toLowerCase()}@sample.example`, o.voter ?? "", o.weight ?? "", o.attend ?? "", o.vote ?? "", o.dues ?? "", o.reason ?? ""].join(",");
 const csv = (...lines: string[]) => [HEAD, ...lines].join("\n");

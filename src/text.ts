@@ -66,7 +66,7 @@ export const stripPadding = (s: string): string => { let e = s.length; while (e 
 
 export interface Cleaned<T> { value: T; ok: boolean; mended: boolean; problem?: string }
 
-/** India: ten digits starting 6-9 (a +91 / 91 / 0 prefix is removed). Elsewhere: 7 to 15 digits, kept as digits. */
+/** India: ten digits starting 6-9 (a +91 / 91 / 0 prefix is removed). United States: a +1 / 1 prefix is removed, then the same 7 to 15 digit check. Elsewhere: 7 to 15 digits, kept as digits. */
 export function cleanMobile(s: string, country = "India"): Cleaned<string> {
   const raw = squeeze(undoSpreadsheetNumber(squeeze(s)));
   if (!raw) return { value: "", ok: false, mended: false, problem: "missing" };
@@ -77,10 +77,11 @@ export function cleanMobile(s: string, country = "India"): Cleaned<string> {
     if (d.length === 12 && d.startsWith("91")) d = d.slice(2);
     else if (d.length === 11 && d.startsWith("0")) d = d.slice(1);
     const ok = /^[6-9]\d{9}$/.test(d);
-    return { value: ok ? d : raw, ok, mended: ok && d !== raw, problem: ok ? undefined : "an Indian mobile number has ten digits and starts with 6, 7, 8 or 9" };
+    return { value: ok ? d : raw, ok, mended: ok && d !== raw, problem: ok ? undefined : "an Indian phone number has ten digits and starts with 6, 7, 8 or 9" };
   }
+  if (country === "United States" && d.length === 11 && d.startsWith("1")) d = d.slice(1); // a +1 / 1 prefix is removed: a US number is its ten digits, area code first
   const ok = d.length >= 7 && d.length <= 15;
-  return { value: ok ? d : raw, ok, mended: ok && d !== raw, problem: ok ? undefined : "a mobile number has 7 to 15 digits" };
+  return { value: ok ? d : raw, ok, mended: ok && d !== raw, problem: ok ? undefined : "a phone number has 7 to 15 digits" };
 }
 
 const EMAIL_RE = /^[a-z0-9._%+'\-]+@[a-z0-9\-]+(\.[a-z0-9\-]+)+$/i;

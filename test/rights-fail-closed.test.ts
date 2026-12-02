@@ -7,7 +7,7 @@ import { zipStored } from "../src/vendor/zip";
 import { makeHarness, newList, PERM, type Harness, type Jar } from "./harness";
 
 const te = new TextEncoder();
-const HEAD = "Flat / House / Member ID,Name,Capacity,Mobile,E-mail,Authorized to vote,Weight,Allowed to attend,Allowed to vote,Dues paid on,Reason";
+const HEAD = "Unit / House / Member ID,Name,Capacity,Phone,E-mail,Authorized to vote,Weight,Allowed to attend,Allowed to vote,Dues paid on,Reason";
 // one person's line: unit, name, e-mail ID, then any of the right columns
 const line = (unit: string, who: string, o: { voter?: string; weight?: string; attend?: string; vote?: string; dues?: string; reason?: string } = {}) =>
   [unit, `Person ${who}`, "Owner", `90000${String(who.charCodeAt(0)).padStart(5, "0")}`, `${who.toLowerCase()}@sample.example`, o.voter ?? "", o.weight ?? "", o.attend ?? "", o.vote ?? "", o.dues ?? "", o.reason ?? ""].join(",");
@@ -59,7 +59,7 @@ describe("a sheet that is fine still goes in exactly as before (Organizer's uplo
     expect(stored(w).find((x) => x.unit === "A-1")).toMatchObject({ can_attend: 0, weight_milli: 2000 });
   });
 
-  test("rows that are left out anyway (no flat, no e-mail ID, a flat that is really a phone number) cannot stop an upload, even if their right columns hold junk", async () => {
+  test("rows that are left out anyway (no unit, no e-mail ID, a unit that is really a phone number) cannot stop an upload, even if their right columns hold junk", async () => {
     const w = await world();
     const junk = ["", "Total: 2 people", "", "", "", "maybe", "heavy", "Nope", "Nope", "soon", "call 9000000299"].join(",");
     const noMail = ["A-9", "No Mail", "Owner", "9000000299", "", "maybe", "heavy", "Nope", "Nope", "soon", ""].join(",");
@@ -96,17 +96,17 @@ describe("two rows of one person that disagree refuse the upload, in either orde
       expect(count(w)).toBe(0);
     });
   }
-  test("the same e-mail ID in another case, and the flat written another way (A 1 / A-1), is still the same person", async () => {
+  test("the same e-mail ID in another case, and the unit written another way (A 1 / A-1), is still the same person", async () => {
     const w = await world();
     const r = await importCsv(w, csv(line("A-1", "A", { attend: "Yes" }), line("a 1", "A", { attend: "No" }).replace("a@sample.example", "A@Sample.Example")));
     expect(r.status).toBe(400); expect(r.json.code).toBe("bad_rights"); expect(count(w)).toBe(0);
   });
-  test("a weight on one row and a blank on the other is not a disagreement: the blank takes the weight of the flat, as the importer has always done", async () => {
+  test("a weight on one row and a blank on the other is not a disagreement: the blank takes the weight of the unit, as the importer has always done", async () => {
     const w = await world();
     const r = await importCsv(w, csv(line("A-1", "A", { weight: "2" }), line("A-1", "A")));
     expect(r.status).toBe(200); expect(r.json.added).toBe(1); expect(stored(w)[0]).toMatchObject({ weight_milli: 2000 });
   });
-  test("two people in one flat are not the same person: different answers there are fine", async () => {
+  test("two people in one unit are not the same person: different answers there are fine", async () => {
     const w = await world();
     const r = await importCsv(w, csv(line("A-1", "A", { attend: "Yes" }), line("A-1", "B", { attend: "No" })));
     expect(r.status).toBe(200); expect(r.json.added).toBe(2);
@@ -174,17 +174,17 @@ describe("Excel cells the reader could not read refuse the upload (an error cell
 describe("two columns for one right, or a heading too far out to be read, refuse the upload", () => {
   test("two columns headed 'Allowed to attend' and 'Attend' (before: only the first was read, the second was listed as an unknown column)", async () => {
     const w = await world();
-    const text = ["Flat / House / Member ID,Name,E-mail,Allowed to attend,Attend", "A-1,Asha,a@sample.example,Yes,No"].join("\n");
+    const text = ["Unit / House / Member ID,Name,E-mail,Allowed to attend,Attend", "A-1,Asha,a@sample.example,Yes,No"].join("\n");
     const dry = await importCsv(w, text, true); expect(dry.json.rights.wouldRefuse).toMatch(/Two columns are headed like 'Allowed to attend' \('Allowed to attend', 'Attend'\)/); expect(dry.json.unknownColumns).toEqual(["Attend"]);
     const real = await importCsv(w, text); expect(real.status).toBe(400); expect(count(w)).toBe(0);
   });
   for (const [right, a, b] of [["Weight", "Weight", "Weightage"], ["Allowed to vote", "Allowed to vote", "Can vote"], ["Authorized to vote", "Authorized to vote", "Voter"], ["Dues paid on", "Dues paid on", "Dues paid"], ["Reason (if not allowed to vote)", "Reason", "Reason if not allowed to vote"]] as const)
     test(`two columns for ${right}`, async () => {
-      const w = await world(); const r = await importCsv(w, `Flat / House / Member ID,Name,E-mail,${a},${b}\nA-1,Asha,a@sample.example,,`);
+      const w = await world(); const r = await importCsv(w, `Unit / House / Member ID,Name,E-mail,${a},${b}\nA-1,Asha,a@sample.example,,`);
       expect(r.status).toBe(400); expect(r.json.error).toMatch(/Two columns are headed like/); expect(count(w)).toBe(0);
     });
   test("a heading that is not a right (a second Name column) is only an unknown column, as before", async () => {
-    const w = await world(); const r = await importCsv(w, "Flat / House / Member ID,Name,E-mail,Name\nA-1,Asha,a@sample.example,Other");
+    const w = await world(); const r = await importCsv(w, "Unit / House / Member ID,Name,E-mail,Name\nA-1,Asha,a@sample.example,Other");
     expect(r.status).toBe(200); expect(r.json.unknownColumns).toEqual(["Name"]);
   });
   test("an Excel heading for a right in the 62nd column or further is not read (as before) but is now SAID: the upload is refused; a heading past the limit that is not a right changes nothing", async () => {
@@ -198,7 +198,7 @@ describe("two columns for one right, or a heading too far out to be read, refuse
 
 describe("an attendance list (/api/attendance/rosters): Allowed to attend is now stored, and the same refusals hold for it", () => {
   const post = (w: W, body: Record<string, unknown>) => w.h.call("POST", "/api/attendance/rosters", { title: "Annual meeting", country: "India", ...body }, w.jar);
-  const att = (text: string) => ["Flat / House / Member ID,Name,E-mail,Allowed to attend", text].join("\n");
+  const att = (text: string) => ["Unit / House / Member ID,Name,E-mail,Allowed to attend", text].join("\n");
   test("a person marked No is stored as not allowed to attend (before 0.10.0 the column was read and dropped, so they could attend)", async () => {
     const w = await world();
     const r = await post(w, { format: "csv", text: att(["A-1,Asha,a@sample.example,No", "A-2,Bala,b@sample.example,Yes", "A-3,Chitra,c@sample.example,"].join("\n")) });
@@ -207,7 +207,7 @@ describe("an attendance list (/api/attendance/rosters): Allowed to attend is now
     expect((w.h.raw.query("SELECT unit, can_attend FROM voters WHERE society_id = ? ORDER BY unit").all(sid) as unknown[])).toEqual([{ unit: "A-1", can_attend: 0 }, { unit: "A-2", can_attend: 1 }, { unit: "A-3", can_attend: 1 }]);
   });
   test("a list with no Allowed to attend column stores everyone as allowed (the default), as before", async () => {
-    const w = await world(); const r = await post(w, { format: "csv", text: "Flat / House / Member ID,Name,E-mail\nA-1,Asha,a@sample.example" });
+    const w = await world(); const r = await post(w, { format: "csv", text: "Unit / House / Member ID,Name,E-mail\nA-1,Asha,a@sample.example" });
     expect(r.status).toBe(201); expect(w.h.raw.query("SELECT can_attend FROM voters WHERE society_id = ?").all(r.json.list.id)).toEqual([{ can_attend: 1 }]);
   });
   test("one person twice, Yes on one row and No on the other: refused, in either order, and no list is made", async () => {
@@ -221,12 +221,12 @@ describe("an attendance list (/api/attendance/rosters): Allowed to attend is now
     const w = await world();
     const a = await post(w, { format: "csv", text: att("A-1,Asha,a@sample.example,Nope"), dryRun: true }); expect(a.status).toBe(200); expect(a.json.rights.wouldRefuse).toMatch(/Allowed to attend/);
     expect((await post(w, { format: "csv", text: att("A-1,Asha,a@sample.example,Nope") })).status).toBe(400);
-    const cells = [["Flat / House / Member ID", "Name", "E-mail", "Allowed to attend"], ["A-1", "Asha", "a@sample.example", { xml: '<c r="REF" t="e"><v>#N/A</v></c>' }]] as Array<Array<string | { xml: string }>>;
+    const cells = [["Unit / House / Member ID", "Name", "E-mail", "Allowed to attend"], ["A-1", "Asha", "a@sample.example", { xml: '<c r="REF" t="e"><v>#N/A</v></c>' }]] as Array<Array<string | { xml: string }>>;
     expect((await post(w, { format: "xlsx", base64: xlsx(cells) })).status).toBe(400);
-    expect((await post(w, { format: "csv", text: "Flat / House / Member ID,Name,E-mail,Allowed to attend,Attend\nA-1,Asha,a@sample.example,Yes,No" })).status).toBe(400);
+    expect((await post(w, { format: "csv", text: "Unit / House / Member ID,Name,E-mail,Allowed to attend,Attend\nA-1,Asha,a@sample.example,Yes,No" })).status).toBe(400);
   });
   test("the other right columns mean nothing on an attendance list, so a bad value there does not stop it", async () => {
-    const w = await world(); const r = await post(w, { format: "csv", text: "Flat / House / Member ID,Name,E-mail,Weight,Allowed to vote\nA-1,Asha,a@sample.example,heavy,maybe" });
+    const w = await world(); const r = await post(w, { format: "csv", text: "Unit / House / Member ID,Name,E-mail,Weight,Allowed to vote\nA-1,Asha,a@sample.example,heavy,maybe" });
     expect(r.status).toBe(201);
   });
 });

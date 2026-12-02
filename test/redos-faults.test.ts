@@ -30,7 +30,7 @@ const WB: [string, string] = ["xl/workbook.xml", '<workbook xmlns:r="x"><sheets>
 const RELS: [string, string] = ["xl/_rels/workbook.xml.rels", '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>'];
 const sheet = (inner: string): [string, string] => ["xl/worksheets/sheet1.xml", `<worksheet><sheetData>${inner}</sheetData></worksheet>`];
 const IN = { country: "India", ruleCode: 1 };
-const HEAD = "Flat / House / Member ID,Name,Mobile,E-mail\n";
+const HEAD = "Unit / House / Member ID,Name,Phone,E-mail\n";
 const ms = async (f: () => unknown) => { const t0 = performance.now(); try { await f(); } catch { /* a refusal is fine: only the time matters */ } return performance.now() - t0; };
 
 describe("0.9.0 took minutes for a few kilobytes; now these take a fraction of a second", () => {
@@ -47,7 +47,7 @@ describe("0.9.0 took minutes for a few kilobytes; now these take a fraction of a
     expect(await ms(() => cleanName("a" + ",".repeat(100_000) + "x"))).toBeLessThan(500);
   });
   test("a heading cell of 100,000 open brackets: 0.9.0 took 10.5 s (50,000: 2.6 s)", async () => {
-    expect(await ms(() => parseUpload({ format: "paste", text: `Flat / House / Member ID,${"(".repeat(100_000)}\nA-1,Asha\n` }, IN))).toBeLessThan(500);
+    expect(await ms(() => parseUpload({ format: "paste", text: `Unit / House / Member ID,${"(".repeat(100_000)}\nA-1,Asha\n` }, IN))).toBeLessThan(500);
   });
   test("base64 padding: 100,000 '=' then x through the real route (records/import and attendance/rosters): 0.9.0 took 12.7 s for the pattern alone (200,000: 50 s; the 10.7 million a 12 MB request can hold: hours)", async () => {
     const h = await makeHarness(); const { jar, sid } = await newList(h); const base64 = "=".repeat(100_000) + "x";

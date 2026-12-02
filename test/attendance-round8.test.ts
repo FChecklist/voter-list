@@ -12,7 +12,7 @@ import { read } from "./scan";
 const START = Date.UTC(2026, 11, 5, 12, 30); // 2026-12-05T18:00 in India
 const SELF_MARK_TIME = START - 10 * 60_000;
 
-const SHEET = "Flat / House / Member ID,Name,E-mail ID\nA-1,Asha Sample,asha@sample.example\nB-2,Bharat Sample,bharat@sample.example\n";
+const SHEET = "Unit / House / Member ID,Name,E-mail ID\nA-1,Asha Sample,asha@sample.example\nB-2,Bharat Sample,bharat@sample.example\n";
 /** A list made from an uploaded sheet, with one online session. */
 async function sheetList(h: Harness) {
   const jar = await h.staff("solo@sample.example");
@@ -96,18 +96,18 @@ describe("2. an e-mail ID is one person however it is typed", () => {
   test("the e-mail ID is stored tidied by the enrol and upload paths: a staff add, a file import, a sheet upload and a voter's own enrolment", async () => {
     const f = await family();
     expect(f.h.raw.query("SELECT email FROM voters WHERE unit IN ('C-3', 'D-4') ORDER BY unit").all()).toEqual([{ email: "family+tag@sample.example" }, { email: "family+tag@sample.example" }]);
-    const csv = ["Flat / House / Member ID,Name,Capacity,Mobile,E-mail", "E-5,Esha Import,Owner,9000000405,  ESHA+Tag@Sample.Example  "].join("\n");
+    const csv = ["Unit / House / Member ID,Name,Capacity,Phone,E-mail", "E-5,Esha Import,Owner,9000000405,  ESHA+Tag@Sample.Example  "].join("\n");
     expect((await f.h.call("POST", `/api/lists/${f.sid}/records/import`, { format: "csv", text: csv }, f.jar)).status).toBe(200);
     expect(f.h.raw.query("SELECT email FROM voters WHERE unit = 'E-5'").get()).toEqual({ email: "esha+tag@sample.example" });
     const sheet = await sheetList(f.h);
-    const text = "Flat / House / Member ID,Name,E-mail ID\nF-6,Fatima Sheet, FATIMA+Tag@Sample.Example \n";
+    const text = "Unit / House / Member ID,Name,E-mail ID\nF-6,Fatima Sheet, FATIMA+Tag@Sample.Example \n";
     expect((await f.h.call("POST", "/api/attendance/rosters", { title: "Another list", format: "paste", text }, sheet.jar)).status).toBe(201);
     expect(f.h.raw.query("SELECT email FROM voters WHERE unit = 'F-6'").get()).toEqual({ email: "fatima+tag@sample.example" });
     await enrolVoter(f.h, f.slug, "gita+tag@sample.example", { unit: "G-7", name: "Gita Own", mobile: "9000000407" });
     expect(f.h.raw.query("SELECT email FROM voters WHERE unit = 'G-7'").get()).toEqual({ email: "gita+tag@sample.example" });
   });
 
-  test("however the e-mail ID is typed (spaces, capitals, mailto:, a trailing comma, a +tag), it finds both of its flats", async () => {
+  test("however the e-mail ID is typed (spaces, capitals, mailto:, a trailing comma, a +tag), it finds both of its units", async () => {
     const f = await family();
     for (const typed of ["family+tag@sample.example", "  Family+Tag@Sample.Example ", "FAMILY+TAG@SAMPLE.EXAMPLE", "mailto:family+tag@sample.example", "family+tag@sample.example,"]) {
       const mine = await attendance.myRows(f.h.env, f.society, typed);
@@ -124,7 +124,7 @@ describe("2. an e-mail ID is one person however it is typed", () => {
     expect(marked(f)).toEqual([]);
   });
 
-  test("one e-mail ID marks one person in a session, however each try is typed; the same flat again is 'already present'; nothing is counted twice", async () => {
+  test("one e-mail ID marks one person in a session, however each try is typed; the same unit again is 'already present'; nothing is counted twice", async () => {
     const f = await family();
     const first = await attendance.markSelf(f.h.env, SELF_MARK_TIME, f.society, "  FAMILY+Tag@Sample.Example ", f.aid, f.c3);
     expect(first).toMatchObject({ ok: true, present: true, unit: "C-3", method: "email" });
@@ -139,7 +139,7 @@ describe("2. an e-mail ID is one person however it is typed", () => {
     expect((await attendance.markSelf(f.h.env, SELF_MARK_TIME, f.society, "FAMILY+TAG@sample.example", two, f.d4)).unit).toBe("D-4");
   });
 
-  test("a row saved with spaces and capitals (an older row) still belongs to the signed-in voter: both flats show, and the second flat is refused", async () => {
+  test("a row saved with spaces and capitals (an older row) still belongs to the signed-in voter: both units show, and the second unit is refused", async () => {
     const f = await family();
     f.h.raw.query("UPDATE voters SET email = ' FAMILY+Tag@Sample.Example ' WHERE unit = 'C-3'").run();
     f.h.clock.now = SELF_MARK_TIME;
@@ -152,7 +152,7 @@ describe("2. an e-mail ID is one person however it is typed", () => {
     expect(marked(f)).toHaveLength(1);
   });
 
-  test("the team marks by flat: a team member's own e-mail ID is tidied for the private code too", async () => {
+  test("the team marks by unit: a team member's own e-mail ID is tidied for the private code too", async () => {
     const f = await family();
     expect((await f.h.call("POST", `/api/lists/${f.sid}/attendance/sessions/${f.aid}/mark`, { voterId: f.c3 }, f.jar)).status).toBe(200);
     expect(marked(f)).toEqual([{ voter_id: f.c3, marked_by: await pseudonym(f.h.env, "organizer@sample.example") }]);

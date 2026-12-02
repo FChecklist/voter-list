@@ -23,7 +23,7 @@ export function checkWindow(w: NoticeWindow, now: number, startsAt: number, tzOf
   const tz = utcText(tzOffsetMin);
   if (w.dayType === null) { // as before MT-4: the meeting may not be earlier than now plus the days, and nothing is said about a latest day
     const earliest = now + w.minDays * DAY;
-    if (earliest > startsAt) return { ok: false, code: "short_notice", earliest: msToLocal(earliest, tzOffsetMin), latest: null, message: `This notice is too short. The bye-laws need ${plural(w.minDays, "day")} of notice, so the meeting cannot be earlier than ${msToLocal(earliest, tzOffsetMin).replace("T", " ")} (${tz}). Please move the meeting later, or send the notice sooner.` };
+    if (earliest > startsAt) return { ok: false, code: "short_notice", earliest: msToLocal(earliest, tzOffsetMin), latest: null, message: `This notice is too short. The bylaws need ${plural(w.minDays, "day")} of notice, so the meeting cannot be earlier than ${msToLocal(earliest, tzOffsetMin).replace("T", " ")} (${tz}). Please move the meeting later, or send the notice sooner.` };
     return { ok: true };
   }
   const today = dayNumber(now, tzOffsetMin), extra = w.dayType === "clear" ? 1 : 0;
@@ -31,7 +31,7 @@ export function checkWindow(w: NoticeWindow, now: number, startsAt: number, tzOf
   const meetingDay = dayNumber(startsAt, tzOffsetMin);
   const kind = w.dayType === "clear" ? "clear days (the day the notice is sent and the day of the meeting do not count)" : "calendar days";
   const range = `The meeting date must be from ${dayText(first)}${last === null ? "" : ` to ${dayText(last)}`} (${tz}).`;
-  if (meetingDay < first || startsAt < now) return { ok: false, code: "short_notice", earliest: dayText(first), latest: last === null ? null : dayText(last), message: `This notice is too short. The bye-laws need at least ${plural(w.minDays, w.dayType === "clear" ? "clear day" : "calendar day")} of notice, counted in ${kind}. ${range} Please move the meeting later, or send the notice sooner.` };
-  if (last !== null && meetingDay > last) return { ok: false, code: "long_notice", earliest: dayText(first), latest: dayText(last), message: `This notice is too early. The bye-laws allow at most ${plural(w.maxDays!, w.dayType === "clear" ? "clear day" : "calendar day")} of notice, counted in ${kind}. ${range} Please move the meeting earlier, or send the notice later.` };
+  if (meetingDay < first || startsAt < now) return { ok: false, code: "short_notice", earliest: dayText(first), latest: last === null ? null : dayText(last), message: `This notice is too short. The bylaws need at least ${plural(w.minDays, w.dayType === "clear" ? "clear day" : "calendar day")} of notice, counted in ${kind}. ${range} Please move the meeting later, or send the notice sooner.` };
+  if (last !== null && meetingDay > last) return { ok: false, code: "long_notice", earliest: dayText(first), latest: dayText(last), message: `This notice is too early. The bylaws allow at most ${plural(w.maxDays!, w.dayType === "clear" ? "clear day" : "calendar day")} of notice, counted in ${kind}. ${range} Please move the meeting earlier, or send the notice later.` };
   return { ok: true };
 }

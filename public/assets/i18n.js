@@ -52,7 +52,7 @@
   }
   function sweep() {
     if (mo) mo.disconnect();
-    try { apply(document.body); document.documentElement.lang = lang === "en" ? "en-IN" : (LANGS[lang] && LANGS[lang].tag) || lang; } finally { watch(); }
+    try { apply(document.body); document.documentElement.lang = lang === "en" ? "en-US" : (LANGS[lang] && LANGS[lang].tag) || lang; } finally { watch(); }
   }
   function watch() {
     if (!mo) mo = new MutationObserver(() => { if (lang !== "en") sweep(); }); // straight away (not on the next frame), so a hidden or slow tab never shows English for long

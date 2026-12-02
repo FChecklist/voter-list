@@ -16,7 +16,7 @@ describe("e-mail ID is compulsory for every voter", () => {
 
   test("a file import skips a row with no valid e-mail ID and keeps the others", async () => {
     const h = await makeHarness(); const { jar, sid } = await newList(h);
-    const csv = ["Flat / House / Member ID,Name,Capacity,Mobile,E-mail", "H-1,Hema One,Owner,9000000301,h1@sample.example", "H-2,Indu Two,Owner,9000000302,", "H-3,Jai Three,Owner,9000000303,bad-address"].join("\n");
+    const csv = ["Unit / House / Member ID,Name,Capacity,Phone,E-mail", "H-1,Hema One,Owner,9000000301,h1@sample.example", "H-2,Indu Two,Owner,9000000302,", "H-3,Jai Three,Owner,9000000303,bad-address"].join("\n");
     expect((await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text: csv }, jar)).status).toBe(200);
     expect(h.raw.query("SELECT COUNT(*) AS n FROM voters").get()).toEqual({ n: 1 });
     expect(h.raw.query("SELECT email FROM voters").get()).toEqual({ email: "h1@sample.example" });

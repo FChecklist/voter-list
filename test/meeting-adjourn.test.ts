@@ -24,7 +24,7 @@ async function world(o: { rule?: Record<string, unknown>; open?: boolean; visibi
   await h.call("POST", `/api/lists/${sid}/team`, { email: "co@sample.example" }, jar);
   need(await h.call("POST", `/api/lists/${sid}/publish/frozen`, { eventName: "General meeting", eventType: "meeting", confirm: "FREEZE", closeNow: true, ackWarnings: true, ackPending: true }, jar), 201);
   const base = `/api/lists/${sid}/meetings`;
-  need(await h.call("PUT", `${base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bye-law 12", adjournClause: "Meet again after seven days.", ...(o.rule ?? {}) }, jar), 200);
+  need(await h.call("PUT", `${base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bylaw 12", adjournClause: "Meet again after seven days.", ...(o.rule ?? {}) }, jar), 200);
   const aid = await newSession(h, sid, jar);
   const m = need(await h.call("POST", base, { title: "Annual General Meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person", visibility: o.visibility ?? "private", attendanceSessionId: aid }, jar), 201).meeting;
   const items: string[] = [];
@@ -151,9 +151,9 @@ describe("(b) a written reason, and the public change log", () => {
   });
   test("a cancelled meeting with a notice shows the cancellation in the log; a meeting made before the migration still shows its postponement (the log is read from the notices)", async () => {
     const w = await world({ visibility: "all", open: false });
-    need(await w.h.call("POST", url(w, "/cancel"), { reason: "The society is merging" }, w.jar), 200);
+    need(await w.h.call("POST", url(w, "/cancel"), { reason: "The association is merging" }, w.jar), 200);
     const pub = need(await w.h.call("GET", `/api/v/${w.slug}/meetings/${w.mid}`), 200);
-    expect(pub.changes).toHaveLength(1); expect(pub.changes[0]).toMatchObject({ kind: "cancelled", oldDate: "2026-12-05T18:00", newDate: null, reason: "The society is merging" });
+    expect(pub.changes).toHaveLength(1); expect(pub.changes[0]).toMatchObject({ kind: "cancelled", oldDate: "2026-12-05T18:00", newDate: null, reason: "The association is merging" });
   });
   test("the report carries the log and the sitting", async () => {
     const w = await world(); need(await adjourn(w, { reason: "Tea" }), 200); need(await resume(w, { reason: "Tea is over" }), 200);
