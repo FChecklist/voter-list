@@ -95,10 +95,10 @@ describe("a closed meeting is entered, and a result is made from it", () => {
     expect(r.json.content.checks.filter((c: any) => c.level === "fail")).toEqual([]);
     expect(r.json.content).toMatchObject({ quorum: { met: true, present: 3, required: 3 }, attendance: { present: 3, eligible: 4, status: "closed" }, list: { finalNo: 1, voters: 4, eventType: "meeting", weightMode: "equal" }, source: "organizer", version: 1 });
     expect(r.json.headline).toEqual({ motions: 3, passed: 2, notPassed: 1, noVotes: 0 });
-    expect(r.json.notice).toContain("challenge window is open until 2026-11-13T13:30");
+    expect(r.json.notice).toContain("challenge window is open until Nov 13, 2026, 1:30 PM UTC+05:30");
     expect(r.json.result.auditSeq).toBe(r.json.audit);
     // during the window: refused, and nothing changes
-    const early = await final(s, id); expect(early.status).toBe(409); expect(early.json.code).toBe("challenge_open"); expect(early.json.error).toContain("2026-11-13T13:30");
+    const early = await final(s, id); expect(early.status).toBe(409); expect(early.json.code).toBe("challenge_open"); expect(early.json.error).toContain("Nov 13, 2026, 1:30 PM UTC+05:30");
     s.h.clock.now += 3 * H;
     expect((await final(s, id, s.jar, "yes")).json.code).toBe("confirm");
     expect((await final(s, id, s.coJar)).status).toBe(403);
@@ -318,7 +318,7 @@ describe("anyone can check a result", () => {
 });
 
 describe("what the public may see", () => {
-  test("hidden until the Organizer chooses; masked names, then full names; never an e-mail ID or a phone number", async () => {
+  test("hidden until the Organizer chooses; masked names, then full names; never an email address or a phone number", async () => {
     const s = await setup(); const { id } = await declared(s);
     expect((await pubGet(s)).json.results).toEqual([]);
     const hid = await pubGet(s, `/${id}`); expect([hid.status, hid.json.code]).toEqual([404, "not_found"]);
@@ -329,7 +329,7 @@ describe("what the public may see", () => {
     must(await visibility(s, id, "full"), 200); expect((await pubGet(s)).json.results[0].title).toBe("Owners assembly"); must(await visibility(s, id, "masked"), 200);
     const one = await pubGet(s, `/${id}`); expect(one.status).toBe(200);
     expect(one.json.content.signoff).toEqual({ countedBy: ["As**** Co****"], validatedBy: ["Vi**** Va****"], observers: ["Om**** Ob****"], supervisedBy: ["Su**** Su****"] });
-    expect(one.json.notice).toContain("challenge window is open until 2026-11-13T13:30");
+    expect(one.json.notice).toContain("challenge window is open until Nov 13, 2026, 1:30 PM UTC+05:30");
     for (const bad of ["Asha Counter", "Omar Observer", "sample.example", "9000000201", "Asha Sample", "Bharat Sample", "voterId"]) expect(one.text).not.toContain(bad);
     expect(one.json.content.motions).toHaveLength(3); expect(one.json.content.checks.length).toBeGreaterThan(3); // the warnings are shown too
     must(await visibility(s, id, "full"), 200);
@@ -402,6 +402,8 @@ describe("the sheet, the timeline and the erase", () => {
     expect(csv.text).not.toContain(",=HYPERLINK"); expect(csv.text).not.toContain("sample.example");
     const co = await get(s, id, "/export.csv", s.coJar); expect(co.text).not.toContain("Asha Counter"); expect(co.text).toContain("Ash******");
     expect((await trailTypes(s)).filter((t) => t === "results.exported")).toHaveLength(2);
+    // round 2 (audit B of PR 33): the "Closed" line is a US date and time with the zone, in the full sheet and in the co-organizer's sheet, never 2026-11-12T20:00
+    for (const t of [csv.text, co.text]) { expect(t).toContain('Closed,"Nov 12, 2026, 8:00 PM UTC+05:30"'); expect(t).not.toContain("2026-11-12T20:00"); }
   });
 
   test("the timeline lists every step in the order it happened", async () => {
@@ -501,7 +503,7 @@ describe("two requests at the same moment", () => {
 describe("a list made from an uploaded attendance sheet has no Results", () => {
   test("it has no final voter list, so every Results address answers not found for it, for staff and for the public", async () => {
     const h = await makeHarness({ RESULTS_ENABLED: "1" }); const jar = await h.staff("solo@sample.example");
-    const sheet = "Flat / House / Member ID,Name,Mobile,E-mail\nA-1,Asha Sample,9000000201,asha@sample.example\nA-2,Bharat Sample,9000000202,bharat@sample.example";
+    const sheet = "Unit / House / Member ID,Name,Phone,Email\nA-1,Asha Sample,9000000201,asha@sample.example\nA-2,Bharat Sample,9000000202,bharat@sample.example";
     const up = must(await h.call("POST", "/api/attendance/rosters", { title: "Spring meeting list", format: "paste", text: sheet }, jar), 201);
     const sid = up.json.list.id as string, slug = (up.json.list.link as string).split("/").pop()!;
     for (const [m, p] of [["GET", `/api/lists/${sid}/results`], ["POST", `/api/lists/${sid}/results/closings`], ["POST", `/api/lists/${sid}/results`], ["GET", `/api/v/${slug}/results`]] as const) {

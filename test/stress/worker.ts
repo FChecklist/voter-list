@@ -14,7 +14,7 @@ import { MAX_TEXT_BYTES, toCsv } from "../../src/csv";
 
 const te = new TextEncoder();
 const IN = { country: "India", ruleCode: 1 };
-const HEAD = "Flat / House / Member ID,Name,Mobile,E-mail\n";
+const HEAD = "Flat / House / Member ID,Name,Mobile,Email\n";
 const FILL = 19_900_000;   // a little under the 20 MB the reader will unpack (all the parts of one file together)
 const rep = (s: string, bytes: number) => s.repeat(Math.max(1, Math.floor(bytes / s.length)));
 
@@ -37,7 +37,7 @@ const WB = ["xl/workbook.xml", '<workbook xmlns:r="x"><sheets><sheet name="S" sh
 const RELS = ["xl/_rels/workbook.xml.rels", '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>'] as [string, string];
 const sheetOf = (inner: string) => ["xl/worksheets/sheet1.xml", `<worksheet><sheetData>${inner}</sheetData></worksheet>`] as [string, string];
 const istr = (ref: string, s: string) => `<c r="${ref}" t="inlineStr"><is><t>${s}</t></is></c>`;
-const HDR_ROW = `<row r="1">${istr("A1", "Flat / House / Member ID")}${istr("B1", "Name")}${istr("C1", "E-mail")}</row>`;
+const HDR_ROW = `<row r="1">${istr("A1", "Flat / House / Member ID")}${istr("B1", "Name")}${istr("C1", "Email")}</row>`;
 const xlsx = (...files: Array<[string, string]>) => deflateZip([WB, RELS, ...files]);
 
 type Job = () => Promise<unknown> | unknown;
@@ -65,7 +65,7 @@ addXlsx("xlsx: 2 million <Relationship in rels and an r:id of regex characters",
 // ---- xlsx: one huge cell, a huge heading, a huge number of cells, and a big normal sheet
 addXlsx("xlsx: one 29 MB name cell of punctuation (inline string)", () => xlsx(sheetOf(HDR_ROW + `<row r="2">${istr("A2", "A-1")}${istr("B2", rep("-;,", FILL - 1000) + "x")}${istr("C2", "a@sample.example")}</row>`)));
 addXlsx("xlsx: a 29 MB heading cell of open brackets", () => xlsx(sheetOf(`<row r="1">${istr("A1", "Flat / House / Member ID")}${istr("B1", rep("(", FILL - 1000))}</row><row r="2"><c r="A2"><v>1</v></c></row>`)));
-addXlsx("xlsx: a 29 MB e-mail cell: a, 29 million dots, @sample.example", () => xlsx(sheetOf(HDR_ROW + `<row r="2">${istr("A2", "A-1")}${istr("B2", "Asha")}${istr("C2", "a" + rep(".", FILL - 1000) + "@sample.example")}</row>`)));
+addXlsx("xlsx: a 29 MB email cell: a, 29 million dots, @sample.example", () => xlsx(sheetOf(HDR_ROW + `<row r="2">${istr("A2", "A-1")}${istr("B2", "Asha")}${istr("C2", "a" + rep(".", FILL - 1000) + "@sample.example")}</row>`)));
 addXlsx("xlsx: 1.4 million cells in one row (columns above the 60th are dropped)", () => xlsx(sheetOf(`<row r="1">${rep(`<c r="ZZ1"><v>1</v></c>`, FILL)}</row>`)));
 addXlsx("xlsx: 29 MB shared string of punctuation", () => deflateZip([WB, RELS, sheetOf(`<row r="1"><c r="A1" t="s"><v>0</v></c></row>`), ["xl/sharedStrings.xml", `<sst><si><t>${rep("-.,;", FILL - 1000)}</t></si></sst>`]]));
 jobs["xlsx: 6,000 normal rows (the normal case)"] = () => {
@@ -101,9 +101,9 @@ jobs["worst accepted: 6,000 rows with 200-character cells, through the importer 
 };
 // ---- csv and paste at the 3 MB limit
 const N = MAX_TEXT_BYTES - 200;
-addText("text: e-mail cell of 3 million dots, then a letter", () => `${HEAD}A-1,Asha,9000000201,"${rep(".", N)}x"\n`);
-addText("text: e-mail a, 3 million dots, @sample.example", () => `${HEAD}A-1,Asha,9000000201,"a${rep(".", N)}@sample.example"\n`);
-addText("text: e-mail a@sample.example, 3 million semicolons, x", () => `${HEAD}A-1,Asha,9000000201,"a@sample.example${rep(";", N)}x"\n`);
+addText("text: email cell of 3 million dots, then a letter", () => `${HEAD}A-1,Asha,9000000201,"${rep(".", N)}x"\n`);
+addText("text: email a, 3 million dots, @sample.example", () => `${HEAD}A-1,Asha,9000000201,"a${rep(".", N)}@sample.example"\n`);
+addText("text: email a@sample.example, 3 million semicolons, x", () => `${HEAD}A-1,Asha,9000000201,"a@sample.example${rep(";", N)}x"\n`);
 addText("text: name a, 3 million commas, x", () => `${HEAD}A-1,"a${rep(",", N)}x",9000000201,a@sample.example\n`);
 addText("text: name of 3 million mixed punctuation (trailing run)", () => `${HEAD}A-1,"${rep(`-_*#';:., `, N)}x",9000000201,a@sample.example\n`);
 addText("text: name of 3 million spaces between two words", () => `${HEAD}A-1,"a${rep(" ", N)}b",9000000201,a@sample.example\n`);
@@ -119,14 +119,14 @@ addText("text: a heading row of 1.5 million columns", () => rep("x,", N) + "\nA-
 addText("text: 6,000 rows of the same flat, 200-character names", () => HEAD + Array.from({ length: 6000 }, (_, i) => `A-1,${"Z-".repeat(100)},9000000201,p${i}@sample.example`).join("\n") + "\n");
 addText("text: 6,000 rows, every cell 100 to 120 characters of dots, dashes and spaces", () => HEAD + Array.from({ length: 6000 }, () => `"${"-. ".repeat(35)}","${"-. ".repeat(35)}","${"9".repeat(110)}","${"a.".repeat(55)}x"`).join("\n") + "\n");
 addText("text: 6,000 normal rows (the normal case)", () => HEAD + Array.from({ length: 6000 }, (_, i) => `A-${i},Person ${i},90000${String(i).padStart(5, "0")},p${i}@sample.example`).join("\n") + "\n");
-// ---- the other steps that read text a person sends: the route's own base64 step, the scans for phone numbers and e-mail IDs, the minutes text, the export
+// ---- the other steps that read text a person sends: the route's own base64 step, the scans for phone numbers and email addresses, the minutes text, the export
 const route = (name: string, path: (sid: string) => string, body: Record<string, unknown>, staffOnList = true) => {
   jobs[name] = async () => { const h = await makeHarness(); const l = await newList(h); return () => h.call("POST", staffOnList ? path(l.sid) : path(""), body, l.jar); };
 };
 const PAD = "=".repeat(10_700_000) + "x";   // the most a 12 MB request can carry in one text field (the JSON quotes and the other fields take the rest)
 route("route: records/import with 10.7 million '=' of base64 padding, then x", (s) => `/api/lists/${s}/records/import`, { format: "xlsx", base64: PAD, dryRun: true });
 route("route: attendance/rosters with 10.7 million '=' of base64 padding, then x", () => "/api/attendance/rosters", { title: "Stress", country: "India", format: "xlsx", base64: PAD, dryRun: true });
-route("route: records/import of a 3 MB paste with an e-mail cell of dots", (s) => `/api/lists/${s}/records/import`, { format: "paste", text: `${HEAD}A-1,Asha,9000000201,"a${".".repeat(MAX_TEXT_BYTES - 200)}@sample.example"\n`, dryRun: true });
+route("route: records/import of a 3 MB paste with an email cell of dots", (s) => `/api/lists/${s}/records/import`, { format: "paste", text: `${HEAD}A-1,Asha,9000000201,"a${".".repeat(MAX_TEXT_BYTES - 200)}@sample.example"\n`, dryRun: true });
 route("route: attendance/rosters with a 3 MB paste and a name of commas", () => "/api/attendance/rosters", { title: "Stress", country: "India", format: "paste", text: `${HEAD}A-1,"a${",".repeat(MAX_TEXT_BYTES - 200)}x",9000000201,a@sample.example\n`, dryRun: true });
 // The most text that can reach scanPublic through any route: noContactDetails refuses over 20,000 characters before scanning (MAX_SCANNED_CHARS); looksPrivate gets a unit of at most 40 (records) or 200 (a sheet cell); hasContact at most 1,000;
 // results-core and results scan after a 300-character check; a log payload is built by the server from checked values. 1,000,000 is 50 times the largest of those, and the old quadratic pattern would still need minutes at that size (killed after 12 s).

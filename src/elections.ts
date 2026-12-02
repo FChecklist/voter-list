@@ -3,6 +3,7 @@
 //
 // The election READS the final (frozen) voter list of the same list (a row of `publications` with its `publication_rows`); it never changes it.
 // Everything that changes is written in one batch with its signed audit entry and one line of the public election trail (el_events).
+import { stamp, tzLabel, tzOf, usWhen, whenWords, zoneName, type Tz } from "./tz";
 import { HttpError, rateLimit } from "./auth";
 import { commit, guardChanged, guardExists, guardMissing, pseudonym, pubUnit, staffActor } from "./audit";
 import { uid, type D1Stmt, type Env } from "./db";
@@ -49,7 +50,6 @@ export function gate(env: Env): void { if (!electionsOn(env)) throw new HttpErro
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0); // plain code-point order: the same on every machine, so a fingerprint is the same everywhere
 const noControls = (v: unknown) => String(v ?? "").replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g, "");
 export const clean = (v: unknown, max: number): string => squeeze(noControls(v)).slice(0, max);
-const tzLabel = (min: number) => `UTC${min < 0 ? "-" : "+"}${String(Math.floor(Math.abs(min) / 60)).padStart(2, "0")}:${String(Math.abs(min) % 60).padStart(2, "0")}`;
 export const confirmIs = (v: unknown, word: string) => String(v ?? "").trim().toUpperCase() === word;
 
 /** The one place that turns a stored row into what the rest of the code sees: a cancelled election (`cancelled_at` set) has the status 'cancelled', whatever stage it was cancelled in. */
@@ -157,16 +157,15 @@ export async function actorFor(env: Env, society: SocietyRow, e: ElectionRow, s:
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the rules in plain words
-const whenWords = (ms: number, tz: number) => msToLocal(ms, tz).replace("T", " ") + ` (${tzLabel(tz)})`;
-export function rulesInWords(e: ElectionRow, posts: PostRow[], society: Pick<SocietyRow, "tz_offset_min" | "name">): string[] {
-  const tz = society.tz_offset_min;
+export function rulesInWords(e: ElectionRow, posts: PostRow[], society: Pick<SocietyRow, "tz_offset_min" | "tz_name" | "name">): string[] {
+  const tz = tzOf(society);
   const out: string[] = [];
   out.push(`Election: ${e.title}${e.term ? `, term ${e.term}` : ""}, for ${society.name}.`);
   out.push(`How people vote: ${MODE_WORDS[e.mode].toLowerCase()}.`);
-  out.push(e.roll_pub_id ? `Who may vote: each person marked as the voter for a flat or house on the final voter list (${e.roll_voters ?? 0} people), fixed on ${msToLocal(e.notice_at ?? 0, tz).replace("T", " ")}.` : "Who may vote: each person marked as the voter for a flat or house on the final voter list. The list is fixed when the notice goes out.");
-  out.push("Who may stand: a person who is on the final voter list as a voter. The returning officer, the counting agents, the observers, the Organizer and the co-organizers cannot stand.");
+  out.push(e.roll_pub_id ? `Who may vote: each person marked as the voter for a unit or house on the final voter list (${e.roll_voters ?? 0} people), fixed on ${stamp(e.notice_at ?? 0, tz)}.` : "Who may vote: each person marked as the voter for a unit or house on the final voter list. The list is fixed when the notice goes out.");
+  out.push("Who may stand: a person who is on the final voter list as a voter. The inspector of elections, the counting agents, the observers, the Organizer and the co-organizers cannot stand.");
   for (const p of posts) out.push(`Post ${p.n}, ${p.title}: ${p.seats} seat${p.seats === 1 ? "" : "s"}; each voter may choose up to ${p.max_votes}.`);
-  out.push(e.weighting === "equal" ? "Every vote counts the same." : "A vote counts as many parts as the voter list gives to the flat or house.");
+  out.push(e.weighting === "equal" ? "Every vote counts the same." : "A vote counts as many parts as the voter list gives to the unit or house.");
   out.push(e.nota ? "The ballot has a \"none of the above\" choice for each post." : "The ballot has no \"none of the above\" choice.");
   out.push(e.random_order ? "Names are shown in a new random order to each voter." : "Names are shown in alphabetical order.");
   out.push("Each voter gets one ballot. The system keeps who voted apart from what was chosen, and nobody can join the two.");
@@ -180,9 +179,9 @@ export function rulesInWords(e: ElectionRow, posts: PostRow[], society: Pick<Soc
 }
 
 const NEXT: Record<ElStatus, string> = {
-  cancelled: "This election was cancelled. Nothing more can be done in it: no vote, count or result. The reason is on the public page.",
-  draft: "Name the returning officer, check the rules, then issue the notice.",
-  notice: "Voters send nominations. The returning officer accepts or rejects each one with a reason. Then publish the final candidate list.",
+  cancelled: "This election was canceled. Nothing more can be done in it: no vote, count or result. The reason is on the public page.",
+  draft: "Name the inspector of elections, check the rules, then issue the notice.",
+  notice: "Voters send nominations. The inspector of elections accepts or rejects each one with a reason. Then publish the final candidate list.",
   candidates_final: "Open voting when ready. Voters can vote only between the voting open and close times.",
   voting: "Voting is on. It closes by itself at the stated closing time.",
   closed: "Count the votes.",
@@ -199,7 +198,7 @@ interface Parsed { cols: Record<string, string | number | null>; posts?: Array<{
 const SCHED: Array<[string, string]> = [["nominationsOpen", "nominations_open_at"], ["nominationsClose", "nominations_close_at"], ["withdrawalClose", "withdrawal_close_at"], ["votingOpen", "voting_open_at"], ["votingClose", "voting_close_at"]];
 
 async function parseDraft(ctx: StaffCtx, input: ElectionInput, base: ElectionRow | null): Promise<Parsed> {
-  const tz = ctx.society.tz_offset_min;
+  const tz = tzOf(ctx.society);
   const out: Parsed = { cols: {} };
   if (input.title !== undefined || !base) { const t = clean(input.title, 200); if (t.length < 2 || t.length > 80) throw new HttpError(400, EL.badTitle, "bad_title"); noContactDetails(t, "the title"); out.cols.title = t; }
   if (input.term !== undefined) { const t = clean(input.term, 200); if (t.length > 60) throw new HttpError(400, EL.badTerm, "bad_term"); noContactDetails(t, "the term"); out.cols.term = t; }
@@ -299,7 +298,7 @@ export async function updateElection(ctx: StaffCtx, eid: string, input: Election
 export async function listElections(ctx: StaffCtx) {
   gate(ctx.env); need(ctx, "electView");
   const rs = await settleAll(ctx.env, ctx.society.id, (await ctx.env.DB.prepare("SELECT * FROM el_elections WHERE society_id = ? ORDER BY created_at DESC, id LIMIT 100").bind(ctx.society.id).all<ElectionRow>()).results, ctx.now);
-  return { elections: rs.map((e) => ({ id: e.id, title: e.title, term: e.term, status: e.status, mode: e.mode, votingOpens: msToLocal(e.voting_open_at, ctx.society.tz_offset_min), votingCloses: msToLocal(e.voting_close_at, ctx.society.tz_offset_min) })) };
+  return { elections: rs.map((e) => ({ id: e.id, title: e.title, term: e.term, status: e.status, mode: e.mode, votingOpens: msToLocal(e.voting_open_at, tzOf(ctx.society)), votingCloses: msToLocal(e.voting_close_at, tzOf(ctx.society)) })) };
 }
 
 const nomView = (n: NomRow, full: boolean) => ({
@@ -317,7 +316,7 @@ async function counts(env: Env, e: ElectionRow) {
 const SCHED_COLS = ["nominations_open_at", "nominations_close_at", "withdrawal_close_at", "voting_open_at", "voting_close_at"] as const;
 type Sched = Record<(typeof SCHED_COLS)[number], number>;
 /** Every postponement, oldest first: the notice version it made, the dates before and after (in the list's time zone) and the written reason. Nothing here is personal data. */
-export async function scheduleHistory(env: Env, eid: string, tz: number) {
+export async function scheduleHistory(env: Env, eid: string, tz: Tz) {
   const rs = (await env.DB.prepare("SELECT version, ts, reason, from_json, to_json, audit_seq FROM el_schedule WHERE election_id = ? ORDER BY version").bind(eid).all<{ version: number; ts: number; reason: string; from_json: string; to_json: string; audit_seq: number }>()).results;
   const show = (j: string) => Object.fromEntries(Object.entries(JSON.parse(j) as Sched).map(([k, v]) => [SCHED.find((x) => x[1] === k)?.[0] ?? k, msToLocal(v, tz)]));
   return rs.map((r) => ({ noticeVersion: r.version, at: msToLocal(r.ts, tz), reason: r.reason, from: show(r.from_json), to: show(r.to_json), auditSeq: r.audit_seq }));
@@ -327,7 +326,7 @@ const OVERDUE_PUBLIC = "The voting time is over and no vote is taken. The close 
 /** True when anybody who can run the election (the Organizer or an active co-organizer) has a nomination that still stands: the rule that also stops a manual CLOSE. */
 const staffStands = async (env: Env, societyId: string, eid: string): Promise<boolean> => !!(await env.DB.prepare("SELECT 1 AS x FROM el_nominations n WHERE n.election_id = ? AND n.status IN ('submitted','accepted') AND lower(n.email) IN (SELECT lower(email) FROM memberships WHERE society_id = ? AND status = 'active') LIMIT 1").bind(eid, societyId).first());
 
-/** The whole election for the Organizer and co-organizers. A co-organizer sees the officials' e-mail IDs masked. */
+/** The whole election for the Organizer and co-organizers. A co-organizer sees the officials' email addresses masked. */
 export async function staffView(ctx: StaffCtx, eid: string) {
   gate(ctx.env); need(ctx, "electView");
   const e = await getElection(ctx.env, ctx.society.id, eid, ctx.now);
@@ -338,19 +337,21 @@ export async function staffView(ctx: StaffCtx, eid: string) {
       ? "The voting time is over and no vote is taken, but the election has NOT closed: a person who runs this election (the Organizer or a co-organizer) has a nomination that still stands. Remove that person from the team or have the nomination withdrawn; the next visit then closes it at the stated closing time."
       : "The voting time is over and no vote is taken, but the close could not be recorded just now. It is tried again on every visit; if this stays, ask whoever looks after the system.") : NEXT[e.status],
     officials: officials.map((o) => ({ role: o.role, name: o.name, email: ctx.role === "organizer" ? o.email : maskEmail(o.email) })),
-    nominations: noms.map((n) => ({ ...nomView(n, true), ...(ctx.role === "organizer" ? {} : { email: maskEmail(n.email) }) })), // a co-organizer sees nominees' e-mail IDs masked, as in nominationsForTeam
+    nominations: noms.map((n) => ({ ...nomView(n, true), ...(ctx.role === "organizer" ? {} : { email: maskEmail(n.email) }) })), // a co-organizer sees nominees' email addresses masked, as in nominationsForTeam
     turnout: e.status === "draft" || e.status === "notice" || e.status === "candidates_final" || e.status === "cancelled" ? null : await counts(ctx.env, e),
-    scheduleHistory: await scheduleHistory(ctx.env, e.id, ctx.society.tz_offset_min),
+    scheduleHistory: await scheduleHistory(ctx.env, e.id, tzOf(ctx.society)),
     // EL-7: present only when a signing rule or request exists, so every older election keeps exactly the shape it had (the module is loaded only then)
-    ...((await (await import("./election-signing-store")).elSignTablesExist(ctx.env)) ? await (await import("./election-signing")).signingPart(ctx.env, e, ctx.society.tz_offset_min, ctx.now) : {}),
+    ...((await (await import("./election-signing-store")).elSignTablesExist(ctx.env)) ? await (await import("./election-signing")).signingPart(ctx.env, e, tzOf(ctx.society), ctx.now) : {}),
   };
 }
 
-function baseView(e: ElectionRow, posts: PostRow[], society: Pick<SocietyRow, "tz_offset_min" | "name">) {
-  const tz = society.tz_offset_min, L = (ms: number | null) => (ms === null ? null : msToLocal(ms, tz));
+function baseView(e: ElectionRow, posts: PostRow[], society: Pick<SocietyRow, "tz_offset_min" | "tz_name" | "name">) {
+  const tz = tzOf(society), L = (ms: number | null) => (ms === null ? null : msToLocal(ms, tz)), Z = (ms: number | null) => (ms === null ? null : zoneName(tz, ms));
   return {
     id: e.id, title: e.title, term: e.term, mode: e.mode, modeText: MODE_WORDS[e.mode], status: e.status,
     schedule: { timeZone: tzLabel(tz), nominationsOpen: L(e.nominations_open_at), nominationsClose: L(e.nominations_close_at), withdrawalClose: L(e.withdrawal_close_at), votingOpen: L(e.voting_open_at), votingClose: L(e.voting_close_at) },
+    // the short zone name on each of those days ("CST" in December, "CDT" in July), so a page can show it instead of the IANA name
+    scheduleZones: { nominationsOpen: Z(e.nominations_open_at), nominationsClose: Z(e.nominations_close_at), withdrawalClose: Z(e.withdrawal_close_at), votingOpen: Z(e.voting_open_at), votingClose: Z(e.voting_close_at) },
     rules: { weighting: e.weighting, nota: !!e.nota, randomOrder: !!e.random_order, uncontested: e.uncontested, tieRule: e.tie_rule, appealHours: e.appeal_hours, challengeHours: e.challenge_hours, fixed: e.status !== "draft", words: rulesInWords(e, posts, society) },
     posts: posts.map((p) => ({ id: p.id, n: p.n, title: p.title, seats: p.seats, maxVotes: p.max_votes, kind: p.kind })),
     roll: e.roll_pub_id ? { fingerprint: e.roll_fingerprint, voters: e.roll_voters, weightMilli: e.roll_weight_milli, publication: e.roll_pub_id } : null,
@@ -365,7 +366,7 @@ function baseView(e: ElectionRow, posts: PostRow[], society: Pick<SocietyRow, "t
 export async function publicElections(env: Env, now: number, society: SocietyRow) {
   gate(env);
   const rs = await settleAll(env, society.id, (await env.DB.prepare("SELECT * FROM el_elections WHERE society_id = ? AND status <> 'draft' ORDER BY created_at DESC, id LIMIT 50").bind(society.id).all<ElectionRow>()).results, now);
-  return { list: society.name, elections: rs.map((e) => ({ id: e.id, title: e.title, term: e.term, status: e.status, modeText: MODE_WORDS[e.mode], votingOpens: msToLocal(e.voting_open_at, society.tz_offset_min), votingCloses: msToLocal(e.voting_close_at, society.tz_offset_min), timeZone: tzLabel(society.tz_offset_min), noticeVersion: e.notice_version, cancelReason: e.status === "cancelled" ? e.cancel_reason : null })) };
+  return { list: society.name, elections: rs.map((e) => ({ id: e.id, title: e.title, term: e.term, status: e.status, modeText: MODE_WORDS[e.mode], votingOpens: msToLocal(e.voting_open_at, tzOf(society)), votingCloses: msToLocal(e.voting_close_at, tzOf(society)), timeZone: tzLabel(tzOf(society)), noticeVersion: e.notice_version, cancelReason: e.status === "cancelled" ? e.cancel_reason : null })) };
 }
 export async function publicElection(env: Env, now: number, society: SocietyRow, eid: string) {
   gate(env);
@@ -378,7 +379,7 @@ export async function publicElection(env: Env, now: number, society: SocietyRow,
     ...baseView(e, posts, society), next: e.status === "voting" && now >= e.voting_close_at ? OVERDUE_PUBLIC : NEXT[e.status],
     officials: officials.map((o) => ({ role: o.role, name: o.name })),
     nominationsReceived: noms.length,
-    scheduleHistory: await scheduleHistory(env, e.id, society.tz_offset_min),
+    scheduleHistory: await scheduleHistory(env, e.id, tzOf(society)),
     candidates: final ? accepted.map((n) => nomView(n, false)) : [],
     turnout: ["voting", "closed", "counted", "declared"].includes(e.status) ? await counts(env, e) : null,
     signoff: e.signoff_json ? JSON.parse(e.signoff_json) : null,
@@ -389,7 +390,7 @@ export async function publicTrail(env: Env, now: number, society: SocietyRow, ei
   const e = await getElection(env, society.id, eid, now);
   if (hiddenDraft(e)) throw new HttpError(404, EL.notFound, "not_found");
   const rs = (await env.DB.prepare("SELECT n, ts, type, role, summary, audit_seq FROM el_events WHERE election_id = ? ORDER BY n").bind(e.id).all<{ n: number; ts: number; type: string; role: string; summary: string; audit_seq: number }>()).results;
-  return { election: e.id, events: rs.map((x) => ({ n: x.n, at: msToLocal(x.ts, society.tz_offset_min), type: x.type, by: x.role, summary: x.summary, auditSeq: x.audit_seq })) };
+  return { election: e.id, events: rs.map((x) => ({ n: x.n, at: msToLocal(x.ts, tzOf(society)), atText: usWhen(x.ts, tzOf(society)), type: x.type, by: x.role, summary: x.summary, auditSeq: x.audit_seq })) };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the notice: the rules are fixed and the final voter list is linked
@@ -418,14 +419,14 @@ export async function issueNotice(ctx: StaffCtx, eid: string, input: { confirm?:
     eventStmt(ctx.env, ctx.society.id, e.id, ctx.now, "election.notice", "organizer", `The notice was issued. The rules and the final voter list are fixed. ${roll.length} people may vote.`),
   ];
   const seq = await commit(ctx.env, ctx.society.id, stmts, "election.notice", await staffActor(ctx.env, ctx.email, ctx.role), { election: e.id, roll: pub.id, rollFingerprint: pub.fingerprint, voters: roll.length, weightMilli: weight }, ctx.now);
-  return { election: await staffView(ctx, e.id), audit: seq, mailed: false, note: "The notice is public on the common link. E-mail to every voter is not part of this version." };
+  return { election: await staffView(ctx, e.id), audit: seq, mailed: false, note: "The notice is public on the common link. Email to every voter is not part of this version." };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ nominations
 export interface NominationInput { postId?: unknown; rollId?: unknown; proposerEmail?: unknown; seconderEmail?: unknown; declaration?: unknown; statement?: unknown }
 export interface MemberCtx { env: Env; now: number; society: SocietyRow; email: string }
 
-/** The voter-list line a signed-in person acts for. One e-mail ID may stand for several flats; then `rollId` says which. */
+/** The voter-list line a signed-in person acts for. One email address may stand for several flats; then `rollId` says which. */
 export async function pickRow(env: Env, e: ElectionRow, email: string, rollId: unknown): Promise<RollLine> {
   const rows = await rollFor(env, e, email);
   if (!rows.length) throw new HttpError(403, EL.notOnRoll, "not_on_roll");
@@ -472,7 +473,7 @@ export async function myNominations(m: MemberCtx, eid: string) {
   return { nominations: rs.map((n) => ({ ...nomView(n, true), appealUntil: n.status === "rejected" && n.decided_at ? n.decided_at + e.appeal_hours * HOUR : null })) };
 }
 
-/** The returning officer accepts or rejects a nomination. A rejection needs a written reason that the candidate can read. */
+/** The inspector of elections accepts or rejects a nomination. A rejection needs a written reason that the candidate can read. */
 export async function decideNomination(env: Env, now: number, society: SocietyRow, actor: { role: ActorRole; email: string }, eid: string, nid: string, input: { decision?: unknown; reason?: unknown }) {
   gate(env);
   const e = await getElection(env, society.id, eid, now);
@@ -489,7 +490,7 @@ export async function decideNomination(env: Env, now: number, society: SocietyRo
   const seq = await commit(env, society.id, [
     env.DB.prepare("UPDATE el_nominations SET status = ?, decided_at = ?, decided_by = ?, decision_reason = ? WHERE id = ? AND status = 'submitted'").bind(decision, now, pid, reason, n.id),
     guardChanged(env, EL.decided),
-    eventStmt(env, society.id, e.id, now, "election.nomination_decided", "returning officer", `A nomination for ${post?.title ?? "a post"} was ${decision}.${decision === "rejected" ? ` Reason: ${reason}` : ""}`),
+    eventStmt(env, society.id, e.id, now, "election.nomination_decided", "inspector of elections", `A nomination for ${post?.title ?? "a post"} was ${decision}.${decision === "rejected" ? ` Reason: ${reason}` : ""}`),
   ], "election.nomination_decided", { pid, role: actor.role }, { election: e.id, nomination: n.id, decision }, now);
   return { nomination: { id: n.id, status: decision }, audit: seq };
 }
@@ -529,7 +530,7 @@ export async function appealNomination(m: MemberCtx, eid: string, nid: string, i
   return { nomination: { id: n.id, appeal: "open" }, audit: seq };
 }
 
-/** The Organizer decides an appeal (the returning officer made the first decision, so a different person decides the second). */
+/** The Organizer decides an appeal (the inspector of elections made the first decision, so a different person decides the second). */
 export async function decideAppeal(ctx: StaffCtx, eid: string, nid: string, input: { decision?: unknown; reason?: unknown }) {
   gate(ctx.env); need(ctx, "elections");
   const e = await getElection(ctx.env, ctx.society.id, eid, ctx.now);
@@ -538,7 +539,7 @@ export async function decideAppeal(ctx: StaffCtx, eid: string, nid: string, inpu
   if (!n) throw new HttpError(404, EL.badNomination, "not_found");
   if (n.appeal_status !== "open") throw new HttpError(409, EL.noAppeal, "no_appeal");
   if (n.decided_by && n.decided_by === (await pseudonym(ctx.env, ctx.email))) throw new HttpError(409, EL.sameDecider, "same_decider");
-  if ((await officerOf(ctx.env, e.id)) === ctx.email.toLowerCase()) throw new HttpError(409, EL.officerAppeal, "officer_appeal"); // whoever the returning officer is, under any role
+  if ((await officerOf(ctx.env, e.id)) === ctx.email.toLowerCase()) throw new HttpError(409, EL.officerAppeal, "officer_appeal"); // whoever the inspector of elections is, under any role
   const decision = String(input.decision); if (decision !== "upheld" && decision !== "dismissed") throw new HttpError(400, EL.notStatus, "bad_decision");
   const reason = clean(input.reason, 400); if (reason.length < 5) throw new HttpError(400, EL.needReason, "need_reason");
   noContactDetails(reason, "the reason");
@@ -551,14 +552,14 @@ export async function decideAppeal(ctx: StaffCtx, eid: string, nid: string, inpu
   return { nomination: { id: n.id, appeal: decision, status: decision === "upheld" ? "accepted" : n.status }, audit: seq };
 }
 
-/** The Organizer's and co-organizers' view of every nomination, with the reasons. A co-organizer sees e-mail IDs masked. */
+/** The Organizer's and co-organizers' view of every nomination, with the reasons. A co-organizer sees email addresses masked. */
 export async function nominationsForTeam(ctx: StaffCtx, eid: string) {
   gate(ctx.env); need(ctx, "electView");
   const e = await getElection(ctx.env, ctx.society.id, eid, ctx.now);
   return { nominations: (await nominationsOf(ctx.env, e.id)).map((n) => ({ ...nomView(n, true), ...(ctx.role === "organizer" ? {} : { email: maskEmail(n.email) }) })) };
 }
 
-/** The people named for the election see every nomination. Only the returning officer sees the e-mail IDs in full. */
+/** The people named for the election see every nomination. Only the inspector of elections sees the email addresses in full. */
 export async function nominationsForOfficial(env: Env, now: number, society: SocietyRow, actor: { role: ActorRole; email: string }, eid: string) {
   gate(env);
   if (actor.role !== "returning_officer" && actor.role !== "counting_agent" && actor.role !== "observer") throw new HttpError(403, EL.notOfficial, "forbidden");
@@ -611,7 +612,7 @@ export async function openVoting(ctx: StaffCtx, eid: string, input: { confirm?: 
   if (ctx.now >= e.voting_close_at) throw new HttpError(409, EL.tooLate, "too_late");
   // the person who opens the election cannot be a candidate
   if (await ctx.env.DB.prepare("SELECT 1 AS x FROM el_nominations WHERE election_id = ? AND email = ? AND status IN ('submitted','accepted')").bind(e.id, ctx.email.toLowerCase()).first()) throw new HttpError(409, EL.creatorOpens, "opener_is_candidate");
-  // nobody who can run the election may stand, checked again now (a co-organizer may have been added after the nomination), and the returning officer does not open the voting
+  // nobody who can run the election may stand, checked again now (a co-organizer may have been added after the nomination), and the inspector of elections does not open the voting
   await assertNoStaffStands(ctx.env, ctx.society.id, e.id);
   if ((await officerOf(ctx.env, e.id)) === ctx.email.toLowerCase()) throw new HttpError(409, EL.openerIsOfficer, "opener_is_officer");
   const roll = await rollLines(ctx.env, e);
@@ -646,15 +647,15 @@ export async function extendVoting(ctx: StaffCtx, eid: string, input: { until?: 
   const e = await getElection(ctx.env, ctx.society.id, eid, ctx.now);
   if (e.status !== "voting" || ctx.now >= e.voting_close_at) throw new HttpError(409, EL.notStatus, "bad_status");
   await assertNoStaffStands(ctx.env, ctx.society.id, e.id);
-  const until = localToMs(String(input.until ?? ""), ctx.society.tz_offset_min);
+  const until = localToMs(String(input.until ?? ""), tzOf(ctx.society));
   if (until === null || until <= e.voting_close_at || until > e.voting_close_at + 48 * HOUR) throw new HttpError(400, EL.badUntil, "bad_until");
   const reason = clean(input.reason, 300); if (reason.length < 10) throw new HttpError(400, EL.tooShort, "need_reason");
   noContactDetails(reason, "the reason");
   const seq = await commit(ctx.env, ctx.society.id, [
     ctx.env.DB.prepare("UPDATE el_elections SET voting_close_at = ? WHERE id = ? AND status = 'voting' AND voting_close_at = ?").bind(until, e.id, e.voting_close_at), guardChanged(ctx.env, EL.notStatus),
-    eventStmt(ctx.env, ctx.society.id, e.id, ctx.now, "election.voting_extended", "organizer", `The voting time was made longer, to ${whenWords(until, ctx.society.tz_offset_min)}. Reason: ${reason}`),
+    eventStmt(ctx.env, ctx.society.id, e.id, ctx.now, "election.voting_extended", "organizer", `The voting time was made longer, to ${whenWords(until, tzOf(ctx.society))}. Reason: ${reason}`),
   ], "election.voting_extended", await staffActor(ctx.env, ctx.email, ctx.role), { election: e.id, until }, ctx.now);
-  return { election: await staffView(ctx, e.id), audit: seq, mailed: false, note: "The new time is on the public page and in the election trail. E-mail to every voter is not part of this version." };
+  return { election: await staffView(ctx, e.id), audit: seq, mailed: false, note: "The new time is on the public page and in the election trail. Email to every voter is not part of this version." };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ postpone (EL-2)
@@ -670,7 +671,7 @@ export async function postponeElection(ctx: StaffCtx, eid: string, input: { sche
   const e = await getElection(ctx.env, ctx.society.id, eid, ctx.now);
   assertNotCancelled(e);
   if (!["draft", "notice", "candidates_final", "voting"].includes(e.status) || (e.status === "voting" && ctx.now >= e.voting_close_at)) throw new HttpError(409, EL.cannotPostpone, "cannot_postpone");
-  const tz = ctx.society.tz_offset_min;
+  const tz = tzOf(ctx.society);
   const reason = clean(input.reason, 400);
   if (reason.length < 10 || reason.length > 300) throw new HttpError(400, EL.postponeNeedsReason, "need_reason");
   noContactDetails(reason, "the reason");
@@ -706,7 +707,7 @@ export async function postponeElection(ctx: StaffCtx, eid: string, input: { sche
     eventStmt(ctx.env, ctx.society.id, e.id, ctx.now, "election.postponed", "organizer",
       `The election was postponed (notice version ${version}). ${changed.map((c) => `${SCHED_KEYS.find((k) => k[1] === c)![0]}: ${whenWords(old[c], tz)} to ${whenWords(next[c], tz)}`).join("; ")}. Reason: ${reason}`, 1000),
   ], "election.postponed", await staffActor(ctx.env, ctx.email, ctx.role), { election: e.id, version, from: e.status, old, next, recipients, reason }, ctx.now);
-  return { election: await staffView(ctx, e.id), audit: seq, mailed: false, recipients, note: "The new dates are on the public page and in the election trail, as a new notice version. E-mail to every voter is not part of this version, as for the notice." };
+  return { election: await staffView(ctx, e.id), audit: seq, mailed: false, recipients, note: "The new dates are on the public page and in the election trail, as a new notice version. Email to every voter is not part of this version, as for the notice." };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ cancel (EL-2)
@@ -725,7 +726,7 @@ export async function cancelElection(ctx: StaffCtx, eid: string, input: { confir
   const pid = await pseudonym(ctx.env, ctx.email);
   const seq = await commit(ctx.env, ctx.society.id, [
     ctx.env.DB.prepare("UPDATE el_elections SET cancelled_at = ?, cancel_reason = ?, cancelled_from = ?, cancelled_by = ? WHERE id = ? AND status = ? AND cancelled_at IS NULL").bind(ctx.now, reason, e.status, pid, e.id, e.status), guardChanged(ctx.env, EL.cannotCancel),
-    eventStmt(ctx.env, ctx.society.id, e.id, ctx.now, "election.cancelled", "organizer", `The election was cancelled. No vote will be counted and no result will be declared. Reason: ${reason}`),
+    eventStmt(ctx.env, ctx.society.id, e.id, ctx.now, "election.cancelled", "organizer", `The election was canceled. No vote will be counted and no result will be declared. Reason: ${reason}`),
   ], "election.cancelled", await staffActor(ctx.env, ctx.email, ctx.role), { election: e.id, from: e.status, reason }, ctx.now);
-  return { election: await staffView(ctx, e.id), audit: seq, mailed: false, note: "The cancellation and its reason are on the public page and in the election trail. E-mail to every voter is not part of this version." };
+  return { election: await staffView(ctx, e.id), audit: seq, mailed: false, note: "The cancellation and its reason are on the public page and in the election trail. Email to every voter is not part of this version." };
 }

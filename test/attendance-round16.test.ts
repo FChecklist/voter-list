@@ -16,7 +16,7 @@ async function setup() {
   const m = await h.call("POST", `/api/lists/${sid}/attendance/sessions`, { title: "Meeting", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person" }, jar);
   const aid = m.json.session.id as string;
   const mark = () => h.call("POST", `/api/lists/${sid}/attendance/sessions/${aid}/mark`, { voterId: asha.rec.id }, jar);
-  const move = (who: typeof jar, unit: string) => h.call("PATCH", `/api/lists/${sid}/records/${asha.rec.id}`, { unit, reason: "Moved flat" }, who);
+  const move = (who: typeof jar, unit: string) => h.call("PATCH", `/api/lists/${sid}/records/${asha.rec.id}`, { unit, reason: "Moved unit" }, who);
   return { h, jar, co, sid, asha, mark, move };
 }
 
@@ -27,7 +27,7 @@ describe("1. a co-organizer moving a person who has attendance marks", () => {
     const r = await f.move(f.co, "B-202"); expect(r.status, r.text).toBe(200);
     expect(q(f.h, "SELECT unit AS u FROM voters WHERE id = ?", f.asha.rec.id).u).toBe("B-202");
   });
-  test("after a mark the same move is refused with the plain 403 and the flat is unchanged", async () => {
+  test("after a mark the same move is refused with the plain 403 and the unit is unchanged", async () => {
     const f = await setup(); expect((await f.mark()).status).toBe(200);
     expect(q(f.h, "SELECT is_voter AS v FROM voters WHERE id = ?", f.asha.rec.id).v).toBeNull();
     const r = await f.move(f.co, "B-202"); expect(r.status).toBe(403); expect(r.json.error).toBe(WORDS);

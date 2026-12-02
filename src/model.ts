@@ -38,9 +38,9 @@ export interface Rule { code: 1 | 2 | 3 | 4 | 5; name: string; capacities: Capac
 export const RULES: Rule[] = [
   { code: 1, name: "Owner only", capacities: ["Owner", "Co-owner"], proxy: false, blurb: "Only the registered owner may vote." },
   { code: 2, name: "Owner or tenant", capacities: ["Owner", "Co-owner", "Tenant"], proxy: false, blurb: "The owner, or the tenant living in the unit, may vote." },
-  { code: 3, name: "Owner or authorised proxy", capacities: ["Owner", "Co-owner", "Proxy"], proxy: true, blurb: "The owner, or a proxy the owner has authorised." },
-  { code: 4, name: "Owner, tenant or authorised proxy", capacities: ["Owner", "Co-owner", "Tenant", "Proxy"], proxy: true, blurb: "The owner, the tenant, or an authorised proxy." },
-  { code: 5, name: "Member only", capacities: ["Member"], proxy: false, blurb: "Only a member of the society may vote." },
+  { code: 3, name: "Owner or authorized proxy", capacities: ["Owner", "Co-owner", "Proxy"], proxy: true, blurb: "The owner, or a proxy the owner has authorized." },
+  { code: 4, name: "Owner, tenant or authorized proxy", capacities: ["Owner", "Co-owner", "Tenant", "Proxy"], proxy: true, blurb: "The owner, the tenant, or an authorized proxy." },
+  { code: 5, name: "Member only", capacities: ["Member"], proxy: false, blurb: "Only a member of the association may vote." },
 ];
 export const ruleOf = (code: number): Rule => RULES.find((r) => r.code === code) ?? RULES[0]!;
 
@@ -60,7 +60,7 @@ export type SnapshotVersion = (typeof SNAPSHOT_VERSIONS)[number];
 /** head = one vote per person, unit = a flat or house counts as one share, share = a stated share value. No list stores a weight basis yet, so every snapshot says null; see docs/SNAPSHOT.md. */
 export type WeightBasis = "head" | "unit" | "share";
 export interface SnapshotPerson {
-  /** the person's e-mail ID, tidied (lower case) */
+  /** the person's email address, tidied (lower case) */
   emailId: string;
   /** the flat, house or member ID, as on the list; several people of one unit carry the same unit weight, so a consumer must count each unit's weight once */
   unit: string;
@@ -75,16 +75,16 @@ export interface SnapshotPerson {
   weightBasis: WeightBasis | null;
   /** true / false at the asOf date; null when the list cannot say (the dues check is off, or the list was frozen before dues dates were kept) */
   arrears: boolean | null;
-  /** version 1: always null (the plain snapshot carries no proxy data). Version 2: the first, in e-mail order, of the people this one holds an approved, unrevoked, unexpired proxy for; null when there is none. Never guessed. */
+  /** version 1: always null (the plain snapshot carries no proxy data). Version 2: the first, in email order, of the people this one holds an approved, unrevoked, unexpired proxy for; null when there is none. Never guessed. */
   proxyFor: string | null;
-  /** version 2 only, and only on a person who holds at least one proxy: all of the e-mail IDs they hold a proxy for, sorted; proxyFor is the first of them. */
+  /** version 2 only, and only on a person who holds at least one proxy: all of the email addresses they hold a proxy for, sorted; proxyFor is the first of them. */
   proxiesFor?: string[];
 }
 export interface SnapshotBody {
   snapshotVersion: SnapshotVersion;
   /** versions 2 and 3: the meeting or election (an id of this list) that the proxy data is for (version 3: only when the caller named one) */
   proxyEvent?: string;
-  /** version 3 only: the e-mail ID of the Organizer who asked for this file. Personal data. */
+  /** version 3 only: the email address of the Organizer who asked for this file. Personal data. */
   issuedTo?: string;
   /** version 3 only: the list's own name, country and time zone (minutes east of UTC) */
   list?: { name: string; country: string; tzOffsetMin: number };

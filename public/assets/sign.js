@@ -1,4 +1,4 @@
-// The signer's page: /sign/<list link>/<meeting>?t=<token> for a meeting, /sign/<list link>/election/<election>?t=<token> for an election. The mailed link opens this page; it shows the result to be confirmed, and takes the e-mail ID, the 6-digit code and the choice.
+// The signer's page: /sign/<list link>/<meeting>?t=<token> for a meeting, /sign/<list link>/election/<election>?t=<token> for an election. The mailed link opens this page; it shows the result to be confirmed, and takes the email address, the 6-digit code and the choice.
 // Plain page, no framework. Every value goes in as text (no innerHTML). The server decides everything; this page only shows its answer.
 // The link token is read from the address and sent only to this site's own API (in the body, never in an address of the API); no resource of another site is loaded.
 (function () {
@@ -22,9 +22,8 @@
   const STATUS = { moved: "Waiting for a result", withdrawn: "Withdrawn", decided: "Decided" };
   const shell = (...kids) => root.replaceChildren(el("div", { class: "page signpage" }, el("div", { class: "hero" }, el("h1", {}, isEl ? "Confirm the result of an election" : isMin ? "Confirm the minutes of a meeting" : isRead ? "The minutes of a meeting" : "Confirm the result of a meeting")), ...kids));
   const wordsLine = (w) => (w ? el("p", { class: "note warn", id: "confirm-words" }, w) : null);
-  const place = (s) => { // "2026-12-05T18:00" is already in the list's own time: show it as written
-    const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d:\d\d)$/.exec(s || ""); return m ? `${m[3]}-${m[2]}-${m[1]} ${m[4]}` : "";
-  };
+  // The server writes the time in the list's own zone, US style ("Dec 5, 2026, 6:00 PM CST"); if it sent none, the local time is shown US style without a zone, never as day-month-year.
+  const place = (local, text) => text || window.VL.localTime(local) || "";
 
   function drawMessage(text, words, bad) {
     shell(el("section", { class: "card" }, el("p", { class: bad ? "note bad" : "note", role: bad ? "alert" : "status" }, text)), wordsLine(words));
@@ -66,11 +65,11 @@
     ];
   }
 
-  // the minutes as text, with the meeting's title, number, kind and date: nothing else (no person, no e-mail ID, no action item)
+  // the minutes as text, with the meeting's title, number, kind and date: nothing else (no person, no email address, no action item)
   function minutesBlock(v) {
     const m = v.meeting, n = v.minutes;
     return [
-      el("section", { class: "card" }, el("h2", {}, m.title), el("p", {}, `Meeting number ${m.number}. ${KINDS[m.type] || m.type}. Held ${place(m.startsAtLocal)}.`)),
+      el("section", { class: "card" }, el("h2", {}, m.title), el("p", {}, `Meeting number ${m.number}. ${KINDS[m.type] || m.type}. Held ${place(m.startsAtLocal, v.startsAtText)}.`)),
       el("section", { class: "card" }, el("h2", {}, `The minutes, version ${n.version}`), n.sourceText ? el("p", { class: "small muted" }, n.sourceText + (n.status === "approved" ? ". Approved." : ". A draft.")) : null,
         el("p", { id: "minutes-text", style: "white-space:pre-wrap" }, n.body)),
     ];
@@ -112,21 +111,21 @@
       send("decline");
     });
     const form = el("form", { novalidate: true, on: { submit: (e) => { e.preventDefault(); send("sign"); } } },
-      el("label", { for: "em" }, "E-mail ID this message came to"), email,
+      el("label", { for: "em" }, "Email address this message came to"), email,
       el("label", { for: "cd" }, "The 6-digit code from the message"), code,
       reasonBox, err, el("div", { class: "row" }, signBtn, declineBtn));
     shell(
       el("p", { class: "muted" }, v.text),
-      ...(isMin ? [el("p", { class: "small muted" }, `Answer before ${place(v.deadline)}.`), ...minutesBlock({ ...v, minutes: { ...v.minutes, sourceText: "", status: "draft" } })] : isEl ? [el("p", { class: "small muted" }, `Answer before ${place(v.deadline)}.`), ...electionBlock(v.result)] : [
+      ...(isMin ? [el("p", { class: "small muted" }, `Answer before ${place(v.deadline, v.deadlineText)}.`), ...minutesBlock({ ...v, minutes: { ...v.minutes, sourceText: "", status: "draft" } })] : isEl ? [el("p", { class: "small muted" }, `Answer before ${place(v.deadline, v.deadlineText)}.`), ...electionBlock(v.result)] : [
       el("section", { class: "card" },
-        el("h2", {}, m.title), el("p", {}, `Meeting number ${m.number}. ${KINDS[m.type] || m.type}. Starts ${place(m.startsAtLocal)}.`),
-        el("p", { class: "small muted" }, `Answer before ${place(v.deadline)}.`)),
+        el("h2", {}, m.title), el("p", {}, `Meeting number ${m.number}. ${KINDS[m.type] || m.type}. Starts ${place(m.startsAtLocal, v.startsAtText)}.`),
+        el("p", { class: "small muted" }, `Answer before ${place(v.deadline, v.deadlineText)}.`)),
       el("h2", {}, "The result"), el("ol", { style: "list-style:none;padding:0" }, v.result.decisions.map(decisionCard))]),
       el("section", { class: "card" }, el("h3", {}, "What is confirmed"),
         el("p", { class: "small" }, isMin ? "The confirmation is on exactly this text, shown by this code. If the minutes change, an earlier confirmation no longer counts." : "The confirmation is on exactly this result, shown by this code. If the result changes, an earlier confirmation no longer counts."),
         el("p", { class: "mono tiny", id: "fingerprint", style: "word-break:break-all" }, v.fingerprint)),
       wordsLine(v.words),
-      el("section", { class: "card" }, el("h2", {}, "Confirm by e-mail code"), form, done));
+      el("section", { class: "card" }, el("h2", {}, "Confirm by email code"), form, done));
   }
 
   async function load() {

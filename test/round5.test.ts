@@ -5,7 +5,7 @@ import { enrolVoter, makeHarness, newList, waiting } from "./harness";
 const pdf = btoa("%PDF-1.4 made-up sample letter");
 
 describe("F3: the Organizer is told the truth about the invitation", () => {
-  test("a host invitation says whether the e-mail went", async () => {
+  test("a host invitation says whether the email went", async () => {
     // sign-in codes are not readable outside test mode, so build the list in test mode and then switch the mail on
     const t = await makeHarness(); const { jar, sid } = await newList(t);
     t.env.TEST_MODE = "0"; t.env.RESEND_API_KEY = "k"; t.env.MAIL_DAILY_CAP = "20"; t.env.MAIL_STAFF_RESERVE = "8";
@@ -35,7 +35,7 @@ describe("F4: an approved owner can become a proxy", () => {
   });
 });
 
-describe("F7: a bare web address in the society name is refused", () => {
+describe("F7: a bare web address in the association name is refused", () => {
   test("visit evil.com now", async () => {
     const h = await makeHarness(); const jar = await h.staff("organizer@sample.example");
     expect((await h.call("POST", "/api/lists", { name: "visit evil.com now", kind: "RWA", country: "India", regNo: "KA/RWA/2019/0001", ruleCode: 2 }, jar)).status).toBe(400);

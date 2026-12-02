@@ -14,14 +14,14 @@ describe("the rule and DECLARE", () => {
     const w = await counted(); afterWindow(w);
     const d = await declare(w); expect(d.status).toBe(200); expect(d.json.declared).toBe(true); expect(d.json.signing).toBeUndefined();
     expect(one(w, "SELECT status FROM el_elections").status).toBe("declared");
-    expect(JSON.parse(one(w, "SELECT signoff_json FROM el_elections").signoff_json).by).toBe("returning officer");
+    expect(JSON.parse(one(w, "SELECT signoff_json FROM el_elections").signoff_json).by).toBe("inspector of elections");
     expect(q(w, "SELECT COUNT(*) AS n FROM el_sign_requests")[0].n).toBe(0);
     expect((await w.h.call("GET", staffUrl(w), undefined, w.jar)).json.signing).toBeUndefined();
     expect((await w.h.call("GET", voterUrl(w, "/report"))).json.signing).toBeUndefined();
     expect((await w.h.call("GET", staffUrl(w, "/signing"), undefined, w.jar)).json).toEqual({ signing: null });
   });
 
-  test("with a rule: DECLARE asks the signers; the election stays counted, nothing is public, 3 links are mailed, no e-mail ID or code is in any answer", async () => {
+  test("with a rule: DECLARE asks the signers; the election stays counted, nothing is public, 3 links are mailed, no email address or code is in any answer", async () => {
     const w = await counted(); afterWindow(w);
     const r = ok(await setRule(w), 200);
     expect(r.rule).toEqual({ threshold: 2, signers: 3, windowHours: 48 }); expect(r.words).toBe(MSG.signConfirmWords);
@@ -31,18 +31,18 @@ describe("the rule and DECLARE", () => {
     expect((await w.h.call("GET", voterUrl(w, "/results"))).json.code).toBe("results_locked");
     expect(Object.keys(links(w)).sort()).toEqual(SIGNERS);
     for (const t of [JSON.stringify(r), JSON.stringify(d.json), JSON.stringify(await status(w)), (await w.h.call("GET", staffUrl(w), undefined, w.jar)).text]) {
-      expect(t).not.toMatch(EMAIL.source.replace(/\[A-Za-z0-9\.-\]\+\\\./, "sample\\.")); // no signer e-mail ID
+      expect(t).not.toMatch(EMAIL.source.replace(/\[A-Za-z0-9\.-\]\+\\\./, "sample\\.")); // no signer email address
       for (const s of SIGNERS) expect(t).not.toContain(s);
       for (const l of Object.values(links(w))) { expect(t).not.toContain(l.token); expect(t).not.toContain(l.code === "000000" ? "#" : `"${l.code}"`); }
     }
     expect((await status(w)).signers.map((s: any) => s.label)).toEqual(["Signer 1", "Signer 2", "Signer 3"]);
-    // the signed log and the public trail carry no e-mail ID, link or code
+    // the signed log and the public trail carry no email address, link or code
     for (const row of q(w, "SELECT entry_json FROM audit_entries WHERE type LIKE 'election.sign%' OR type = 'election.declared'")) for (const s of SIGNERS) expect(row.entry_json).not.toContain(s);
     expect(q(w, "SELECT type FROM audit_entries WHERE type = 'election.sign_asked'").length).toBe(1);
     expect(q(w, "SELECT summary FROM el_events WHERE type = 'election.sign_asked'")[0].summary).toMatch(/asked 3 people.*2 are needed/);
   });
 
-  test("the existing checks still come first: the challenge time, an open challenge, only the returning officer, the typed word", async () => {
+  test("the existing checks still come first: the challenge time, an open challenge, only the inspector of elections, the typed word", async () => {
     const w = await counted(); ok(await setRule(w), 200);
     const ro = await asMember(w, RO);
     expect((await declare(w, ro)).json.code).toBe("challenge_window");
@@ -69,7 +69,7 @@ describe("the rule and DECLARE", () => {
 });
 
 describe("signing, FINAL and the declaration", () => {
-  test("two of three sign: the first leaves it open, the second declares in the same step; the public result, the report and the trail show it, with no e-mail ID", async () => {
+  test("two of three sign: the first leaves it open, the second declares in the same step; the public result, the report and the trail show it, with no email address", async () => {
     const w = await asked(); const t0 = w.h.clock.now;
     const v = await view(w, SIGNERS[0]!); expect(v.status).toBe(200); expect(v.json.state).toBe("open");
     const a1 = await answer(w, "sign", SIGNERS[0]!); expect(a1.status).toBe(200); expect(a1.json).toMatchObject({ ok: true, final: false, status: "OPEN", words: MSG.signConfirmWords });
@@ -81,7 +81,7 @@ describe("signing, FINAL and the declaration", () => {
     expect(res.signoff).toMatchObject({ by: "signatures", signed: 2, asked: 3, at: t0 + 60_000 }); expect(res.signoff.fingerprint).toBe(one(w, "SELECT fingerprint FROM el_sign_requests").fingerprint);
     const rep = ok(await w.h.call("GET", voterUrl(w, "/report")), 200);
     expect(rep.signing).toMatchObject({ state: "final", final: true, threshold: 2, counts: { signed: 2, declined: 0, waiting: 1 } }); expect(rep.signing.verification.ok).toBe(true);
-    expect(JSON.stringify(rep)).not.toMatch(/sample\.example/); // no e-mail ID of a signer (and none of a voter) anywhere in the report
+    expect(JSON.stringify(rep)).not.toMatch(/sample\.example/); // no email address of a signer (and none of a voter) anywhere in the report
     expect(rep.trail.map((e: any) => e.type)).toEqual(expect.arrayContaining(["election.sign_rule_set", "election.sign_asked", "election.signed", "election.declared"]));
     expect(q(w, "SELECT type FROM audit_entries WHERE type IN ('election.signed', 'election.declared') ORDER BY seq").map((r) => r.type)).toEqual(["election.signed", "election.declared"]);
     expect(q(w, "SELECT COUNT(*) AS n FROM el_events WHERE type = 'election.declared'")[0].n).toBe(1);

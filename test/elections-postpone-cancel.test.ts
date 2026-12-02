@@ -10,7 +10,7 @@ const q = (w: World, sql: string, ...a: unknown[]) => w.h.raw.query(sql).all(...
 const CLOSE = at("2026-11-20T18:00");
 const REASON = "The hall is not free on that day.";
 const post = (w: World, schedule: Record<string, string>, reason: unknown = REASON, jar = w.jar) => w.h.call("POST", staffUrl(w, "/postpone"), { schedule, reason }, jar);
-const cancel = (w: World, reason: unknown = "The society meeting decided to hold a fresh election.", confirm: unknown = "CANCEL", jar = w.jar) => w.h.call("POST", staffUrl(w, "/cancel"), { confirm, reason }, jar);
+const cancel = (w: World, reason: unknown = "The association meeting decided to hold a fresh election.", confirm: unknown = "CANCEL", jar = w.jar) => w.h.call("POST", staffUrl(w, "/cancel"), { confirm, reason }, jar);
 const row = (w: World) => q(w, "SELECT status, cancelled_at, cancelled_from, notice_version, voting_close_at, voting_open_at FROM el_elections WHERE id = ?", w.eid)[0];
 const audit = (w: World, type: string) => q(w, "SELECT seq FROM audit_entries WHERE type = ?", type).length;
 const NEW = { nominationsOpen: "2026-11-13T10:00", nominationsClose: "2026-11-15T18:00", withdrawalClose: "2026-11-16T18:00", votingOpen: "2026-11-22T09:00", votingClose: "2026-11-22T18:00" };
@@ -40,7 +40,7 @@ describe("postpone before voting opens", () => {
     expect((await w.h.call("GET", voterUrl(w))).status).toBe(404); // a draft is still not public
   });
 
-  test("the notice stage: new dates, a new notice version, one public record with the old and the new dates and the reason, one signed entry; nobody is e-mailed", async () => {
+  test("the notice stage: new dates, a new notice version, one public record with the old and the new dates and the reason, one signed entry; nobody is emailed", async () => {
     const w = await noticed(); const mails = q(w, "SELECT COUNT(*) AS n FROM mail_outbox")[0].n;
     const r = await post(w, { ...NEW }); expect(r.status).toBe(200);
     expect(r.json).toMatchObject({ mailed: false, recipients: 8, election: { noticeVersion: 2, status: "notice" } });
@@ -132,11 +132,11 @@ describe("cancel", () => {
       const w = await make();
       expect([stage, (await cancel(w, "short")).json.code]).toEqual([stage, "need_reason"]);
       expect([stage, (await cancel(w, null)).json.code]).toEqual([stage, "need_reason"]);
-      expect([stage, (await cancel(w, "The society meeting decided to hold a fresh election.", "yes")).json.code]).toEqual([stage, "confirm"]);
-      expect([stage, (await cancel(w, "The society meeting decided to hold a fresh election.", null)).json.code]).toEqual([stage, "confirm"]);
+      expect([stage, (await cancel(w, "The association meeting decided to hold a fresh election.", "yes")).json.code]).toEqual([stage, "confirm"]);
+      expect([stage, (await cancel(w, "The association meeting decided to hold a fresh election.", null)).json.code]).toEqual([stage, "confirm"]);
       expect([stage, row(w).cancelled_at]).toEqual([stage, null]);
-      const r = await cancel(w, "The society meeting decided to hold a fresh election.", " cancel "); expect([stage, r.status]).toEqual([stage, 200]);
-      expect(r.json).toMatchObject({ mailed: false, election: { status: "cancelled", cancelled: { from: stage, reason: "The society meeting decided to hold a fresh election." }, turnout: null } });
+      const r = await cancel(w, "The association meeting decided to hold a fresh election.", " cancel "); expect([stage, r.status]).toEqual([stage, 200]);
+      expect(r.json).toMatchObject({ mailed: false, election: { status: "cancelled", cancelled: { from: stage, reason: "The association meeting decided to hold a fresh election." }, turnout: null } });
       expect([stage, audit(w, "election.cancelled")]).toEqual([stage, 1]);
       expect([stage, q(w, "SELECT COUNT(*) AS n FROM el_events WHERE type = 'election.cancelled'")[0].n]).toEqual([stage, 1]);
       // final: nothing more, and a second cancel is refused
@@ -210,10 +210,10 @@ describe("after a cancellation nothing happens", () => {
     await cancel(w, "The committee found an error in the voter list.");
     const pub = (await w.h.call("GET", voterUrl(w))).json;
     expect(pub).toMatchObject({ status: "cancelled", cancelled: { reason: "The committee found an error in the voter list.", from: "voting" }, candidates: [], turnout: null });
-    expect(pub.next).toContain("cancelled");
+    expect(pub.next).toContain("canceled");
     const list = (await w.h.call("GET", `/api/v/${w.slug}/elections`)).json.elections[0]; expect(list).toMatchObject({ status: "cancelled", cancelReason: "The committee found an error in the voter list." });
     expect((await w.h.call("GET", `/api/lists/${w.sid}/elections`, undefined, w.jar)).json.elections[0].status).toBe("cancelled");
-    const staff = (await w.h.call("GET", staffUrl(w), undefined, w.jar)).json; expect(staff).toMatchObject({ status: "cancelled", turnout: null }); expect(staff.next).toContain("cancelled");
+    const staff = (await w.h.call("GET", staffUrl(w), undefined, w.jar)).json; expect(staff).toMatchObject({ status: "cancelled", turnout: null }); expect(staff.next).toContain("canceled");
     const ev = (await w.h.call("GET", voterUrl(w, "/trail"))).json.events.filter((e: any) => e.type === "election.cancelled"); expect(ev).toHaveLength(1); expect(ev[0].summary).toContain("The committee found an error");
     expect((await w.h.call("GET", voterUrl(w, "/me"), undefined, await asMember(w, emailOf(2)))).json).toMatchObject({ election: { status: "cancelled" }, canVoteNow: false });
     // a draft that was cancelled was never public

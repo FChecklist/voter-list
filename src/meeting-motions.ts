@@ -34,7 +34,7 @@ export const rollOf = async (ctx: Pick<StaffCtx, "env" | "society">): Promise<Ma
 const shownName = (roll: Map<string, RollLine>, id: string, full: boolean) => { const l = roll.get(id); return l ? (full ? l.row.name : maskName(l.row.name)) : "(no longer on the list)"; };
 const voterCode = (ctx: Pick<StaffCtx, "env">, l: RollLine) => pseudonym(ctx.env, l.row.email + "|" + l.voterId);
 
-/** The motions of a meeting with their results and declared interests. A co-organizer sees names and e-mail IDs masked. */
+/** The motions of a meeting with their results and declared interests. A co-organizer sees names and email addresses masked. */
 export async function motionsOf(ctx: Pick<StaffCtx, "env" | "society" | "role">, m: MeetingRow) {
   const db = ctx.env.DB;
   const xs = (await db.prepare("SELECT x.*, i.title AS item_title FROM mtg_motions x JOIN mtg_items i ON i.id = x.item_id WHERE x.meeting_id = ? ORDER BY x.number").bind(m.id).all<MotionRow>()).results;

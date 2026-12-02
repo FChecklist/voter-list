@@ -82,7 +82,7 @@ describe("2. sign-in survives a failing purge", () => {
 describe("2b. the database lets a mark go only through the purge", () => {
   test("a voter who is only removed (not withdrawn, not past 30 days) keeps the mark: the delete is refused", async () => {
     const f = await markedList(); const { h } = f;
-    expect((await h.call("POST", `/api/lists/${f.sid}/records/remove`, { ids: [f.asha.rec.id], reason: "left the society" }, f.jar)).status).toBe(200);
+    expect((await h.call("POST", `/api/lists/${f.sid}/records/remove`, { ids: [f.asha.rec.id], reason: "left the association" }, f.jar)).status).toBe(200);
     expect(q(h, "SELECT COUNT(*) AS n FROM voters WHERE id = ? AND status = 'removed'", f.asha.rec.id)).toEqual({ n: 1 });
     expect(() => h.raw.query("DELETE FROM att_marks WHERE voter_id = ?").run(f.asha.rec.id)).toThrow();
     h.clock.now += 31 * DAY; await purgeStale(h.env, h.clock.now); // removed by the team, not withdrawn: not purged even after 30 days

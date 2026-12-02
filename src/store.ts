@@ -1,5 +1,6 @@
 // Loading things from the database and the access rules (who may do what). No business decisions live here.
 import { HttpError } from "./errors";
+import { offsetAt, type Tz } from "./tz";
 import type { Env } from "./db";
 import type { ListRow, Settings } from "./model";
 import type { Capacity } from "./text";
@@ -8,7 +9,7 @@ import { maskEmail, maskName, maskPhone } from "./vendor/masking";
 
 export interface SocietyRow {
   id: string; name: string; kind: string; kind_other: string; country: string; state: string; reg_no: string; reg_office: string; bye_laws_note: string;
-  rule_code: 1 | 2 | 3 | 4 | 5; rule_clause: string; weight_mode: "equal" | "unequal"; dues_enabled: number; dues_cutoff: string | null; reason_public: "none" | "role" | "all"; tz_offset_min: number;
+  rule_code: 1 | 2 | 3 | 4 | 5; rule_clause: string; weight_mode: "equal" | "unequal"; dues_enabled: number; dues_cutoff: string | null; reason_public: "none" | "role" | "all"; tz_offset_min: number; tz_name: string | null;
   verify_slug: string | null; created_by: string; created_at: number;
   purpose: "voter_list" | "attendance_upload"; phase: "open" | "frozen"; cutoff_at: number | null; docs_required: number; link_shared_at: number | null; hosts_skipped: number; erased_at: number | null;
 }
@@ -25,7 +26,7 @@ export const CAN: Record<string, Role[]> = {
 export function need(ctx: Pick<StaffCtx, "role">, action: keyof typeof CAN): void {
   if (!CAN[action]!.includes(ctx.role)) throw new HttpError(403, "This role cannot do this. Please ask the Organizer.", "forbidden");
 }
-/** Only the Organizer sees names, mobiles and e-mail IDs unmasked in lists. A Host sees them masked and opens one record at a time (each opening is written to the signed log). */
+/** Only the Organizer sees names, mobiles and email addresses unmasked in lists. A Host sees them masked and opens one record at a time (each opening is written to the signed log). */
 export const seesFull = (ctx: Pick<StaffCtx, "role">): boolean => CAN.fullExport!.includes(ctx.role);
 
 export function maskValue(field: string, v: string | null | undefined): string | null {
@@ -103,6 +104,6 @@ export function viewVoter(v: VoterRow, masked: boolean) {
 }
 
 /** The last instant an action is accepted in the list's own time zone. Dates people type are YYYY-MM-DD; the cut-off is a moment. */
-export const localToday = (now: number, tzOffsetMin: number): string => new Date(now + tzOffsetMin * 60_000).toISOString().slice(0, 10);
+export const localToday = (now: number, tz: Tz): string => new Date(now + offsetAt(tz, now) * 60_000).toISOString().slice(0, 10);
 /** Enrolment is open while the list is not frozen and the cut-off moment (if any) has not passed. */
 export const enrolOpen = (s: Pick<SocietyRow, "phase" | "cutoff_at">, now: number): boolean => s.phase === "open" && (s.cutoff_at === null || now < s.cutoff_at);

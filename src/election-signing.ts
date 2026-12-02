@@ -1,11 +1,12 @@
-// Signing of the declared result of an election (EL-7, first slice). The Organizer may set a rule: n of m named people (returning officer, counting agents, chair, whoever the Organizer names) must confirm the result.
-// With no rule, DECLARE is exactly as it was. With a rule, DECLARE (typed by the returning officer, after every existing check) asks the signers; the election is declared FINAL, in the same batch as the last needed signature.
+// Signing of the declared result of an election (EL-7, first slice). The Organizer may set a rule: n of m named people (inspector of elections, counting agents, chair, whoever the Organizer names) must confirm the result.
+// With no rule, DECLARE is exactly as it was. With a rule, DECLARE (typed by the inspector of elections, after every existing check) asks the signers; the election is declared FINAL, in the same batch as the last needed signature.
 // The signing rules are the vendored signoff library (src/vendor/signoff, unchanged, as for meetings); the store is src/election-signing-store.ts; the database refuses every change to the result once it is FINAL (migration 0029).
 // What is signed is the fingerprint of everything declared (the totals, ties and draws, the candidates, the turnout, the count and the lists it stands on), worked out again at every answer.
 // SECRECY: the signed document is built from the stored count and the candidates only (what the public result page already shows). It reads no ballot, no register line and no receipt.
-// WORDS: this is an e-mail code confirmation, not a certified electronic signature. "Verify with a local lawyer" whether it counts as a legal signature. Nothing here makes a legal claim.
+// WORDS: this is an email code confirmation, not a certified electronic signature. "Verify with a local lawyer" whether it counts as a legal signature. Nothing here makes a legal claim.
 // The signer's page is public/sign/index.html + public/assets/sign.js, served at /sign/<link>/election/<election>?t=<token>.
 // Not built (open items, docs/ELECTIONS.md): a rule can be replaced but not removed; fresh links for one signer; the code over a second channel; reminders; a public status line while signing is open; signers chosen from the officials.
+import { tzOf, usWhen, type Tz } from "./tz";
 import { HttpError, rateLimit, sendMail } from "./auth";
 import { commit, guardExists, pseudonym, pubUnit, staffActor } from "./audit";
 import type { D1Stmt, Env } from "./db";
@@ -31,7 +32,7 @@ interface CountRow { count_no: number; kind: string; fingerprint: string; reconc
 export const ruleOf = (env: Env, eid: string) => env.DB.prepare("SELECT * FROM el_sign_rules WHERE election_id = ?").bind(eid).first<RuleRow>();
 const liveOf = (env: Env, eid: string) => env.DB.prepare("SELECT * FROM el_sign_requests WHERE election_id = ? AND superseded_at IS NULL").bind(eid).first<ReqRow>();
 
-/** The declared result of an election as it is now: the stored count (totals, ties, turnout), the posts and the accepted candidates, the lists it stands on. No ballot, no register line, no receipt, no name of a voter, no e-mail ID. The fingerprint is on exactly this. */
+/** The declared result of an election as it is now: the stored count (totals, ties, turnout), the posts and the accepted candidates, the lists it stands on. No ballot, no register line, no receipt, no name of a voter, no email address. The fingerprint is on exactly this. */
 export async function resultOf(env: Env, e0: ElectionRow) {
   const db = env.DB;
   // the version first, then the rows it stands for: a change in between only makes the version older than the rows, which the database refuses later (never the other way round)
@@ -83,7 +84,7 @@ export async function setSigningRule(ctx: StaffCtx, eid: string, raw: unknown) {
   const live = await liveOf(ctx.env, e.id);
   if (live?.status === "FINAL") throw new HttpError(409, EL.signRuleLocked, "sign_rule_locked");
   if (live) { // a live request is replaced only when nobody relies on it: no answer yet, or the result changed, or it can no longer succeed
-    const st = await signingStatus(ctx.env, e, ctx.society.tz_offset_min, ctx.now);
+    const st = await signingStatus(ctx.env, e, tzOf(ctx.society), ctx.now);
     const free = !st || !st.asked || st.rows === 0 || st.stale || st.state === "expired" || st.state === "cannot_reach";
     if (!free) throw new HttpError(409, EL.signRuleLocked, "sign_rule_locked");
   }
@@ -95,7 +96,7 @@ export async function setSigningRule(ctx: StaffCtx, eid: string, raw: unknown) {
       ...(live ? [db.prepare("UPDATE el_sign_requests SET superseded_at = ? WHERE id = ? AND status = 'OPEN' AND superseded_at IS NULL").bind(ctx.now, live.id)] : []),
       db.prepare("INSERT INTO el_sign_rules (election_id, society_id, threshold, signer_count, signers_json, window_hours, set_by, set_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (election_id) DO UPDATE SET threshold = excluded.threshold, signer_count = excluded.signer_count, signers_json = excluded.signers_json, window_hours = excluded.window_hours, set_by = excluded.set_by, set_at = excluded.set_at")
         .bind(e.id, ctx.society.id, threshold, signers.length, JSON.stringify(signers), hours, pid, ctx.now),
-      eventStmt(ctx.env, ctx.society.id, e.id, ctx.now, "election.sign_rule_set", "organizer", `The result will be declared only after ${threshold} of ${signers.length} named people confirm it by e-mail code.`),
+      eventStmt(ctx.env, ctx.society.id, e.id, ctx.now, "election.sign_rule_set", "organizer", `The result will be declared only after ${threshold} of ${signers.length} named people confirm it by email code.`),
     ], "election.sign_rule_set", await staffActor(ctx.env, ctx.email, ctx.role), { election: e.id, threshold, signers: signers.length, windowHours: hours, replaced: live ? live.id : null }, ctx.now);
   } catch (err) {
     if (err instanceof HttpError && err.code === "conflict") {
@@ -107,12 +108,12 @@ export async function setSigningRule(ctx: StaffCtx, eid: string, raw: unknown) {
     if (/guard_failed|signing rule/.test(String((err as Error)?.message ?? err))) throw new HttpError(409, EL.signRuleLocked, "sign_rule_locked");
     throw err;
   }
-  return { rule: { threshold, signers: signers.length, windowHours: hours }, text: EL.signRuleDone, words: MSG.signConfirmWords, signing: await signingStatus(ctx.env, e, ctx.society.tz_offset_min, ctx.now) };
+  return { rule: { threshold, signers: signers.length, windowHours: hours }, text: EL.signRuleDone, words: MSG.signConfirmWords, signing: await signingStatus(ctx.env, e, tzOf(ctx.society), ctx.now) };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ what the team and the report show
-/** What the team and the report show about signing. No e-mail ID and no code, ever: the people are "Signer 1", "Signer 2" in the order the Organizer wrote them. Null when signing is not in use (tables missing, or no rule and no request). */
-export async function signingStatus(env: Env, e: ElectionRow, tz: number, now: number) {
+/** What the team and the report show about signing. No email address and no code, ever: the people are "Signer 1", "Signer 2" in the order the Organizer wrote them. Null when signing is not in use (tables missing, or no rule and no request). */
+export async function signingStatus(env: Env, e: ElectionRow, tz: Tz, now: number) {
   if (!(await elSignTablesExist(env))) return null;
   const rule = await ruleOf(env, e.id);
   const live = await liveOf(env, e.id);
@@ -138,15 +139,15 @@ export async function signingStatus(env: Env, e: ElectionRow, tz: number, now: n
   const stateText = {
     mismatch: "Marked final, but the result is not the one that was signed. Do not rely on it; please tell the Organizer's support.",
     final: "Signed and final: the signatures reached the number needed and the result is declared.",
-    stale: "The result changed after the request was made, so the earlier signatures no longer count. The returning officer must type DECLARE again.",
-    expired: "The deadline has passed before enough signatures. The returning officer can type DECLARE again.",
-    cannot_reach: "Not enough people are left to reach the number needed. The returning officer can type DECLARE again.",
+    stale: "The result changed after the request was made, so the earlier signatures no longer count. The inspector of elections must type DECLARE again.",
+    expired: "The deadline has passed before enough signatures. The inspector of elections can type DECLARE again.",
+    cannot_reach: "Not enough people are left to reach the number needed. The inspector of elections can type DECLARE again.",
     open: EL.signWaiting,
   }[state];
   return {
     asked: true, requestId: live.id, rule: ruleView, state, stateText, final: live.status === "FINAL" && !mismatch, mismatch, stale, threshold: live.threshold, askedCount: live.signer_count,
     counts: { signed: signedN, declined: declinedN, waiting: waitingN, paused: lockedN }, signersCounted: stale ? 0 : signedN,
-    deadline: msToLocal(live.deadline_at, tz), deadlineAt: live.deadline_at, fingerprint: live.fingerprint, currentFingerprint: current, countNo: live.count_no,
+    deadline: msToLocal(live.deadline_at, tz), deadlineText: usWhen(live.deadline_at, tz), deadlineAt: live.deadline_at, fingerprint: live.fingerprint, currentFingerprint: current, countNo: live.count_no,
     signers: invs.map((v) => {
       const r = byPerson.get(v.person);
       const st = r ? (r.action === "sign" ? "signed" : "declined") : v.attempts >= v.max_attempts ? "paused" : pastDeadline ? "expired" : "waiting";
@@ -158,10 +159,10 @@ export async function signingStatus(env: Env, e: ElectionRow, tz: number, now: n
 export async function showSigning(ctx: StaffCtx, eid: string) {
   gate(ctx.env); need(ctx, "electView");
   const e = await getElection(ctx.env, ctx.society.id, eid, ctx.now);
-  return { signing: await signingStatus(ctx.env, e, ctx.society.tz_offset_min, ctx.now) };
+  return { signing: await signingStatus(ctx.env, e, tzOf(ctx.society), ctx.now) };
 }
 /** The `signing` part of the staff view and the report: present only when a rule or a request exists, so every older election keeps exactly the shape it had. */
-export async function signingPart(env: Env, e: ElectionRow, tz: number, now: number): Promise<{ signing?: NonNullable<Awaited<ReturnType<typeof signingStatus>>> }> {
+export async function signingPart(env: Env, e: ElectionRow, tz: Tz, now: number): Promise<{ signing?: NonNullable<Awaited<ReturnType<typeof signingStatus>>> }> {
   const s = await signingStatus(env, e, tz, now);
   return s ? { signing: s } : {};
 }
@@ -171,16 +172,16 @@ const composeMail = (society: SocietyRow, e: ElectionRow, threshold: number, cou
   subject: `Please confirm the result of the election: ${e.title}`.slice(0, 150),
   body: [
     "Hello,", "",
-    `The returning officer of the election "${e.title}" of ${society.name} asks for a confirmation of the declared result.`,
+    `The inspector of elections of the election "${e.title}" of ${society.name} asks for a confirmation of the declared result.`,
     `${threshold} of ${count} people are asked to sign. The result is shown on the page before signing.`, "",
     `Personal link: ${link}`, `Six-digit code: ${code}`, "",
-    `Open the link, type the code and the e-mail ID this message came to, and choose to sign or to decline with a reason. The link works once, until ${new Date(deadline).toISOString().slice(0, 16).replace("T", " ")} (UTC).`,
+    `Open the link, type the code and the email address this message came to, and choose to sign or to decline with a reason. The link works once, until ${usWhen(deadline, tzOf(society))}.`,
     "Please do not forward this message: the link and the code are only for the person it was sent to. If it was not expected, it can be ignored.", "",
     MSG.signConfirmWords,
   ].join("\n"),
 });
 
-/** Called by DECLARE (src/elections-count.ts) once every existing check has passed and the election has a signing rule. The returning officer typed DECLARE; the signers are asked; the result is declared only when enough of them confirm. */
+/** Called by DECLARE (src/elections-count.ts) once every existing check has passed and the election has a signing rule. The inspector of elections typed DECLARE; the signers are asked; the result is declared only when enough of them confirm. */
 export async function askForDeclaration(env: Env, now: number, society: SocietyRow, actor: { role: ActorRole; email: string }, e: ElectionRow, origin: string) {
   const rule = await ruleOf(env, e.id);
   if (!rule) throw new HttpError(409, EL.signNotReady, "not_ready");
@@ -189,11 +190,11 @@ export async function askForDeclaration(env: Env, now: number, society: SocietyR
   const live = await liveOf(env, e.id);
   if (live?.status === "FINAL") throw new HttpError(409, EL.declared, "declared");
   if (live) {
-    const st = (await signingStatus(env, e, society.tz_offset_min, now)) as { rows?: number; stale?: boolean; state?: string } | null;
+    const st = (await signingStatus(env, e, tzOf(society), now)) as { rows?: number; stale?: boolean; state?: string } | null;
     const free = !st || st.rows === 0 || st.stale || st.state === "expired" || st.state === "cannot_reach";
     if (!free) throw new HttpError(409, EL.signAlreadyAsked, "already_asked");
   }
-  await rateLimit(env, `sign-ask:${society.id}`, 6, HOUR, now); // the free e-mail allowance is small: a burst of asks cannot use it up
+  await rateLimit(env, `sign-ask:${society.id}`, 6, HOUR, now); // the free email allowance is small: a burst of asks cannot use it up
   const signers = JSON.parse(rule.signers_json) as string[];
   const dl = now + rule.window_hours * HOUR;
   if (dl < now + MIN_TTL) throw new HttpError(400, EL.signRuleHours, "bad_hours");
@@ -211,7 +212,7 @@ export async function askForDeclaration(env: Env, now: number, society: SocietyR
       .bind(rq.id, society.id, e.id, result.countNo, rq.title, rq.docFingerprint, result.version, rq.threshold, signers.length, dl, rq.headHash, pid, now),
     ...col.invitations.map((v, i) => db.prepare("INSERT INTO el_sign_invitations (token_hash, request_id, society_id, seq, person, code_salt, code_hash, expires_at, attempts, max_attempts, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'pending')")
       .bind(v.tokenHash, rq.id, society.id, i + 1, v.person, v.codeSalt, v.codeHash, v.expiresAt, v.maxAttempts)),
-    eventStmt(env, society.id, e.id, now, "election.sign_asked", "returning officer", `The returning officer asked ${signers.length} people to confirm the result by e-mail code; ${rq.threshold} are needed before it is declared.`),
+    eventStmt(env, society.id, e.id, now, "election.sign_asked", "inspector of elections", `The inspector of elections asked ${signers.length} people to confirm the result by email code; ${rq.threshold} are needed before it is declared.`),
   ];
   try {
     await commit(env, society.id, stmts, "election.sign_asked", { pid, role: actor.role },
@@ -227,13 +228,13 @@ export async function askForDeclaration(env: Env, now: number, society: SocietyR
     try { await sendMail(env, msg.to, mail.subject, mail.body, "sign-invite", now); } catch { notSent++; }
   }
   const e2 = await getElection(env, society.id, e.id, now);
-  return { declared: false, text: EL.signAsked, signing: await signingStatus(env, e2, society.tz_offset_min, now), mailed: signers.length - notSent, notMailed: notSent, ...(notSent ? { notice: EL.signMailTrouble } : {}), replacedEarlier: !!live };
+  return { declared: false, text: EL.signAsked, signing: await signingStatus(env, e2, tzOf(society), now), mailed: signers.length - notSent, notMailed: notSent, ...(notSent ? { notice: EL.signMailTrouble } : {}), replacedEarlier: !!live };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the signers (no sign-in: the link and the code are the proof)
 type Reply = { body: Record<string, unknown>; status: number; headers: Record<string, string> };
 
-/** A signer answers with the link token, the 6-digit code and the e-mail ID the link was made for. Wrong tries are limited per link (5, counted before the code is looked at) and per address. */
+/** A signer answers with the link token, the 6-digit code and the email address the link was made for. Wrong tries are limited per link (5, counted before the code is looked at) and per address. */
 export async function answer(env: Env, society: SocietyRow, eid: string, action: "sign" | "decline", raw: unknown, ip: string, now: number): Promise<Reply> {
   gate(env);
   if (society.erased_at) throw new HttpError(410, EL.erased, "erased");
@@ -276,8 +277,8 @@ export async function answer(env: Env, society: SocietyRow, eid: string, action:
   return { body: { ok: true, action, status: out.status, final, text: action === "decline" ? MSG.signDeclined : final ? "Thank you. The confirmation was recorded, and with it the result is now declared and final." : MSG.signSigned, words: MSG.signConfirmWords }, status: 200, headers: NO_STORE };
 }
 
-/** What a signer's page may fetch with the link token alone (no code, no e-mail ID): the declared result to be signed, and only while the link can still be used. The same choice as for meetings (docs/ELECTIONS.md).
- *  It shows the declared totals, ties, candidates and turnout and nothing else: no ballot, no register line, no receipt, no other signer, no e-mail ID. It never changes anything, never counts as a try at the code, answers the same for a link of another list or election as for no link, is limited per address, and is never cached. */
+/** What a signer's page may fetch with the link token alone (no code, no email address): the declared result to be signed, and only while the link can still be used. The same choice as for meetings (docs/ELECTIONS.md).
+ *  It shows the declared totals, ties, candidates and turnout and nothing else: no ballot, no register line, no receipt, no other signer, no email address. It never changes anything, never counts as a try at the code, answers the same for a link of another list or election as for no link, is limited per address, and is never cached. */
 export async function showToSigner(env: Env, society: SocietyRow, eid: string, raw: unknown, ip: string, now: number): Promise<Reply> {
   gate(env);
   if (society.erased_at) throw new HttpError(410, EL.erased, "erased");
@@ -304,7 +305,7 @@ export async function showToSigner(env: Env, society: SocietyRow, eid: string, r
   if (!(await countedOk(env, e))) return only("not_counted", EL.signViewNotCounted);
   const { id: _id, ...election } = cur.doc.election; // the election's own id is the address of the page; everything else is exactly what the fingerprint covers
   return {
-    body: { state: "open", text: MSG.signViewOpen, words: MSG.signConfirmWords, result: { kind: cur.doc.kind, version: cur.doc.version, election, count: cur.doc.count, turnout: cur.doc.turnout, posts: cur.doc.posts, candidates: cur.doc.candidates, totals: cur.doc.totals }, fingerprint: cur.fingerprint, deadline: msToLocal(rq.deadline_at, society.tz_offset_min) },
+    body: { state: "open", text: MSG.signViewOpen, words: MSG.signConfirmWords, result: { kind: cur.doc.kind, version: cur.doc.version, election, count: cur.doc.count, turnout: cur.doc.turnout, posts: cur.doc.posts, candidates: cur.doc.candidates, totals: cur.doc.totals }, fingerprint: cur.fingerprint, deadline: msToLocal(rq.deadline_at, tzOf(society)), deadlineText: usWhen(rq.deadline_at, tzOf(society)) },
     status: 200, headers: NO_STORE,
   };
 }

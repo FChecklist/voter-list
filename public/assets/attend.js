@@ -1,4 +1,4 @@
-// Attendance: the voter's page, /attend/<link>. Sign in with the e-mail code, see the open sessions, mark present in an online session.
+// Attendance: the voter's page, /attend/<link>. Sign in with the email code, see the open sessions, mark present in an online session.
 // Plain page, no framework. Every value goes in as text (no innerHTML). The server decides who may mark; this page only shows its answer.
 (function () {
   const { el, api, toast, fail } = window.VL;
@@ -45,16 +45,16 @@
     if (!S.codeSent) {
       const email = el("input", { id: "em", type: "email", autocomplete: "email", inputmode: "email", required: true, value: S.email, placeholder: "name@example.com" });
       const btn = el("button", { class: "btn brass big", type: "submit" }, "Send a code"); const cap = window.VL.captcha();
-      return [el("p", { class: "muted" }, "We will e-mail a 6-digit code. There is no password."),
+      return [el("p", { class: "muted" }, "We will email a 6-digit code. There is no password."),
         el("form", { on: { submit: async (e) => { e.preventDefault(); err.clear(); S.email = email.value.trim(); await window.VL.busy(btn, async () => { try { await api("POST", A("/start"), { email: S.email, turnstileToken: cap.token() }); S.codeSent = true; draw(); devHint(); } catch (x) { err.show(x.message); cap.reset(); } }); } } },
-          el("label", { for: "em" }, "E-mail ID"), email, cap.node, err, el("div", { class: "row" }, btn))];
+          el("label", { for: "em" }, "Email address"), email, cap.node, err, el("div", { class: "row" }, btn))];
     }
     const code = el("input", { id: "cd", class: "codebox", type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "14", required: true, placeholder: "000000" });
     const btn = el("button", { class: "btn brass big", type: "submit" }, "Continue");
     return [el("p", {}, "A 6-digit code is on its way to ", el("b", {}, maskMail(S.email)), ". It works for 10 minutes."), el("p", { id: "devhint", class: "note hidden" }),
       el("form", { on: { submit: async (e) => { e.preventDefault(); err.clear(); await window.VL.busy(btn, async () => { try { await api("POST", A("/verify"), { email: S.email, code: code.value }); S.codeSent = false; await load(); } catch (x) { err.show(x.message); code.focus(); } }); } } },
         el("label", { for: "cd" }, "The code"), code, err,
-        el("div", { class: "row" }, btn, el("button", { class: "btn ghost", type: "button", on: { click: () => { S.codeSent = false; draw(); } } }, "Use a different e-mail ID")))];
+        el("div", { class: "row" }, btn, el("button", { class: "btn ghost", type: "button", on: { click: () => { S.codeSent = false; draw(); } } }, "Use a different email address")))];
   }
   async function devHint() {
     if (!/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return;
@@ -63,7 +63,7 @@
 
   function sessionsBody() {
     const open = S.pub.sessions.filter((s) => s.status === "open");
-    if (!S.me.rows.length) return [el("p", { class: "note bad" }, "This e-mail ID is not on the list.")];
+    if (!S.me.rows.length) return [el("p", { class: "note bad" }, "This email address is not on the list.")];
     if (!open.length) return [el("p", { class: "muted" }, "There is no open session now.")];
     return open.map((s) => session(s));
   }
@@ -71,7 +71,7 @@
   function session(s) {
     const err = window.VL.err();
     const many = S.me.rows.length > 1;
-    const which = many ? el("select", { id: "w" + s.id, "aria-label": "Flat / House / Member ID" }, S.me.rows.map((r) => el("option", { value: r.voterId }, r.unit))) : null;
+    const which = many ? el("select", { id: "w" + s.id, "aria-label": "Unit / House / Member ID" }, S.me.rows.map((r) => el("option", { value: r.voterId }, r.unit))) : null;
     const body = [el("h3", {}, s.title), el("p", { class: "small" }, window.VL.localTime(s.startsAt), s.place ? " | " + s.place : "", " | ", s.modeText)];
     if (s.mode !== "online") return el("section", { class: "card" }, body, el("p", { class: "note" }, "This session is not online. Please ask the Organizer or a co-organizer to mark present."));
     const btn = el("button", { class: "btn brass big", type: "button" }, "Mark present");
@@ -80,10 +80,10 @@
       try { await api("POST", A(`/attendance/${s.id}/here`), which ? { voterId: which.value } : {}); toast("Marked present."); S.pub = await api("GET", A("/attendance")); draw(); }
       catch (x) { if (x.code === "already_present") { toast("Already marked present."); } else err.show(x.message); }
     }));
-    // an e-mail ID counts as one person, so it can mark one person in a session even when it is on more than one flat: say so before the button, not only after a refusal
-    const rule = many ? el("p", { class: "note" }, "This e-mail ID is on more than one flat. It counts as one person, so it can mark one person present in each session. To mark someone else, please ask the Organizer or a co-organizer.") : null;
-    return el("section", { class: "card" }, body, which ? [el("label", { for: "w" + s.id }, "Flat / House / Member ID"), which] : null, rule, err, el("div", { class: "row" }, btn),
-      el("p", { class: "tiny muted" }, "By pressing Mark present, this e-mail ID is recorded as present under the ", terms(), "."));
+    // an email address counts as one person, so it can mark one person in a session even when it is on more than one flat: say so before the button, not only after a refusal
+    const rule = many ? el("p", { class: "note" }, "This email address is on more than one unit. It counts as one person, so it can mark one person present in each session. To mark someone else, please ask the Organizer or a co-organizer.") : null;
+    return el("section", { class: "card" }, body, which ? [el("label", { for: "w" + s.id }, "Unit / House / Member ID"), which] : null, rule, err, el("div", { class: "row" }, btn),
+      el("p", { class: "tiny muted" }, "By pressing Mark present, this email address is recorded as present under the ", terms(), "."));
   }
 
   load().catch(fail);

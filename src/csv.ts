@@ -4,7 +4,7 @@
 
 export const MAX_TEXT_BYTES = 3_000_000;
 /** The most characters of one cell that are kept. The rest is dropped while the cell is read, BEFORE anything cleans it, so no cleaner or scan ever sees more.
- *  Every value this service keeps is far shorter (ID 40, name 120, e-mail 120, mobile 20, reason 120); a longer one is still refused or flagged for being too long, because the cut leaves it above its limit. */
+ *  Every value this service keeps is far shorter (ID 40, name 120, email 120, mobile 20, reason 120); a longer one is still refused or flagged for being too long, because the cut leaves it above its limit. */
 export const MAX_CELL = 200;
 export const MAX_ROWS = 6000;
 /** The most cells in one row of a CSV or paste. A real sheet has 11 columns (a few more with notes); a row with more is refused instead of being read cell by cell (3 million commas are 3 million cells). */

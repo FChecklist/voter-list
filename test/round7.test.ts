@@ -6,7 +6,7 @@ const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
 
 describe("masks: the public sees only what the owner allowed", () => {
-  test("public list, CSV and proof show last 4 digits of the mobile and last 4 characters of the e-mail, and nothing else", async () => {
+  test("public list, CSV and proof show last 4 digits of the phone and last 4 characters of the email, and nothing else", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
     await enrolVoter(h, slug, "somebody.private@sample.example");
     await h.call("POST", `/api/lists/${sid}/records/decide`, { items: await waiting(h, sid, jar), decision: "approve" }, jar);
@@ -63,7 +63,7 @@ describe("language switch: Hindi first, more languages are just more files", () 
   test("the Hindi file has words and patterns, and every step title of the voter page is translated", () => {
     const hi = load(); expect(hi.name).toBeTruthy();
     const voterJs = readFileSync("public/assets/voter.js", "utf8");
-    for (const title of ["Step 1. Sign in", "Step 2. Tell us who you are", "Step 3. Check and send", "Step 4. Information", "Step 5. Documents", "Step 6. Where things stand", "Step 7. The public list", "Send me a code", "E-mail ID"]) {
+    for (const title of ["Step 1. Sign in", "Step 2. Tell us who you are", "Step 3. Check and send", "Step 4. Information", "Step 5. Documents", "Step 6. Where things stand", "Step 7. The public list", "Send me a code", "Email address"]) {
       expect(voterJs).toContain(title); expect(hi.words[title]).toBeTruthy();
     }
     const p = hi.patterns.find(([re]: [RegExp]) => re.test("A-101, Tenant")); expect(p[1]("A-101", "Tenant")).toContain("किरायेदार");
@@ -150,9 +150,9 @@ describe("audit round 8 fixes", () => {
   test("M2: the real Step 7 sentences are translated, and every plain sentence in the voter page has a Hindi line", () => {
     const hi = hiLoad();
     const mk = (s: string, re: RegExp) => { const p = hi.patterns.find(([r]: [RegExp]) => r.test(s)); expect(p).toBeTruthy(); expect(s).toMatch(re); };
-    for (const s of ["Final list for Annual General Meeting 2026, frozen at the cut-off of 12 Nov 2026, 10:00. It cannot change.", "16 people in 14 flats. Fingerprint", "1 person. Fingerprint", "Provisional list 2, published 12 Nov. It may still change.", "Final list 3 for AGM, frozen 12 Nov 2026"]) mk(s, /./);
-    for (const s of ["No", "Yes", "Cancel", "Reason:", "What happens next.", ". Names, mobile numbers and e-mail IDs are masked.", "Mobile", "E-mail ID"]) expect(has(hi, s)).toBe(true);
-    const skip = new Set(["Test mode: the code is", "Ra**** Sh****", "Change:"]); // the last is a prefix of an aria-label, translated by a pattern
+    for (const s of ["Final list for annual meeting 2026, frozen at the cutoff of 12 Nov 2026, 10:00. It cannot change.", "16 people in 14 units. Fingerprint", "1 person. Fingerprint", "Provisional list 2, published 12 Nov. It may still change.", "Final list 3 for AGM, frozen 12 Nov 2026"]) mk(s, /./);
+    for (const s of ["No", "Yes", "Cancel", "Reason:", "What happens next.", ". Names, phone numbers and email addresses are masked.", "Phone", "Email address"]) expect(has(hi, s)).toBe(true);
+    const skip = new Set(["Test mode: the code is", "Ra**** Sh****", "Change:", "Sale Deed or Share Certificate", "Allotment or Possession Letter", "Rent Agreement", "Society ID", "Registration Paper"]); // the five stored document types are database values, never shown as written (VL.docLabel shows their US names, which do have Hindi lines) // the last is a prefix of an aria-label, translated by a pattern
     const miss: string[] = [];
     for (const f of ["voter.js", "ui.js", "steps.js"]) for (const m of readFileSync("public/assets/" + f, "utf8").matchAll(/"((?:[^"\\\n]|\\.)*)"/g)) {
       const s = m[1]!; if (!/^[A-Z][a-z]+[^"]*[ ]/.test(s) || s.length < 8 || /[{}<>=;]/.test(s) || skip.has(s.trim()) || s.startsWith("By pressing the button below") || s === "Terms and Conditions") continue; // owner order 25 Nov 2026: no Hindi consent lines (the consent notice stays in English)
@@ -177,7 +177,7 @@ describe("audit round 9 fixes", () => {
     expect((await h.call("POST", `/api/v/${slug}/records/${a.rec.id}/withdraw`, {}, a.jar)).status).toBe(200);
     const b = await enrolVoter(h, slug, "again@sample.example", { unit: "R-1" }); // the same person comes back
     await h.call("POST", `/api/lists/${sid}/records/decide`, { items: await waiting(h, sid, jar), decision: "approve" }, jar);
-    expect((await h.call("POST", `/api/lists/${sid}/records/remove`, { ids: [b.rec.id], reason: "sold the flat" }, jar)).status).toBe(200);
+    expect((await h.call("POST", `/api/lists/${sid}/records/remove`, { ids: [b.rec.id], reason: "sold the unit" }, jar)).status).toBe(200);
     h.clock.now += 45 * 86_400_000; const { purgeStale } = await import("../src/auth"); await purgeStale(h.env, h.clock.now);
     expect(h.raw.query("SELECT COUNT(*) AS n FROM voters WHERE email = 'again@sample.example'").get()).toEqual({ n: 1 });
   });
@@ -217,7 +217,7 @@ describe("audit round 10 fixes", () => {
   const { readFileSync } = require("node:fs");
   const prod = (h: Awaited<ReturnType<typeof makeHarness>>, extra: Record<string, string> = {}) => { h.raw.query("DELETE FROM mail_outbox").run(); Object.assign(h.env, { TEST_MODE: "0", RESEND_API_KEY: "k", ORGANIZERS: "organizer@sample.example", ...extra }); };
 
-  test("M1: the purge always names the society, so it can use the history index", () => {
+  test("M1: the purge always names the association, so it can use the history index", () => {
     const t = readFileSync("src/auth.ts", "utf8"); const hits = [...t.matchAll(/e\.voter_id = /g)].length;
     expect(hits).toBeGreaterThan(0); expect([...t.matchAll(/e\.society_id = \w+\.society_id AND e\.voter_id = /g)].length).toBe(hits);
   });
@@ -263,7 +263,7 @@ describe("audit round 11 fixes", () => {
     const { purgeStale } = await import("../src/auth"); await purgeStale(h.env, h.clock.now + 90 * 86_400_000); // nothing to clear: no error
   });
 
-  test("L2: weights for many flats are saved with one read", async () => {
+  test("L2: weights for many units are saved with one read", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h, { extra: { weightMode: "unequal" } });
     await enrolVoter(h, slug, "w1@sample.example", { unit: "W-1" }); await enrolVoter(h, slug, "w2@sample.example", { unit: "W-2" });
     const r = await h.call("PUT", `/api/lists/${sid}/weights`, { items: [{ unit: "W-1", weight: "2" }, { unit: "W-2", weight: "1.5" }, { unit: "W-9", weight: "1" }] }, jar);
@@ -271,7 +271,7 @@ describe("audit round 11 fixes", () => {
     expect(h.raw.query("SELECT weight_milli FROM voters WHERE email = 'w1@sample.example'").get()).toEqual({ weight_milli: 2000 });
   });
 
-  test("L3: a flat that hides a phone number in spaced digits is refused", async () => {
+  test("L3: a unit that hides a phone number in spaced digits is refused", async () => {
     const h = await makeHarness(); const { slug } = await newList(h); const jar = await h.member(slug, "d@sample.example");
     for (const unit of ["9 8 7 6 5 4 3 2 1 0", "9-8-7-6-5-4-3-2-1-0", "98765.43210", "12/34/5678 9012"]) {
       expect((await h.call("POST", `/api/v/${slug}/records`, { unit, name: "Asha Sample", capacity: "Owner", mobile: "9000000101" }, jar)).status).toBe(400);
@@ -309,9 +309,9 @@ describe("audit round 12 fixes", () => {
 });
 
 describe("audit round 13 fixes", () => {
-  test("M1: a phone number in the Flat column is not imported, and a stored one never reaches the public list", async () => {
+  test("M1: a phone number in the Unit column is not imported, and a stored one never reaches the public list", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
-    const text = "Flat,Name,Email,Mobile,Role\nA-5,Asha Sample,ok@sample.example,9000000105,Owner\n9876543210,Bina Sample,shift@sample.example,9000000106,Owner\n";
+    const text = "Unit,Name,Email,Phone,Role\nA-5,Asha Sample,ok@sample.example,9000000105,Owner\n9876543210,Bina Sample,shift@sample.example,9000000106,Owner\n";
     const r = await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text }, jar);
     expect(r.status).toBe(200); expect(r.json.added).toBe(1); expect(r.json.skipped.badUnit).toBe(1);
     // a record that got a phone-like unit some other way is masked when the list is made
@@ -339,7 +339,7 @@ describe("audit round 13 fixes", () => {
 });
 
 describe("audit round 14 fixes", () => {
-  test("M1: a Host's flat checks show masked names, with nothing opened", async () => {
+  test("M1: a Host's unit checks show masked names, with nothing opened", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
     await enrolVoter(h, slug, "a1@sample.example", { unit: "C-9", name: "Rajesh Kumar Sharma" }); await enrolVoter(h, slug, "a2@sample.example", { unit: "C-9", name: "Sunita Sharma Verma" });
     await h.call("POST", `/api/lists/${sid}/records/decide`, { items: await waiting(h, sid, jar), decision: "approve" }, jar);
@@ -349,7 +349,7 @@ describe("audit round 14 fixes", () => {
     expect((await h.call("GET", `/api/lists/${sid}/checks`, undefined, jar)).text).toContain("Rajesh Kumar Sharma"); // the Organizer sees names
   });
 
-  test("L1: a masked flat cannot be found by typing digits in the public search", async () => {
+  test("L1: a masked unit cannot be found by typing digits in the public search", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
     const v = await enrolVoter(h, slug, "p@sample.example", { unit: "P-7" }); await enrolVoter(h, slug, "q@sample.example", { unit: "9-1", name: "Other Person" });
     h.raw.query("UPDATE voters SET unit = '9876543211', unit_key = '9876543211' WHERE id = ?").run(v.rec.id);
@@ -359,9 +359,9 @@ describe("audit round 14 fixes", () => {
     expect((await h.call("GET", `/api/v/${slug}/list?unit=91`)).json.total).toBe(1); // ordinary flats are found as before
   });
 
-  test("L2: an upload skips a flat the voter could not confirm", async () => {
+  test("L2: an upload skips a unit the voter could not confirm", async () => {
     const h = await makeHarness(); const { jar, sid } = await newList(h);
-    const text = `Flat,Name,Email,Mobile,Role\nA-5,Asha Sample,ok@sample.example,9000000105,Owner\n${"X".repeat(60)},Bina Sample,b@sample.example,9000000106,Owner\n<B>X</B>,Chetan Sample,c@sample.example,9000000107,Owner\n`;
+    const text = `Unit,Name,Email,Phone,Role\nA-5,Asha Sample,ok@sample.example,9000000105,Owner\n${"X".repeat(60)},Bina Sample,b@sample.example,9000000106,Owner\n<B>X</B>,Chetan Sample,c@sample.example,9000000107,Owner\n`;
     const r = await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text }, jar);
     expect(r.json.added).toBe(1); expect(r.json.skipped.badUnit).toBe(2);
   });
@@ -370,7 +370,7 @@ describe("audit round 14 fixes", () => {
 describe("audit round 15 fixes", () => {
   test("L1: a Host's check of a sheet is noted in the log (counts only)", async () => {
     const h = await makeHarness(); const { sid } = await newList(h); const host = await h.staff(PERM);
-    const text = "Flat,Name,Email,Mobile,Role\nA-5,Asha Sample,ok@sample.example,9000000105,Owner\n";
+    const text = "Unit,Name,Email,Phone,Role\nA-5,Asha Sample,ok@sample.example,9000000105,Owner\n";
     const r = await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text, dryRun: true }, host);
     expect(r.status).toBe(200);
     const kinds = ((await h.call("GET", `/api/lists/${sid}/audit`, undefined, (await h.staff("organizer@sample.example")))).json.entries as any[]).map((e) => e.entry.type);

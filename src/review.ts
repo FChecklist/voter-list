@@ -9,7 +9,7 @@ import { noContactDetails } from "./lists";
 import { chooseReason } from "./reasons";
 import { allowedCapacities, checkOwned, docView, mailNote, mutation, MUT, snapshot, type Patch } from "./records";
 import { need, onList, seesFull, viewVoter, type StaffCtx, type VoterRow } from "./store";
-import { cleanEmail, parseDate, parseWeight, squeeze, stripPadding, unitKey } from "./text";
+import { dateExample, cleanEmail, parseDate, parseWeight, squeeze, stripPadding, unitKey } from "./text";
 import { fromB64url } from "./vendor/crypto";
 import { maskEmail, maskName } from "./vendor/masking";
 
@@ -27,7 +27,7 @@ export async function listRecords(ctx: StaffCtx, o: { status?: string | null; q?
   const where = ["society_id = ?", "status <> 'removed'"]; const binds: unknown[] = [ctx.society.id];
   if (o.status && o.status !== "all") { if (!["invited", "draft", "submitted", "approved", "sent_back"].includes(o.status)) throw new HttpError(400, "Unknown status."); where.push("status = ?"); binds.push(o.status); }
   const q = (o.q ?? "").trim().toLowerCase().slice(0, 60);
-  if (q) { // a Host can look a flat up, but cannot search people by name, mobile or e-mail ID
+  if (q) { // a Host can look a flat up, but cannot search people by name, mobile or email address
     const like = "%" + q.replace(/[\\%_]/g, (m) => "\\" + m) + "%";
     if (full) { where.push("(lower(unit) LIKE ? ESCAPE '\\' OR lower(name) LIKE ? ESCAPE '\\' OR lower(email) LIKE ? ESCAPE '\\')"); binds.push(like, like, like); }
     else { where.push("lower(unit) LIKE ? ESCAPE '\\'"); binds.push(like); }
@@ -147,7 +147,7 @@ export async function staffEdit(ctx: StaffCtx, id: string, input: StaffPatch, ra
     const { unit, unitKey: uk, owned } = checkOwned(ctx.society, input, v);
     if (uk !== v.unit_key && ctx.role !== "organizer" && v.is_voter === null && await ctx.env.DB.prepare("SELECT 1 AS x FROM att_marks WHERE society_id = ? AND voter_id = ? LIMIT 1").bind(ctx.society.id, v.id).first()) throw new HttpError(403, MOVE_MARKED, "forbidden");
     if (uk !== v.unit_key) moveGuard = ctx.role !== "organizer" && v.is_voter === null;
-    if (uk !== v.unit_key && v.is_voter !== null && ctx.role !== "organizer") throw new HttpError(403, "The Organizer has chosen whether this person may vote in this flat, so only the Organizer can move them to another flat.", "forbidden");
+    if (uk !== v.unit_key && v.is_voter !== null && ctx.role !== "organizer") throw new HttpError(403, "The Organizer has chosen whether this person may vote in this unit, so only the Organizer can move them to another unit.", "forbidden");
     if (unit !== v.unit) { patch.unit = unit; patch.unit_key = uk; if (uk !== v.unit_key && v.is_voter !== null) { patch.is_voter = null; Object.assign(patch, v.can_vote !== 0 ? NO_REASON : {}); fields.push("authorization"); } fields.push("unit"); }
     if (owned.name !== v.name) { patch.name = owned.name; fields.push("name"); }
     if (owned.mobile !== v.mobile) { patch.mobile = owned.mobile; fields.push("mobile"); }
@@ -155,7 +155,7 @@ export async function staffEdit(ctx: StaffCtx, id: string, input: StaffPatch, ra
     if (owned.proxyFor !== v.proxy_for) { patch.proxy_for = owned.proxyFor; fields.push("proxyFor"); }
   }
   if (input.weight !== undefined) {
-    if (ctx.society.weight_mode !== "unequal") throw new HttpError(409, "Vote weight is equal for every flat on this list. Choose unequal weight in Step 1 first.", "equal_weights");
+    if (ctx.society.weight_mode !== "unequal") throw new HttpError(409, "Vote weight is equal for every unit on this list. Choose unequal weight in Step 1 first.", "equal_weights");
     const w = input.weight === null || input.weight === "" ? null : parseWeight(String(input.weight));
     if (w === undefined) throw new HttpError(400, "Weight should be a positive number such as 1 or 2.5.");
     if (w !== v.weight_milli) { patch.weight_milli = w; fields.push("weight"); }
@@ -191,7 +191,7 @@ export async function staffEdit(ctx: StaffCtx, id: string, input: StaffPatch, ra
       }
     } else if (input.notAllowedReason !== undefined && !nowBlocked) throw new HttpError(400, "This person is allowed to vote, so there is no reason to give.", "reason_code");
   }
-  if (input.duesPaidOn !== undefined) { const d = input.duesPaidOn ? parseDate(String(input.duesPaidOn)) : null; if (input.duesPaidOn && !d) throw new HttpError(400, "Please give the date as 15/11/2026."); if (d !== v.dues_paid_on) { patch.dues_paid_on = d; fields.push("dues"); } }
+  if (input.duesPaidOn !== undefined) { const d = input.duesPaidOn ? parseDate(String(input.duesPaidOn), ctx.society.country) : null; if (input.duesPaidOn && !d) throw new HttpError(400, `Please give the date as ${dateExample(ctx.society.country)}.`); if (d !== v.dues_paid_on) { patch.dues_paid_on = d; fields.push("dues"); } }
   if (!fields.length) return { id, changed: [] as string[] };
   const m = mutation(ctx.env, ctx.now, v, patch, { kind: "corrected", actorEmail: ctx.email, actorRole: actorRole(ctx), reason });
   if (moveGuard && patch.unit_key !== undefined) m.stmts.unshift(guardMissing(ctx.env, MOVE_MARKED, "SELECT 1 FROM att_marks WHERE society_id = ? AND voter_id = ?", ctx.society.id, v.id)); // a mark that lands after the first read still stops the move
@@ -203,7 +203,7 @@ export async function staffEdit(ctx: StaffCtx, id: string, input: StaffPatch, ra
 export async function addRecord(ctx: StaffCtx, input: StaffPatch & { email?: string }) {
   need(ctx, "editRecords"); frozenCheck(ctx); closedCheck(ctx);
   if (String(input.email ?? "").trim().toLowerCase() === ctx.email) throw new HttpError(403, "A reviewer cannot add or approve their own record. Please ask another co-organizer or the Organizer.", "own_record");
-  const em = cleanEmail(String(input.email ?? "")); if (!em.ok) throw new HttpError(400, "Please type the voter's e-mail ID. It is how they will see their record.");
+  const em = cleanEmail(String(input.email ?? "")); if (!em.ok) throw new HttpError(400, "Please type the voter's email address. It is how they will see their record.");
   const { unit, unitKey: uk, owned } = checkOwned(ctx.society, input);
   const ex = await ctx.env.DB.prepare("SELECT * FROM voters WHERE society_id = ? AND unit_key = ? AND email = ?").bind(ctx.society.id, uk, em.value).first<VoterRow>();
   if (ex && ex.status !== "removed") throw new HttpError(409, "That voter already has a record for this home.", "exists");
@@ -262,7 +262,7 @@ export async function importRecords(ctx: StaffCtx, input: ImportInput) {
   const rights = rightsCheck(parsed, RIGHT_FIELDS.filter((f: RightField) => f !== "voter" || ctx.role === "organizer"));
   for (const r of parsed.rows) {
     if (!r.unitKey) { skipped.noUnit++; continue; }
-    if (looksPrivate(r.unit) || r.unit.length > 40 || !/^[A-Za-z0-9][A-Za-z0-9 \-\/.,#()]*$/.test(r.unit) || (r.unit.match(/[A-Za-z]{3,}/g) ?? []).length > 2) { skipped.badUnit++; continue; } // a phone number, e-mail ID or odd text in the Flat column (a shifted sheet): never brought in
+    if (looksPrivate(r.unit) || r.unit.length > 40 || !/^[A-Za-z0-9][A-Za-z0-9 \-\/.,#()]*$/.test(r.unit) || (r.unit.match(/[A-Za-z]{3,}/g) ?? []).length > 2) { skipped.badUnit++; continue; } // a phone number, email address or odd text in the Flat column (a shifted sheet): never brought in
     const em = cleanEmail(r.email); if (!em.ok) { skipped.noEmail++; continue; }
     if (!r.name.trim()) { skipped.noName++; continue; }
     if (r.capacity && !allowed.has(r.capacity)) { skipped.notAllowed++; continue; }
@@ -312,7 +312,7 @@ export async function chooseVoter(ctx: StaffCtx, rawUnit: string, voterId: strin
   const uk = unitKey(rawUnit);
   const rows = (await ctx.env.DB.prepare("SELECT * FROM voters WHERE society_id = ? AND unit_key = ? AND status <> 'removed'").bind(ctx.society.id, uk).all<VoterRow>()).results.filter((v) => onList(v));
   const chosen = rows.find((v) => v.id === voterId);
-  if (!chosen) throw new HttpError(404, "That person is not on the list for this flat.", "not_found");
+  if (!chosen) throw new HttpError(404, "That person is not on the list for this unit.", "not_found");
   const batch = uid("bat"); const stmts: D1Stmt[] = [];
   const want = authorized ? 1 : 0;
   // a lone person (no choice recorded) is authorized by default, so "authorize" changes nothing there
@@ -327,16 +327,16 @@ export async function chooseVoter(ctx: StaffCtx, rawUnit: string, voterId: strin
 
 export async function setWeights(ctx: StaffCtx, items: Array<{ unit: string; weight: string | number }>) {
   need(ctx, "weights"); frozenCheck(ctx);
-  if (ctx.society.weight_mode !== "unequal") throw new HttpError(409, "Vote weight is equal for every flat on this list. Choose unequal weight in Step 1 first.", "equal_weights");
-  if (!Array.isArray(items) || !items.length || items.length > MAX_BULK) throw new HttpError(400, `Please give 1 to ${MAX_BULK} flats at a time.`);
-  if (items.some((it) => !it || typeof it !== "object" || typeof it.unit !== "string" || !it.unit.trim())) throw new HttpError(400, "Each line needs a flat and a weight.");
+  if (ctx.society.weight_mode !== "unequal") throw new HttpError(409, "Vote weight is equal for every unit on this list. Choose unequal weight in Step 1 first.", "equal_weights");
+  if (!Array.isArray(items) || !items.length || items.length > MAX_BULK) throw new HttpError(400, `Please give 1 to ${MAX_BULK} units at a time.`);
+  if (items.some((it) => !it || typeof it !== "object" || typeof it.unit !== "string" || !it.unit.trim())) throw new HttpError(400, "Each line needs a unit and a weight.");
   const batch = uid("bat"); const stmts: D1Stmt[] = []; let n = 0;
   const keys = [...new Set(items.map((it) => unitKey(String(it.unit))))];
   const all = (await ctx.env.DB.prepare(`SELECT * FROM voters WHERE society_id = ? AND status <> 'removed' AND unit_key IN (${ph(keys.length)})`).bind(ctx.society.id, ...keys).all<VoterRow>()).results; // one read for every flat
   const seen = new Set<string>();
   for (const it of items) {
     const w = parseWeight(String(it.weight)); if (!w) throw new HttpError(400, "Weight should be a positive number such as 1 or 2.5.");
-    const uk = unitKey(String(it.unit)); if (seen.has(uk)) throw new HttpError(400, "A flat appears twice in this list. Please give each flat once."); seen.add(uk);
+    const uk = unitKey(String(it.unit)); if (seen.has(uk)) throw new HttpError(400, "A unit appears twice in this list. Please give each unit once."); seen.add(uk);
     const rows = all.filter((v) => v.unit_key === unitKey(String(it.unit)));
     for (const v of rows) if (v.weight_milli !== w) { stmts.push(...mutation(ctx.env, ctx.now, v, { weight_milli: w }, { kind: "weight", actorEmail: ctx.email, actorRole: actorRole(ctx), batch }).stmts); n++; }
   }

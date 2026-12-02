@@ -62,20 +62,20 @@ export function runChecks(rows: ListRow[], s: Settings): CheckReport {
   const nonEmpty = rows.filter((r) => r.unitKey);
 
   if (!rows.length) add({ code: "E_EMPTY_LIST", severity: "error", unit: "", rowIds: [], message: "The list has no people yet. Share the voter link, or upload a list, and approve at least one record first." });
-  if (s.duesEnabled && !s.duesCutoff) add({ code: "E_DUES_CUTOFF_MISSING", severity: "error", unit: "", rowIds: [], message: "The dues check is on but no cut-off date is chosen.", hint: "Pick the cut-off date, or switch the dues check off." });
+  if (s.duesEnabled && !s.duesCutoff) add({ code: "E_DUES_CUTOFF_MISSING", severity: "error", unit: "", rowIds: [], message: "The dues check is on but no cutoff date is chosen.", hint: "Pick the cutoff date, or switch the dues check off." });
 
   // ---- row level
   const seenDup = new Map<string, number>();
   for (const r of rows) {
     const here = r.unit ? `Unit ${r.unit}` : `Row ${r.rowNo}`;
-    if (!r.unitKey) { add({ code: "E_EMPTY_UNIT", severity: "error", unit: "", rowIds: [r.id], message: `Row ${r.rowNo}${r.name ? " (" + shortName(r.name) + ")" : ""} has no Flat / House / Member ID.`, hint: "Type the ID, or delete the row." }); continue; }
+    if (!r.unitKey) { add({ code: "E_EMPTY_UNIT", severity: "error", unit: "", rowIds: [r.id], message: `Row ${r.rowNo}${r.name ? " (" + shortName(r.name) + ")" : ""} has no Unit / House / Member ID.`, hint: "Type the ID, or delete the row." }); continue; }
     if (!r.name.trim()) add({ code: "E_NAME_MISSING", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the name is missing.` });
     const m = cleanMobile(r.mobile, s.country);
-    if (!r.mobile.trim()) add({ code: "E_MOBILE_MISSING", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the mobile number is missing.` });
-    else if (!m.ok) add({ code: "E_MOBILE_BAD", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the mobile number does not look right.`, hint: m.problem });
+    if (!r.mobile.trim()) add({ code: "E_MOBILE_MISSING", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the phone number is missing.` });
+    else if (!m.ok) add({ code: "E_MOBILE_BAD", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the phone number does not look right.`, hint: m.problem });
     const e = cleanEmail(r.email);
-    if (!r.email.trim()) add({ code: "E_EMAIL_MISSING", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the e-mail ID is missing.` });
-    else if (!e.ok) add({ code: "E_EMAIL_BAD", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the e-mail ID does not look right.`, hint: e.problem });
+    if (!r.email.trim()) add({ code: "E_EMAIL_MISSING", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the email address is missing.` });
+    else if (!e.ok) add({ code: "E_EMAIL_BAD", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the email address does not look right.`, hint: e.problem });
     if (!r.capacity) add({ code: "E_CAPACITY_BAD", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the capacity is blank. Choose ${capLabel("Owner")}, Co-owner, Tenant or Member.`, hint: "The voting rule needs to know who this person is." });
     const dk = dupKey(r);
     if (seenDup.has(dk)) add({ code: "E_DUP_ROW", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: this line repeats row ${seenDup.get(dk)} exactly.`, hint: "Delete the repeated line.", fix: { type: "remove_rows", rowIds: [r.id] } });
@@ -92,7 +92,7 @@ export function runChecks(rows: ListRow[], s: Settings): CheckReport {
     // the checks never insist on one voter per flat. A lone person is authorized unless the Organizer said no; where several people share a flat, nobody is authorized until the Organizer says so.
     const authorized = (r: ListRow) => r.isVoter === true || (r.isVoter === null && rs.length === 1);
     const vs = rs.filter(authorized);
-    if (!vs.length) add({ code: "W_NO_VOTER", severity: "warning", unit, rowIds: rs.map((r) => r.id), message: rs.length === 1 ? `Flat ${unit}: its only person is not authorized to vote, so nobody votes for this flat.` : `Flat ${unit} has ${rs.length} people and none is authorized to vote yet, so nobody votes for this flat.`, hint: "The Organizer chooses who may vote for this flat; leave it if nobody from it should." });
+    if (!vs.length) add({ code: "W_NO_VOTER", severity: "warning", unit, rowIds: rs.map((r) => r.id), message: rs.length === 1 ? `Unit ${unit}: its only person is not authorized to vote, so nobody votes for this unit.` : `Unit ${unit} has ${rs.length} people and none is authorized to vote yet, so nobody votes for this unit.`, hint: "The Organizer chooses who may vote for this unit; leave it if nobody from it should." });
 
     // weight of the unit
     let weight = EQUAL_WEIGHT;
@@ -101,7 +101,7 @@ export function runChecks(rows: ListRow[], s: Settings): CheckReport {
       if (given.length > 1) add({ code: "E_WEIGHT_CONFLICT", severity: "error", unit, rowIds: rs.map((r) => r.id), message: `Unit ${unit}: its lines carry different weights (${given.map(fmtMilli).join(", ")}). A unit has one weight.` });
       else if (given.length === 1) weight = given[0]!;
       else add({ code: "W_WEIGHT_DEFAULTED", severity: "warning", unit, rowIds: [rs[0]!.id], message: `Unit ${unit}: no weight was given, so it counts as 1.` });
-    } else if (given.some((w) => w !== EQUAL_WEIGHT)) add({ code: "W_WEIGHT_IGNORED", severity: "warning", unit, rowIds: rs.map((r) => r.id), message: `Unit ${unit} carries a weight other than 1, but the society chose equal weight, so it counts as 1.`, hint: "Choose 'Unequal' in Weightage if the weights should count." });
+    } else if (given.some((w) => w !== EQUAL_WEIGHT)) add({ code: "W_WEIGHT_IGNORED", severity: "warning", unit, rowIds: rs.map((r) => r.id), message: `Unit ${unit} carries a weight other than 1, but the association chose equal weight, so it counts as 1.`, hint: "Choose 'Unequal' in Weightage if the weights should count." });
 
     // rights, person by person (the weight and the dues date belong to the unit)
     const unitDues = rs.map((r) => r.duesPaidOn).filter(Boolean).sort().pop() ?? null;
@@ -109,7 +109,7 @@ export function runChecks(rows: ListRow[], s: Settings): CheckReport {
       let ok = true; const reasons: string[] = [];
       if (!v.canVote) { ok = false; reasons.push("set to not vote"); }
       if (v.capacity && !rule.capacities.includes(v.capacity)) {
-        if (v.canVote) add({ code: "E_VOTER_INELIGIBLE", severity: "error", unit, rowIds: [v.id], message: `Unit ${unit}: ${shortName(v.name) || "a person"} (${capLabel(v.capacity)}) is authorized to vote, and the rule "${rule.name}" does not allow that.`, hint: "Choose another person for this flat, remove this record, or change who may vote in Step 1." });
+        if (v.canVote) add({ code: "E_VOTER_INELIGIBLE", severity: "error", unit, rowIds: [v.id], message: `Unit ${unit}: ${shortName(v.name) || "a person"} (${capLabel(v.capacity)}) is authorized to vote, and the rule "${rule.name}" does not allow that.`, hint: "Choose another person for this unit, remove this record, or change who may vote in Step 1." });
         ok = false; reasons.push("rule");
       }
       let dues = true;
@@ -129,7 +129,7 @@ export function runChecks(rows: ListRow[], s: Settings): CheckReport {
         if (p.reasons.includes("rule")) parts.push({ kind: "rule", code: "", text: ruleReason(r.capacity) });
         if (p.reasons.includes("dues")) parts.push({ kind: "dues", code: "", text: DUES_REASON });
       }
-      if (missing) add({ code: "E_REASON_MISSING", severity: "error", unit, rowIds: [r.id], message: `Flat ${unit}: ${shortName(r.name) || "a person"} is marked not allowed to vote, but no reason is given.`, hint: "Please choose a reason (for example dues unpaid, tenant, or co-owner), or write another." });
+      if (missing) add({ code: "E_REASON_MISSING", severity: "error", unit, rowIds: [r.id], message: `Unit ${unit}: ${shortName(r.name) || "a person"} is marked not allowed to vote, but no reason is given.`, hint: "Please choose a reason (for example dues unpaid, tenant, or co-owner), or write another." });
       const allowed = !!p && p.canVote;
       return { rowId: r.id, allowed, kind: allowed ? "" : parts[0]!.kind, code: allowed ? "" : parts[0]!.code, reason: allowed ? "" : parts.map((x) => x.text).join("; "), publicReason: allowed ? "" : parts.filter((x) => publicOk(x.kind, x.code, mode)).map((x) => (mode === "all" ? x.text : x.plain ?? x.text)).join("; "), missing };
     });
@@ -141,7 +141,7 @@ export function runChecks(rows: ListRow[], s: Settings): CheckReport {
   // ---- across units (warnings)
   const mobileUnits = new Map<string, Set<string>>();
   for (const u of units) for (const p of u.voters) if (cleanMobile(p.row.mobile, s.country).ok) { const k = p.row.mobile; const a = mobileUnits.get(k) ?? new Set<string>(); a.add(u.unit); mobileUnits.set(k, a); }
-  for (const [mob, us] of mobileUnits) if (us.size > 1) add({ code: "W_SAME_MOBILE", severity: "warning", unit: [...us][0]!, rowIds: units.filter((u) => us.has(u.unit)).flatMap((u) => u.voters.filter((p) => p.row.mobile === mob).map((p) => p.row.id)), message: `The mobile number ending ${maskPhone(mob).slice(-4)} is the voter for ${us.size} units (${[...us].slice(0, 6).join(", ")}): one person would hold ${us.size} votes.`, hint: "Please confirm this is right." });
+  for (const [mob, us] of mobileUnits) if (us.size > 1) add({ code: "W_SAME_MOBILE", severity: "warning", unit: [...us][0]!, rowIds: units.filter((u) => us.has(u.unit)).flatMap((u) => u.voters.filter((p) => p.row.mobile === mob).map((p) => p.row.id)), message: `The phone number ending ${maskPhone(mob).slice(-4)} is the voter for ${us.size} units (${[...us].slice(0, 6).join(", ")}): one person would hold ${us.size} votes.`, hint: "Please confirm this is right." });
   const nameUnits = new Map<string, Set<string>>();
   for (const u of units) for (const p of u.voters) if (p.row.name.trim()) { const k = nameKey(p.row.name); const a = nameUnits.get(k) ?? new Set<string>(); a.add(u.unit); nameUnits.set(k, a); }
   for (const [nk, us] of nameUnits) if (us.size > 1) add({ code: "W_DUP_NAME", severity: "warning", unit: [...us][0]!, rowIds: units.filter((u) => us.has(u.unit)).flatMap((u) => u.voters.filter((p) => nameKey(p.row.name) === nk).map((p) => p.row.id)), message: `The same voter name appears for ${us.size} units (${[...us].slice(0, 6).join(", ")}). Different people can share a name; please glance at it.` });

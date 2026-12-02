@@ -60,7 +60,7 @@ export async function notice(w: World, jar: Jar = w.jar) { return w.h.call("POST
 export async function nominate(w: World, who: number, postIdx: number, extra: Record<string, unknown> = {}) {
   const others = Array.from({ length: w.voters }, (_, i) => i).filter((i) => i !== who);
   const jar = await asMember(w, emailOf(who));
-  return w.h.call("POST", voterUrl(w, "/nominations"), { postId: w.posts[postIdx]!.id, proposerEmail: emailOf(others[0]!), seconderEmail: emailOf(others[1]!), declaration: "I am willing to serve and I meet the rules.", statement: "I will serve the society honestly.", ...extra }, jar);
+  return w.h.call("POST", voterUrl(w, "/nominations"), { postId: w.posts[postIdx]!.id, proposerEmail: emailOf(others[0]!), seconderEmail: emailOf(others[1]!), declaration: "I am willing to serve and I meet the rules.", statement: "I will serve the association honestly.", ...extra }, jar);
 }
 
 // A sign-in is reused for a few simulated hours, as a real person's session would be (the code limit is 4 an hour).
@@ -79,7 +79,7 @@ export async function asMember(w: World, email: string): Promise<Jar> {
   const jar = await w.h.member(w.slug, email); m.set(email, { jar, at: w.h.clock.now }); return jar;
 }
 
-/** Notice, nominations from the plan, the returning officer accepts them all, the final list is published. Leaves the clock after the withdrawal time. */
+/** Notice, nominations from the plan, the inspector of elections accepts them all, the final list is published. Leaves the clock after the withdrawal time. */
 export async function toFinal(w: World, plan: PostPlan[] = DEFAULT_POSTS) {
   const { h } = w;
   expect((await notice(w)).status).toBe(200);

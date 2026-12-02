@@ -1,4 +1,4 @@
-// The whole journey through the real handler: one common link, e-mail + code, enrol, confirm, check (approve / not approved / resubmit),
+// The whole journey through the real handler: one common link, email + code, enrol, confirm, check (approve / not approved / resubmit),
 // draft publication, frozen publication at a cut-off, the public masked page and its proof.
 import { describe, expect, test } from "bun:test";
 import { TERMS_VERSION } from "../src/records";
@@ -29,7 +29,7 @@ describe("the list, the common link and the standing host", () => {
 });
 
 describe("the voter's journey", () => {
-  test("sign in with e-mail + six-digit code, enrol, confirm, see status", async () => {
+  test("sign in with email + six-digit code, enrol, confirm, see status", async () => {
     const h = await makeHarness(); const { slug } = await newList(h);
     const { jar, rec } = await enrolVoter(h, slug, "asha@sample.example");
     expect(rec.status).toBe("submitted");
@@ -100,10 +100,10 @@ describe("the check loop: approve, or not approved -> back with a reason -> resu
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
     const v = await enrolVoter(h, slug, "asha@sample.example");
     let w = await waiting(h, sid, jar);
-    const sb = await h.call("POST", `/api/lists/${sid}/records/decide`, { items: w, decision: "send_back", reason: "Please give the full name as on the sale deed." }, jar);
+    const sb = await h.call("POST", `/api/lists/${sid}/records/decide`, { items: w, decision: "send_back", reason: "Please give the full name as on the deed." }, jar);
     expect(sb.json.applied).toBe(1);
     let me = (await h.call("GET", `/api/v/${slug}/me`, undefined, v.jar)).json.records[0];
-    expect(me.status).toBe("sent_back"); expect(me.reason).toContain("sale deed");
+    expect(me.status).toBe("sent_back"); expect(me.reason).toContain("deed");
     // the voter fixes it and sends it again
     const fix = await h.call("PATCH", `/api/v/${slug}/records/${v.rec.id}`, { name: "Asha Kumari Sample" }, v.jar); expect(fix.status).toBe(200);
     expect(fix.json.status).toBe("sent_back");
@@ -117,7 +117,7 @@ describe("the check loop: approve, or not approved -> back with a reason -> resu
     expect(me.timeline.map((t: any) => t.what)).toEqual(["created", "confirmed", "sent_back", "edited", "resubmitted", "approved"]);
   });
 
-  test("a send-back needs a reason, and no phone number or e-mail ID in it", async () => {
+  test("a send-back needs a reason, and no phone number or email address in it", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
     await enrolVoter(h, slug, "asha@sample.example");
     const w = await waiting(h, sid, jar);
@@ -189,7 +189,7 @@ describe("publishing: draft first, then frozen at a date-and-time cut-off", () =
   test("frozen needs the cut-off, FREEZE typed, an acknowledgement of anything pending, and then it is immutable and signed", async () => {
     const { h, jar, sid, slug } = await approvedList();
     const stuck = await enrolVoter(h, slug, "late@sample.example", { unit: "Z-9", name: "Late Voter", mobile: "9000000199" }); void stuck;
-    const body = { eventName: "Annual General Meeting 2026", eventType: "meeting", confirm: "FREEZE" };
+    const body = { eventName: "Annual meeting 2026", eventType: "meeting", confirm: "FREEZE" };
     const noCut = await h.call("POST", `/api/lists/${sid}/publish/frozen`, body, jar);
     expect(noCut.status).toBe(409); expect(noCut.json.code).toBe("before_cutoff");
     const set = await h.call("PATCH", `/api/lists/${sid}`, { cutoff: "2026-11-15T18:00" }, jar); expect(set.status).toBe(200);
@@ -222,7 +222,7 @@ describe("publishing: draft first, then frozen at a date-and-time cut-off", () =
     expect(f.json.cutoffAt).toBe(h.clock.now);
   });
 
-  test("a flat may have several registered people; the Organizer authorizes any of them, and the system never forces one vote per flat", async () => {
+  test("a unit may have several registered people; the Organizer authorizes any of them, and the system never forces one vote per unit", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
     await enrolVoter(h, slug, "o@sample.example", { unit: "C-1", name: "Olga Owner", mobile: "9000000121" });
     await enrolVoter(h, slug, "co@sample.example", { unit: "C-1", name: "Ravi Coowner", capacity: "Co-owner", mobile: "9000000122" });

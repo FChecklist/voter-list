@@ -30,9 +30,9 @@ async function world(o: { n?: number; weights?: Record<string, string>; present?
   if (o.weights) need(await h.call("PUT", `/api/lists/${sid}/weights`, { items: Object.entries(o.weights).map(([unit, weight]) => ({ unit, weight })) }, jar), 200);
   need(await h.call("POST", `/api/lists/${sid}/publish/frozen`, { eventName: "General meeting", eventType: "meeting", confirm: "FREEZE", closeNow: true, ackWarnings: true, ackPending: true }, jar), 201);
   const base = `/api/lists/${sid}/meetings`;
-  need(await h.call("PUT", `${base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bye-law 12", adjournClause: "Meet again after seven days." }, jar), 200);
+  need(await h.call("PUT", `${base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bylaw 12", adjournClause: "Meet again after seven days." }, jar), 200);
   const aid = need(await h.call("POST", `/api/lists/${sid}/attendance/sessions`, { title: "Annual meeting", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person" }, jar), 201).session.id as string;
-  const m = need(await h.call("POST", base, { title: "Annual General Meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person", visibility: o.visibility ?? "private", ...(o.link === false ? {} : { attendanceSessionId: aid }) }, jar), 201).meeting;
+  const m = need(await h.call("POST", base, { title: "Annual meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person", visibility: o.visibility ?? "private", ...(o.link === false ? {} : { attendanceSessionId: aid }) }, jar), 201).meeting;
   const items: string[] = [];
   for (const it of [{ title: "Welcome", kind: "information", minutes: 5 }, { title: "Approve the budget", kind: "decision", minutes: 20 }, { title: "Approve the audit", kind: "decision", minutes: 10 }]) items.push(need(await h.call("POST", `${base}/${m.id}/agenda`, it, jar), 201).agenda.at(-1).id);
   need(await h.call("POST", `${base}/${m.id}/notice`, {}, jar), 201);
@@ -219,7 +219,7 @@ describe("opening needs the quorum, never a secret motion, and one open vote at 
     expect(count(w.h, "SELECT COUNT(*) AS n FROM mtg_votes")).toBe(0);
   });
 
-  test("a motion the bye-laws mark as a secret ballot is refused an open vote, and still takes a typed result by secret ballot", async () => {
+  test("a motion the bylaws mark as a secret ballot is refused an open vote, and still takes a typed result by secret ballot", async () => {
     const w = await world(); const x = await motionId(w, 1, { secretBallot: true });
     expect((await move(w, 1, { secretBallot: "yes" })).status).toBe(400);
     const r = await openV(w, x); expect(r.status).toBe(409); expect(r.json.code).toBe("secret_needed"); expect(r.json.error).toContain("secret ballot");
@@ -328,11 +328,11 @@ describe("closed, cancelled, postponed and adjourned meetings; a closed vote", (
   test("losing the quorum while the vote is open stops it being closed into a decision", async () => {
     const w = await world({ n: 4, present: ["asha", "bharat"] }); const x = await motionId(w);
     need(await openV(w, x), 201); need(await cast(w, x, "asha", "for"), 201);
-    need(await w.h.call("PUT", `${w.base}/rules/annual`, { noticeDays: 21, quorumPercent: 100, clause: "Bye-law 12" }, w.jar), 200); // the rule changes while the vote is open: 2 of 4 is no longer enough
+    need(await w.h.call("PUT", `${w.base}/rules/annual`, { noticeDays: 21, quorumPercent: 100, clause: "Bylaw 12" }, w.jar), 200); // the rule changes while the vote is open: 2 of 4 is no longer enough
     const r = await closeV(w, x); expect(r.status).toBe(409); expect(r.json.code).toBe("no_quorum");
     expect(count(w.h, "SELECT COUNT(*) AS n FROM mtg_results")).toBe(0);
     expect((w.h.raw.query("SELECT state FROM mtg_votes").get() as { state: string }).state).toBe("open");
-    need(await w.h.call("PUT", `${w.base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bye-law 12" }, w.jar), 200);
+    need(await w.h.call("PUT", `${w.base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bylaw 12" }, w.jar), 200);
     need(await closeV(w, x), 200);
   });
 });
@@ -352,7 +352,7 @@ describe("who may do what", () => {
     expect((await w.h.call("POST", murl(w, x), { choice: "for", understandsNotSecret: true }, {})).status).toBe(401);
     const other = await world({ n: 2 });
     expect((await w.h.call("POST", murl(w, x), { choice: "for", understandsNotSecret: true }, other.members.asha)).status).toBe(401);
-    // signed in with an e-mail ID that is not on the final list
+    // signed in with an email address that is not on the final list
     const stranger = await w.h.member(w.slug, "stranger@sample.example");
     const r = await w.h.call("POST", murl(w, x), { choice: "for", understandsNotSecret: true }, stranger);
     expect(r.status).toBe(403); expect(r.json.code).toBe("not_on_list");
@@ -373,7 +373,7 @@ describe("who may do what", () => {
     need(await w.h.call("POST", xurl(w, x, "/interests"), { voterId: w.v.chitra, note: "Owns the contractor" }, w.jar), 201);
     need(await openV(w, x), 201);
     expect((await cast(w, x, "chitra", "for")).json.code).toBe("interest");
-    // one e-mail ID (asha) stands for two homes on the final list
+    // one email address (asha) stands for two homes on the final list
     const view = need(await w.h.call("GET", murl(w, x), undefined, w.members.asha), 200);
     expect(view.homes.length).toBe(2);
     const which = await cast(w, x, "asha", "against"); expect(which.status).toBe(400); expect(which.json.code).toBe("which_one");
@@ -396,7 +396,7 @@ describe("who may do what", () => {
 });
 
 describe("what the public sees, the signed log, and erasing the list", () => {
-  test("the public page shows totals only, only after the vote closes, and never a name, an e-mail ID or a flat", async () => {
+  test("the public page shows totals only, only after the vote closes, and never a name, an email address or a unit", async () => {
     const w = await world({ visibility: "all" }); const x = await motionId(w);
     need(await openV(w, x), 201);
     need(await cast(w, x, "asha", "for"), 201); need(await cast(w, x, "bharat", "for"), 201); need(await cast(w, x, "chitra", "against"), 201);
@@ -415,7 +415,7 @@ describe("what the public sees, the signed log, and erasing the list", () => {
     for (const v of co.votes) expect(v.name).not.toMatch(/Asha Sample|Bharat Sample|Chitra Sample/); // masked for a co-organizer
   });
 
-  test("every step is one signed entry, the chain verifies, and no entry holds an e-mail ID", async () => {
+  test("every step is one signed entry, the chain verifies, and no entry holds an email address", async () => {
     const w = await world(); const x = await motionId(w);
     need(await openV(w, x), 201); need(await cast(w, x, "asha", "for"), 201); need(await cast(w, x, "bharat", "against"), 201); need(await closeV(w, x), 200);
     expect([audits(w.h, "vote.opened"), audits(w.h, "vote.cast"), audits(w.h, "vote.closed")]).toEqual([1, 2, 1]);
@@ -447,7 +447,7 @@ describe("what the public sees, the signed log, and erasing the list", () => {
     await enrolVoter(h, slug, mail("asha"), { unit: "A-1" });
     need(await h.call("PUT", `/api/lists/${sid}/meetings/rules/annual`, { noticeDays: 21, quorumPercent: 50 }, jar), 200);
     expect((await h.call("GET", `/api/lists/${sid}/meetings`, undefined, jar)).status).toBe(200);
-    const m = need(await h.call("POST", `/api/lists/${sid}/meetings`, { title: "Annual General Meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person" }, jar), 201).meeting;
+    const m = need(await h.call("POST", `/api/lists/${sid}/meetings`, { title: "Annual meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person" }, jar), 201).meeting;
     const it = need(await h.call("POST", `/api/lists/${sid}/meetings/${m.id}/agenda`, { title: "Approve the budget", kind: "decision", minutes: 20 }, jar), 201).agenda.at(-1).id;
     expect(it).toBeTruthy();
     expect((await h.call("POST", `/api/lists/${sid}/meetings/${m.id}/motions/none/vote/open`, {}, jar)).json.code).toBe("not_ready");

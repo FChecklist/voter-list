@@ -26,7 +26,7 @@ function check(v: any, s: any, at = "$"): string[] {
   return out;
 }
 
-const RULES = { maxPerHolder: 1, expiryDays: 30, lodgeHours: 24, bannedRoles: ["manager", "developer", "employee", "board"], formRequired: true, countInQuorum: true, separateBallots: false, clause: "Bye-law 14 (made up for the test)" };
+const RULES = { maxPerHolder: 1, expiryDays: 30, lodgeHours: 24, bannedRoles: ["manager", "developer", "employee", "board"], formRequired: true, countInQuorum: true, separateBallots: false, clause: "Bylaw 14 (made up for the test)" };
 const VOTERS = ["p1", "p2", "p3", "p4", "h1", "h2"].map((n, i) => ({ email: `${n}@sample.example`, unit: `${i < 4 ? "A" : "B"}-10${i + 1}`, name: `${n.toUpperCase()} Sample`, mobile: `90000007${10 + i}` }));
 const E = (n: string) => `${n}@sample.example`;
 
@@ -138,7 +138,7 @@ describe("VL-3 proxy register: the limits", () => {
 
   test("a barred role is refused (whole words, any case), also again at approval if the rules changed, and a form is needed when the rules say so", async () => {
     const w = await world();
-    for (const role of ["Manager", "society MANAGER", "developer", "Board member", "employee"]) { const r = await w.lodge("p1", "h1", { holderRole: role }); expect([role, r.status, r.json.code]).toEqual([role, 409, "banned_role"]); }
+    for (const role of ["Manager", "association MANAGER", "developer", "Board member", "employee"]) { const r = await w.lodge("p1", "h1", { holderRole: role }); expect([role, r.status, r.json.code]).toEqual([role, 409, "banned_role"]); }
     expect((await w.lodge("p1", "h1", { holderRole: "neighbour" })).status).toBe(201); // not on the list of barred roles
     expect((await w.lodge("p2", "h2", { holderRole: "boarding school teacher" })).status).toBe(201); // "board" is a word, not a prefix
     const noForm = await w.lodge("p3", "h2", { base64: "" }); expect([noForm.status, noForm.json.code]).toEqual([400, "need_form"]);
@@ -234,10 +234,10 @@ describe("VL-3 proxy register: who can see what", () => {
     expect((await w.h.call("GET", staffUrl, undefined, await w.as("p1"))).status).toBe(401); // a voter's sign-in is not a staff sign-in
     expect((await w.h.call("GET", staffUrl, undefined, {})).status).toBe(401);
     const other = await w.h.staff("another.organizer@sample.example");
-    await w.h.call("POST", "/api/lists", { name: "Other Society", kind: "RWA", country: "India", state: "Karnataka", ruleCode: 4 }, other);
+    await w.h.call("POST", "/api/lists", { name: "Other Association", kind: "RWA", country: "India", state: "Karnataka", ruleCode: 4 }, other);
     expect((await w.h.call("GET", staffUrl, undefined, other)).status).toBe(404);
     for (const r of [holder, host]) expect(r.text).not.toContain("%PDF");
-    // the Organizer's opening is one signed audit line with ids only, no e-mail ID and no name
+    // the Organizer's opening is one signed audit line with ids only, no email address and no name
     const lines = w.h.raw.query("SELECT entry_json FROM audit_entries WHERE type = 'proxy.form_opened'").all() as Array<{ entry_json: string }>;
     expect(lines).toHaveLength(1); expect(lines[0]!.entry_json).not.toContain("sample.example"); expect(lines[0]!.entry_json).toContain(pid);
   });
@@ -254,10 +254,10 @@ describe("VL-3 proxy register: who can see what", () => {
     expect((await w.h.call("POST", `/api/v/${w.slug}/proxies/${pid}/revoke`, {}, await w.as("h1"))).status).toBe(404); // the holder cannot revoke it either
     expect((await w.h.call("POST", `/api/v/${w.slug}/proxies`, {}, {})).status).toBe(401);
     expect((await w.h.call("GET", `/api/v/${w.slug}/proxies`, undefined, {})).status).toBe(401);
-    // the holder sees that they hold one, without the form and with the appointer's e-mail ID masked
+    // the holder sees that they hold one, without the form and with the appointer's email address masked
     const held = (await w.h.call("GET", `/api/v/${w.slug}/proxies`, undefined, await w.as("h1"))).json.held[0];
     expect(held).toMatchObject({ id: pid, state: "approved", principalUnit: "A-101", hasForm: true, formName: null }); expect(held.principalEmail).not.toBe(E("p1")); expect(JSON.stringify(held)).not.toContain(E("p1"));
-    // the signed log carries ids and counts, never an e-mail ID
+    // the signed log carries ids and counts, never an email address
     const log = (w.h.raw.query("SELECT entry_json FROM audit_entries WHERE type LIKE 'proxy.%'").all() as Array<{ entry_json: string }>).map((x) => x.entry_json).join("\n");
     expect(log).toContain("proxy.lodged"); expect(log).not.toContain("sample.example");
     // an erased list answers gone, and its proxies and forms are removed with it

@@ -24,9 +24,9 @@ async function world(o: { rule?: Record<string, unknown>; open?: boolean; visibi
   await h.call("POST", `/api/lists/${sid}/team`, { email: "co@sample.example" }, jar);
   need(await h.call("POST", `/api/lists/${sid}/publish/frozen`, { eventName: "General meeting", eventType: "meeting", confirm: "FREEZE", closeNow: true, ackWarnings: true, ackPending: true }, jar), 201);
   const base = `/api/lists/${sid}/meetings`;
-  need(await h.call("PUT", `${base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bye-law 12", adjournClause: "Meet again after seven days.", ...(o.rule ?? {}) }, jar), 200);
+  need(await h.call("PUT", `${base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bylaw 12", adjournClause: "Meet again after seven days.", ...(o.rule ?? {}) }, jar), 200);
   const aid = await newSession(h, sid, jar);
-  const m = need(await h.call("POST", base, { title: "Annual General Meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person", visibility: o.visibility ?? "private", attendanceSessionId: aid }, jar), 201).meeting;
+  const m = need(await h.call("POST", base, { title: "Annual meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person", visibility: o.visibility ?? "private", attendanceSessionId: aid }, jar), 201).meeting;
   const items: string[] = [];
   for (const it of [{ title: "Welcome", kind: "information", minutes: 5 }, { title: "Approve the budget", kind: "decision", minutes: 20 }, { title: "Approve the audit", kind: "decision", minutes: 10 }]) items.push(need(await h.call("POST", `${base}/${m.id}/agenda`, it, jar), 201).agenda.at(-1).id);
   need(await h.call("POST", `${base}/${m.id}/notice`, {}, jar), 201);
@@ -132,7 +132,7 @@ describe("(b) a written reason, and the public change log", () => {
     for (const body of [{}, { reason: "" }, { reason: "ab" }]) { const r = await resume(w, body); expect(r.status).toBe(400); expect(r.json.code).toBe("bad_text"); }
     expect((await show(w)).meeting.status).toBe("adjourned");
   });
-  test("the log shows old date, new date, reason and time for postponing, adjourning, resuming and cancelling, and the public page carries it with no name or e-mail ID", async () => {
+  test("the log shows old date, new date, reason and time for postponing, adjourning, resuming and cancelling, and the public page carries it with no name or email address", async () => {
     const w = await world({ visibility: "notice", open: false });
     // postponed from the noticed state
     need(await w.h.call("POST", url(w, "/postpone"), { reason: "The hall is not free", startsAt: "2026-12-27T18:00" }, w.jar), 201);
@@ -151,9 +151,9 @@ describe("(b) a written reason, and the public change log", () => {
   });
   test("a cancelled meeting with a notice shows the cancellation in the log; a meeting made before the migration still shows its postponement (the log is read from the notices)", async () => {
     const w = await world({ visibility: "all", open: false });
-    need(await w.h.call("POST", url(w, "/cancel"), { reason: "The society is merging" }, w.jar), 200);
+    need(await w.h.call("POST", url(w, "/cancel"), { reason: "The association is merging" }, w.jar), 200);
     const pub = need(await w.h.call("GET", `/api/v/${w.slug}/meetings/${w.mid}`), 200);
-    expect(pub.changes).toHaveLength(1); expect(pub.changes[0]).toMatchObject({ kind: "cancelled", oldDate: "2026-12-05T18:00", newDate: null, reason: "The society is merging" });
+    expect(pub.changes).toHaveLength(1); expect(pub.changes[0]).toMatchObject({ kind: "cancelled", oldDate: "2026-12-05T18:00", newDate: null, reason: "The association is merging" });
   });
   test("the report carries the log and the sitting", async () => {
     const w = await world(); need(await adjourn(w, { reason: "Tea" }), 200); need(await resume(w, { reason: "Tea is over" }), 200);
@@ -400,7 +400,7 @@ describe("guards: roles, sessions, CSRF, the audit log, dark, before the migrati
     const base = `/api/lists/${sid}/meetings`;
     need(await h.call("PUT", `${base}/rules/annual`, { noticeDays: 21, quorumPercent: 0, renoticeDays: undefined }, jar), 200);
     const r = await h.call("PUT", `${base}/rules/annual`, { noticeDays: 21, quorumPercent: 0, renoticeDays: 7 }, jar); expect(r.status).toBe(409); expect(r.json.code).toBe("not_ready");
-    const m = need(await h.call("POST", base, { title: "Annual General Meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person" }, jar), 201).meeting;
+    const m = need(await h.call("POST", base, { title: "Annual meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person" }, jar), 201).meeting;
     need(await h.call("POST", `${base}/${m.id}/agenda`, { title: "Approve the budget", kind: "decision", minutes: 20 }, jar), 201);
     need(await h.call("POST", `${base}/${m.id}/notice`, {}, jar), 201);
     need(await h.call("PUT", `${base}/${m.id}/roles`, { chair: CHAIR, secretary: SECRETARY }, jar), 200);

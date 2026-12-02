@@ -19,7 +19,7 @@
       `A proxy runs out ${r.expiryDays} ${r.expiryDays === 1 ? "day" : "days"} after the date on the form.`,
       r.lodgeHours ? `It must be lodged at least ${r.lodgeHours} ${r.lodgeHours === 1 ? "hour" : "hours"} before the meeting starts or the voting opens.` : "It must be lodged before the meeting starts or the voting opens.",
       r.formRequired ? `The signed form is needed${r.formName ? " (" + r.formName + ")" : ""}.` : null,
-      r.bannedRoles.length ? `A person who is a ${r.bannedRoles.join(", ")} of the society cannot act as a proxy. You are asked to say which, if any, the person is.` : null].filter(Boolean);
+      r.bannedRoles.length ? `A person who is a ${r.bannedRoles.join(", ")} of the association cannot act as a proxy. You are asked to say which, if any, the person is.` : null].filter(Boolean);
     return el("ul", { class: "small" }, bits.map((b) => el("li", {}, b)));
   }
 
@@ -28,7 +28,7 @@
     if (!rows.length) return el("p", { class: "muted" }, "You have not appointed anyone yet.");
     return el("ul", { class: "docs", style: "list-style:none;padding:0" }, rows.map((p) => el("li", { style: "display:block;margin-bottom:10px" },
       el("div", {}, el("b", {}, p.title || KIND[p.scopeKind]), " ", el("span", { class: "badge " + (p.state === "approved" ? "ok" : p.state === "sent_back" || p.state === "revoked" || p.state === "expired" ? "bad" : "info") }, p.stateText)),
-      el("div", { class: "small" }, "Acts for you: ", el("span", { class: "mono" }, p.holderEmail), `. Form dated ${p.appointedOn}; counts until ${p.expiresOn}.`),
+      el("div", { class: "small" }, "Acts for you: ", el("span", { class: "mono" }, p.holderEmail), `. Form dated ${window.VL.fmtDay(p.appointedOn)}; counts until ${window.VL.fmtDay(p.expiresOn)}.`),
       p.state === "sent_back" && p.reason ? el("div", { class: "note bad" }, el("b", {}, "Why it was sent back: "), p.reason, " Please lodge a new one below.") : null,
       el("div", { class: "row" },
         p.hasForm ? el("a", { class: "btn ghost small", href: A(`/proxies/${p.id}/form`), target: "_blank", rel: "noopener" }, "View the form") : null,
@@ -40,7 +40,7 @@
   function heldList() {
     const rows = P.data.held;
     if (!rows.length) return null;
-    return [el("h3", {}, "Proxies you hold"), el("ul", { class: "small" }, rows.map((p) => el("li", {}, `${p.title || KIND[p.scopeKind]}: you act for the owner of ${p.principalUnit}, until ${p.expiresOn}.`)))];
+    return [el("h3", {}, "Proxies you hold"), el("ul", { class: "small" }, rows.map((p) => el("li", {}, `${p.title || KIND[p.scopeKind]}: you act for the owner of ${p.principalUnit}, until ${window.VL.fmtDay(p.expiresOn)}.`)))];
   }
 
   function form(redraw) {
@@ -48,7 +48,7 @@
     if (!d.events.length) return el("p", { class: "muted" }, "There is no meeting or election open for proxies right now. When one is announced, it will appear here.");
     const ev = el("select", { id: "px-ev" }, d.events.map((e) => el("option", { value: e.kind + ":" + e.id }, `${KIND[e.kind]}: ${e.title}, ${when(e.startsAt)} (lodge by ${when(e.lodgeBy)})`)));
     const holder = el("input", { id: "px-holder", type: "email", autocomplete: "off", required: true, maxlength: "120", placeholder: "name@example.com" });
-    const role = el("input", { id: "px-role", type: "text", autocomplete: "off", maxlength: "40", placeholder: "for example neighbour, relative" });
+    const role = el("input", { id: "px-role", type: "text", autocomplete: "off", maxlength: "40", placeholder: "for example neighbor, relative" });
     // when the rules bar any role the person must answer: one of the barred roles (refused) or "none of these". No answer is chosen for them.
     const choice = r.bannedRoles.length ? el("select", { id: "px-rolechoice", required: true }, [["", "Choose..."], ...r.bannedRoles.map((x) => [x, "This person is a " + x]), ["none", "None of these: this person is not in any of these roles"]].map(([v, l]) => el("option", { value: v, selected: false }, l))) : null;
     const date = el("input", { id: "px-date", type: "date", required: true, value: d.today, max: d.today });
@@ -73,12 +73,12 @@
       });
     } } },
     el("label", { for: "px-ev" }, "Which meeting or election?"), ev,
-    el("label", { for: "px-holder" }, "E-mail ID of the person who will act for you"), holder,
+    el("label", { for: "px-holder" }, "Email address of the person who will act for you"), holder,
     choice ? el("label", { for: "px-rolechoice" }, "Is this person in one of the roles the rules bar?") : null, choice,
-    el("label", { for: "px-role" }, "Anything else the Organizer should know about this person in the society? (optional)"), role,
+    el("label", { for: "px-role" }, "Anything else the Organizer should know about this person in the association? (optional)"), role,
     el("label", { for: "px-date" }, "Date the form was signed"), date,
     el("label", { for: "px-file" }, r.formRequired ? "The signed form (PDF, JPG or PNG, 400 KB at most)" : "The signed form, if you have one (PDF, JPG or PNG, 400 KB at most)"), file,
-    el("p", { class: "tiny muted" }, "Please cover any Aadhaar or other ID number before you add a photo or scan. The form is kept like the other documents of this list: only the Organizer and you can open it."),
+    el("p", { class: "tiny muted" }, "Please cover any Social Security number or other ID number before you add a photo or scan. The form is kept like the other documents of this list: only the Organizer and you can open it."),
     err, el("div", { class: "row" }, btn));
   }
 
@@ -96,7 +96,7 @@
     step(ctx) {
       const s = P.data;
       const live = s ? s.made.filter((p) => p.state === "sent" || p.state === "approved").length : 0;
-      return { key: "proxy", short: "Proxy", title: "Step 8. Appoint a proxy", state: ctx.has ? "todo" : "locked", summary: s && s.open ? (live ? `${live} appointed` : "None appointed") : "", open: ctx.open, lockedNote: "Opens after you enrol", body: () => body(ctx) };
+      return { key: "proxy", short: "Proxy", title: "Step 8. Appoint a proxy", state: ctx.has ? "todo" : "locked", summary: s && s.open ? (live ? `${live} appointed` : "None appointed") : "", open: ctx.open, lockedNote: "Opens after you enroll", body: () => body(ctx) };
     },
     reset() { P.data = null; P.err = null; },
   };

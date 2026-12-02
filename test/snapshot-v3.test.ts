@@ -54,7 +54,7 @@ async function world(o: { freeze?: boolean; proxy?: boolean; seeded?: boolean; e
   if (o.freeze !== false) { const f = await h.call("POST", `/api/lists/${sid}/publish/frozen`, { eventName: "Annual general meeting", eventType: "meeting", confirm: "FREEZE", closeNow: true, ackWarnings: true, ackPending: true }, jar); if (f.status !== 201) throw new Error("freeze: " + f.text); }
   h.raw.query("INSERT INTO mtg_meetings (id, society_id, number, title, meeting_type, starts_at, place, mode, status, visibility, created_by, created_at) VALUES ('m1', ?, 1, 'Annual general meeting', 'annual', ?, '', 'in_person', 'noticed', 'private', 'p_x', ?)").run(sid, h.clock.now + 10 * DAY, h.clock.now);
   if (o.proxy) {
-    const r = await h.call("PUT", `/api/lists/${sid}/proxy-rules`, { maxPerHolder: 2, expiryDays: 30, lodgeHours: 24, bannedRoles: ["manager"], formRequired: true, countInQuorum: true, separateBallots: false, clause: "Bye-law 14 (made up for the test)" }, jar); if (r.status !== 200) throw new Error("rules: " + r.text);
+    const r = await h.call("PUT", `/api/lists/${sid}/proxy-rules`, { maxPerHolder: 2, expiryDays: 30, lodgeHours: 24, bannedRoles: ["manager"], formRequired: true, countInQuorum: true, separateBallots: false, clause: "Bylaw 14 (made up for the test)" }, jar); if (r.status !== 200) throw new Error("rules: " + r.text);
     const pj = await h.member(slug, PEOPLE[0]!.email);
     const l = await h.call("POST", `/api/v/${slug}/proxies`, { scopeKind: "meeting", scopeId: "m1", holderEmail: PEOPLE[1]!.email, holderRole: "", holderRoleChoice: "none", appointedOn: "2026-11-11", filename: "form.pdf", mime: "application/pdf", base64: pdf }, pj); if (l.status !== 201) throw new Error("lodge: " + l.text);
     const d = await h.call("POST", `/api/lists/${sid}/proxies/${l.json.id}/decide`, { decision: "approve", reason: "", roleCheck: "not_barred" }, jar); if (d.status !== 200) throw new Error("approve: " + d.text);
@@ -169,7 +169,7 @@ describe("snapshot version 3: who may ask, and the refusals", () => {
     expect((await w.v3()).json.issuedTo).toBe("organizer@sample.example");
     const again = await w.h.staff("organizer@sample.example"); expect((await w.v3(again)).json.issuedTo).toBe("organizer@sample.example");
     const other = await w.h.staff("another.organizer@sample.example");
-    await w.h.call("POST", "/api/lists", { name: "Other Society", kind: "RWA", country: "India", state: "Karnataka", ruleCode: 4 }, other);
+    await w.h.call("POST", "/api/lists", { name: "Other Association", kind: "RWA", country: "India", state: "Karnataka", ruleCode: 4 }, other);
     const o = await w.v3(other); expect([o.status, o.json.code]).toEqual([404, "not_found"]); refusedSeesNothing(o);
   });
 
@@ -226,7 +226,7 @@ describe("snapshot version 3: who may ask, and the refusals", () => {
     const gone = await e.v3(again); expect([gone.status, gone.json.code]).toEqual([410, "erased"]); refusedSeesNothing(gone);
   });
 
-  test("audit and rate limit: one signed line per issue (counts and the version, no names, no e-mail IDs); version 3 and version 1 share the hourly limit of the list", async () => {
+  test("audit and rate limit: one signed line per issue (counts and the version, no names, no email addresses); version 3 and version 1 share the hourly limit of the list", async () => {
     const w = await world();
     const r = await w.v3(); expect(r.status).toBe(200);
     const lastLine = () => (w.h.raw.query("SELECT entry_json FROM audit_entries WHERE type = 'snapshot.issued' ORDER BY seq DESC LIMIT 1").get() as { entry_json: string }).entry_json;

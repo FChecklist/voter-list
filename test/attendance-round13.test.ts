@@ -1,4 +1,4 @@
-// Round 13 fix for Attendance (version 0.3.8): freeze acknowledgements are plain buttons; docs say what happens; a race on one mark per e-mail ID gives the friendly answer.
+// Round 13 fix for Attendance (version 0.3.8): freeze acknowledgements are plain buttons; docs say what happens; a race on one mark per email address gives the friendly answer.
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { pseudonym } from "../src/audit";
@@ -23,14 +23,14 @@ async function family() {
 }
 const marks = (h: { raw: any }) => h.raw.query("SELECT voter_id FROM att_marks").all() as { voter_id: string }[];
 
-describe("1. a second mark by the same e-mail ID that lands between the read and the batch", () => {
+describe("1. a second mark by the same email address that lands between the read and the batch", () => {
   test("a rival mark inserted just before the batch gives the plain answer, code one_per_email, and exactly one mark stays", async () => {
     const f = await family(); const { h } = f; const pid = await pseudonym(h.env, "family@sample.example"); let done = false;
     const env = { ...h.env, DB: { prepare: (s: string) => h.env.DB.prepare(s), batch: async (st: any[]) => { if (!done) { done = true; h.raw.run("INSERT INTO att_marks (session_id, society_id, voter_id, method, marked_by, marked_at) VALUES (?, ?, ?, 'email', ?, 1)", [f.aid, f.society.id, f.c3, pid]); } return h.env.DB.batch(st); } } };
     await expect(attendance.markSelf(env as any, NOW, f.society, "family@sample.example", f.aid, f.d4)).rejects.toMatchObject({ status: 409, code: "one_per_email", message: ERR.onePerEmail });
     expect(marks(h)).toEqual([{ voter_id: f.c3 }]);
   });
-  test("a raw UNIQUE failure of the one-mark-per-e-mail index also gives the plain answer, not a 500", async () => {
+  test("a raw UNIQUE failure of the one-mark-per-email index also gives the plain answer, not a 500", async () => {
     const f = await family(); const { h } = f;
     const env = { ...h.env, DB: { prepare: (s: string) => h.env.DB.prepare(s), batch: async () => { throw new Error("UNIQUE constraint failed: att_marks.session_id, att_marks.marked_by"); } } };
     await expect(attendance.markSelf(env as any, NOW, f.society, "family@sample.example", f.aid, f.d4)).rejects.toMatchObject({ status: 409, code: "one_per_email", message: ERR.onePerEmail });

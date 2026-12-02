@@ -30,7 +30,7 @@ describe("round 6", () => {
   test("2. every message in ERROR_MESSAGES has a Hindi line, and the server uses the list", () => {
     expect(ERROR_MESSAGES.length).toBeGreaterThan(40);
     expect(ERROR_MESSAGES.filter((m) => !hasHindi(m))).toEqual([]);
-    expect(ERROR_MESSAGES.some((m) => m.startsWith("Please choose a country from the list: India"))).toBe(true); // the template string, filled in
+    expect(ERROR_MESSAGES.some((m) => m.startsWith("Please choose a country from the list: United States"))).toBe(true); // the template string, filled in
     // src/attendance.ts has no message literal of its own: each HttpError takes its text from the list
     const src = read("src/attendance.ts");
     expect([...src.matchAll(/new HttpError\(\d+,\s*(["`])/g)].length).toBe(0);

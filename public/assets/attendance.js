@@ -44,16 +44,16 @@
     if (!S.codeSent) {
       const em = el("input", { id: "em", type: "email", autocomplete: "email", required: true, value: S.email, placeholder: "name@example.com" });
       const btn = el("button", { class: "btn brass big", type: "submit" }, "Send a code"); const cap = window.VL.captcha();
-      body.push(el("p", { class: "muted" }, "We will e-mail a 6-digit code. There is no password."),
+      body.push(el("p", { class: "muted" }, "We will email a 6-digit code. There is no password."),
         el("form", { on: { submit: async (e) => { e.preventDefault(); err.clear(); S.email = em.value.trim(); await window.VL.busy(btn, async () => { try { await api("POST", "/api/auth/start", { email: S.email, turnstileToken: cap.token() }); S.codeSent = true; drawSignIn(); devHint(); } catch (x) { err.show(x.message); cap.reset(); } }); } } },
-          el("label", { for: "em" }, "E-mail ID"), em, cap.node, err, el("div", { class: "row" }, btn)));
+          el("label", { for: "em" }, "Email address"), em, cap.node, err, el("div", { class: "row" }, btn)));
     } else {
       const cd = el("input", { id: "cd", class: "codebox", type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "14", required: true, placeholder: "000000" });
       const btn = el("button", { class: "btn brass big", type: "submit" }, "Continue");
-      body.push(el("p", {}, "If this e-mail ID is set up, a 6-digit code is on its way to ", el("b", {}, maskMail(S.email)), ". It works for 10 minutes."), el("p", { id: "devhint", class: "note hidden" }),
+      body.push(el("p", {}, "If this email address is set up, a 6-digit code is on its way to ", el("b", {}, maskMail(S.email)), ". It works for 10 minutes."), el("p", { id: "devhint", class: "note hidden" }),
         el("form", { on: { submit: async (e) => { e.preventDefault(); err.clear(); await window.VL.busy(btn, async () => { try { await api("POST", "/api/auth/verify", { email: S.email, code: cd.value }); S.codeSent = false; await boot(); } catch (x) { err.show(x.message); cd.focus(); } }); } } },
           el("label", { for: "cd" }, "The code"), cd, err,
-          el("div", { class: "row" }, btn, el("button", { class: "btn ghost", type: "button", on: { click: () => { S.codeSent = false; drawSignIn(); } } }, "Use a different e-mail ID"))));
+          el("div", { class: "row" }, btn, el("button", { class: "btn ghost", type: "button", on: { click: () => { S.codeSent = false; drawSignIn(); } } }, "Use a different email address"))));
     }
     root.replaceChildren(el("div", { class: "page" }, el("div", { class: "hero" }, el("h1", {}, "Attendance"), el("p", { class: "muted" }, "Make a session, mark who is present, close it and download the sheet. For Organizers and co-organizers.")),
       el("section", { class: "step now" }, el("header", {}, el("span", { class: "dot now" }, "1"), el("h2", {}, "Sign in")), el("div", { class: "body" }, body)),
@@ -92,7 +92,7 @@
     const title = el("input", { id: "ut", type: "text", maxlength: "80", required: true });
     const country = el("select", { id: "uc" }, S.me.countries.map((c) => el("option", { value: c }, c)));
     const fmt = el("select", { id: "uf" }, [["paste", "Paste the rows"], ["csv", "CSV file"], ["xlsx", "Excel file"]].map(([v, t]) => el("option", { value: v }, t)));
-    const text = el("textarea", { id: "ux", rows: "6", placeholder: "Flat / House / Member ID, Name, E-mail ID" });
+    const text = el("textarea", { id: "ux", rows: "6", placeholder: "Unit / House / Member ID, Name, Email address" });
     const file = el("input", { id: "ufile", type: "file", accept: ".csv,.xlsx" });
     const read = () => new Promise((ok, no) => {
       if (fmt.value === "paste") return ok({ text: text.value });
@@ -103,7 +103,7 @@
     const send = async (dry) => {
       err.clear();
       try {
-        const body = { title: title.value, country: country.value, format: fmt.value, dryRun: dry, ...(await read()) };
+        const body = { title: title.value, country: country.value, tzName: VL.browserZone(), format: fmt.value, dryRun: dry, ...(await read()) };
         const x = await api("POST", "/api/attendance/rosters", body);
         if (dry) { S.sheet = x; showPreview(); return; }
         toast("The list is ready."); S.sheet = null; await boot(); S.open = "sessions"; draw();
@@ -122,7 +122,7 @@
     };
     out.append(el("label", { for: "ut" }, "Name of the list"), title, el("label", { for: "uc" }, "Country"), country, el("label", { for: "uf" }, "How to bring in the rows"), fmt,
       el("label", { for: "ux" }, "Rows"), text, el("label", { for: "ufile" }, "Or choose a file"), file,
-      el("p", { class: "tiny muted" }, "Each row needs a Flat / House / Member ID, a Name and an e-mail ID. The e-mail ID is how a person signs in."),
+      el("p", { class: "tiny muted" }, "Each row needs a Unit / House / Member ID, a Name and an email address. The email address is how a person signs in."),
       el("p", { class: "small" }, "Get the template: ", el("a", { href: "/api/attendance/template.xlsx" }, "Excel"), " or ", el("a", { href: "/api/attendance/template.csv" }, "CSV"), "."),
       err, note, el("div", { class: "row" }, prev, make));
     return [out];
@@ -157,12 +157,12 @@
     const d = S.detail; if (!d) return [];
     const s = d.session; const open = s.status === "open"; const out = [];
     out.push(el("p", {}, el("b", {}, s.title), " | ", when(s.startsAt), " | ", s.modeText, " | ", open ? "Open for marking" : "Closed"), el("p", {}, s.counts.present + " of " + s.counts.eligible + " present."));
-    // which view this is comes from the server (the Organizer sees names and e-mail IDs in full, a co-organizer partly hidden); the sheet and the find box follow it
+    // which view this is comes from the server (the Organizer sees names and email addresses in full, a co-organizer partly hidden); the sheet and the find box follow it
     const limited = (d.view || (isOrg() ? "full" : "limited")) === "limited";
-    out.push(el("p", { class: "note" }, limited ? "Limited view: names and e-mail IDs are partly hidden, here and in the downloaded sheet. Only the Organizer sees them in full." : "Full view: names and e-mail IDs are shown in full, here and in the downloaded sheet."));
-    const find = el("input", { id: "fd", type: "search", value: S.find, maxlength: "60", placeholder: limited ? "Flat / House / Member ID" : "Flat / House / Member ID or Name" });
+    out.push(el("p", { class: "note" }, limited ? "Limited view: names and email addresses are partly hidden, here and in the downloaded sheet. Only the Organizer sees them in full." : "Full view: names and email addresses are shown in full, here and in the downloaded sheet."));
+    const find = el("input", { id: "fd", type: "search", value: S.find, maxlength: "60", placeholder: limited ? "Unit / House / Member ID" : "Unit / House / Member ID or Name" });
     out.push(el("form", { on: { submit: async (e) => { e.preventDefault(); S.find = find.value; await loadDetail(s.id); draw(); } } }, el("label", { for: "fd" }, "Find a person"), find, el("div", { class: "row" }, el("button", { class: "btn small", type: "submit" }, "Find"))));
-    out.push(window.VL.table(["Flat / House / Member ID", "Name", "E-mail ID", "Status", ""], d.people.map((p) => el("tr", {}, el("td", {}, p.unit), el("td", {}, p.name), el("td", {}, p.email), el("td", {}, p.present ? "Present" : "Not marked"),
+    out.push(window.VL.table(["Unit / House / Member ID", "Name", "Email address", "Status", ""], d.people.map((p) => el("tr", {}, el("td", {}, p.unit), el("td", {}, p.name), el("td", {}, p.email), el("td", {}, p.present ? "Present" : "Not marked"),
       el("td", {}, !p.present && open ? el("button", { class: "btn small", type: "button", "aria-label": "Mark present: " + p.unit, on: { click: () => markOne(s.id, p.voterId) } }, "Mark present") : null)))));
     if (d.people.length >= 50) out.push(el("p", { class: "tiny muted" }, "Only the first 50 matches are shown. Use the find box, or download the sheet."));
     out.push(el("p", { class: "tiny muted" }, "Mark only a person who is present in the room or on paper."), el("p", { class: "tiny muted" }, "By pressing Mark present, the entry is recorded under the ", terms(), "."));

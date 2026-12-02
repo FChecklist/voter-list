@@ -19,7 +19,7 @@ export async function pseudonym(env: Env, email: string): Promise<string> {
 }
 export async function staffActor(env: Env, email: string, role: string): Promise<Actor> { return { pid: await pseudonym(env, email), role }; }
 
-/** A flat or member ID is free text typed by people. If it looks like a phone number or an e-mail ID it must not reach the signed log: digits become #. */
+/** A flat or member ID is free text typed by people. If it looks like a phone number or an email address it must not reach the signed log: digits become #. */
 export function looksPrivate(unit: string): boolean { return scanPublic(unit).length > 0 || unit.replace(/\D/g, "").length >= 10; }
 export function pubUnit(unit: string): string {
   return looksPrivate(unit) ? unit.replace(/\d/g, "#").replace(/@/g, "#") : unit;

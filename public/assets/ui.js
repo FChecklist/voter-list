@@ -55,8 +55,20 @@
     document.body.append(t); setTimeout(() => t.remove(), bad ? 7000 : 3500);
   };
   VL.fail = (e) => VL.toast(e && e.message ? e.message : String(e), true);
-  VL.fmtDate = (ms) => (ms ? new Date(ms).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
-  VL.fmtDay = (iso) => (iso ? new Date(iso + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "");
+  // A moment (milliseconds) as a US reader writes it, in the zone of the list (Dec 5, 2026, 6:00 PM CST): the day is not zero-padded, the time is 12-hour and the zone name is shown. The zone is the one a page sets with VL.zone (the list's IANA name); without one, the browser's own zone is used.
+  VL.zone = "";
+  VL.fmtDate = (ms, zone) => {
+    if (!ms) return "";
+    const o = { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true, timeZoneName: "short" };
+    try { return new Date(ms).toLocaleString("en-US", { ...o, ...(zone || VL.zone ? { timeZone: zone || VL.zone } : {}) }); } catch (e) { return new Date(ms).toLocaleString("en-US", o); }
+  };
+  // The stored document types stay as they were saved (the database allows only those words); the page shows US words for them.
+  const DOC_LABELS = { "Sale Deed or Share Certificate": "Deed or title", "Allotment or Possession Letter": "Closing statement", "Rent Agreement": "Lease", "Registration Paper": "Recorded document", "Society ID": "HOA welcome letter" };
+  VL.docLabel = (t) => (Object.prototype.hasOwnProperty.call(DOC_LABELS, t) ? DOC_LABELS[t] : t);
+  // The time zone of this browser (an IANA name such as America/Chicago), sent when a list is made so that daylight saving is right on every date. Nothing is sent if the browser does not say.
+  VL.browserZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch (e) { return undefined; } };
+  // A day ("2026-12-05", no time, no zone: it is a calendar day and is never shifted) as a US reader writes it: Dec 5, 2026. The day is not padded with a zero.
+  VL.fmtDay = (iso) => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(iso || ""); return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString("en-US", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" }) : (iso || ""); };
   VL.milli = (n) => { const v = n / 1000; return Number.isInteger(v) ? String(v) : v.toFixed(3).replace(/0+$/, ""); };
   VL.plural = (n, a, b) => `${n} ${n === 1 ? a : b || a + "s"}`;
   // modal: fields = [{name,label,type,options,value,help}] -> resolves to {name:value} or null
@@ -87,11 +99,11 @@
     });
   };
   // the short list offered whenever someone is marked "not allowed to vote" (mirrors src/reasons.ts)
-  VL.REASONS = [["dues", "Dues unpaid"], ["tenant", "Tenant"], ["coowner", "Co-owner, or not the 1st name (only the Owner / 1st name may vote)"], ["not_member", "Not a member of the society"], ["proxy_papers", "Proxy papers awaited"], ["other", "Another reason (I will write it below)"]];
+  VL.REASONS = [["dues", "Dues unpaid"], ["tenant", "Tenant"], ["coowner", "Co-owner, or not the 1st name (only the Owner / 1st name may vote)"], ["not_member", "Not a member of the association"], ["proxy_papers", "Proxy papers awaited"], ["other", "Another reason (I will write it below)"]];
   // asks for the reason: resolves to {reason, note} or null; never lets "no reason" through
   VL.askReason = async function askReason(title, intro, cur, okLabel, save) {
     for (;;) {
-      const a = await VL.ask(title, intro, [{ name: "reason", type: "select", label: "Why is this person not allowed to vote?", options: [{ value: "", label: "Choose a reason..." }, ...VL.REASONS.map(([value, label]) => ({ value, label }))], value: (cur && cur.reason) || "" }, { name: "note", label: "A few words of explanation (needed for 'Another reason', optional for the others)", max: 120, value: (cur && cur.note) || "", help: "Please do not write phone numbers or e-mail IDs." }], okLabel || "Save");
+      const a = await VL.ask(title, intro, [{ name: "reason", type: "select", label: "Why is this person not allowed to vote?", options: [{ value: "", label: "Choose a reason..." }, ...VL.REASONS.map(([value, label]) => ({ value, label }))], value: (cur && cur.reason) || "" }, { name: "note", label: "A few words of explanation (needed for 'Another reason', optional for the others)", max: 120, value: (cur && cur.note) || "", help: "Please do not write phone numbers or email addresses." }], okLabel || "Save");
       if (!a) return null;
       if (!a.reason) { VL.toast("Please choose a reason from the list.", true); cur = a; continue; }
       if (a.reason === "other" && a.note.trim().length < 3) { VL.toast("Please write the reason in a few words.", true); cur = a; continue; }

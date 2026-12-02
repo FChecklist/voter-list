@@ -1,9 +1,10 @@
 // Minutes, MT-7 (first slice): the Organizer types the rule (days to circulate, the signing roles, how many signatures), the minutes are circulated to the members, named roles may sign them, and a later meeting approves them.
-// WORDS: signing here is an e-mail code confirmation, not a certified electronic signature, and the numbers come from the bye-laws as typed. "Verify with a local lawyer". Nothing here makes a legal claim.
+// WORDS: signing here is an email code confirmation, not a certified electronic signature, and the numbers come from the bye-laws as typed. "Verify with a local lawyer". Nothing here makes a legal claim.
 // No law number is in this file: the days, the roles and the threshold are typed by the Organizer. With no rule, nothing is shown, nothing is asked and approval is as it was before.
 // The signing rules are the vendored signoff library (src/vendor/signoff, unchanged); the store is src/meeting-minutes-sign-store.ts; the database refuses a signature or an approval if the text moved (migration 0030).
 // The signer's page is public/sign/index.html + public/assets/sign.js at /sign/<link>/minutes/<meeting>?t=<token>; the reader's page is the same page at /sign/<link>/minutes-read/<meeting>?t=<token>, so both have the same address rule and the same headers.
 // Not built (open items, docs/MEETINGS.md): the regulator filing tracker, sending to people who are not on the roll, reminders, a link that works again after the minutes are approved.
+import { offsetAt, tzOf, usDay, usWhen, type Tz } from "./tz";
 import { HttpError, rateLimit, sendMail } from "./auth";
 import { commit, guardExists, pseudonym, staffActor } from "./audit";
 import type { Env } from "./db";
@@ -75,25 +76,27 @@ export async function setMinRule(ctx: StaffCtx, type: string, raw: unknown) {
 
 // ------------------------------------------------------------------------------------------------------------------ the deadline to circulate
 /** The number of whole days since 1970-01-01 of the DATE in the list's own time zone at that moment. Adding days to it and writing it back as a date keeps month ends and leap years right. */
-export const localDay = (ms: number, tzMin: number) => Math.floor((ms + tzMin * 60_000) / DAY);
+export const localDay = (ms: number, tzMin: Tz) => Math.floor((ms + offsetAt(tzMin, ms) * 60_000) / DAY);
 export const dayText = (n: number) => new Date(n * DAY).toISOString().slice(0, 10);
+/** A day number as a US date for a sentence ("Dec 10, 2026"); `dayText` stays the ISO day that is stored and compared. */
+const dayWords = (n: number) => usDay(n * DAY, 0);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 /** Deadline = the date the meeting ended (in the list's own time zone) + the days the Organizer typed; the day itself is the last day. With no days typed there is no deadline and nothing is shown (null): a number is never invented. */
-export function circulationDeadline(o: { days: number | null; endMs: number | null; firstSentAt: number | null; now: number; tz: number }) {
+export function circulationDeadline(o: { days: number | null; endMs: number | null; firstSentAt: number | null; now: number; tz: Tz }) {
   if (o.days === null) return null;
   const rule = `${plural(o.days, "day")} after the meeting ends, counted on dates in the time zone of the list (${tzText(o.tz)}). ${MSG.verifyLawyer}`;
   if (o.endMs === null) return { days: o.days, due: null, state: "not_closed", text: `The minutes are due ${rule} The meeting has not closed yet, so no date is counted.` };
-  const due = localDay(o.endMs, o.tz) + o.days, dueOn = dayText(due);
+  const due = localDay(o.endMs, o.tz) + o.days, dueOn = dayText(due), dueWords = dayWords(due);
   if (o.firstSentAt !== null) {
     const late = localDay(o.firstSentAt, o.tz) - due;
     return late <= 0
-      ? { days: o.days, due: dueOn, state: "circulated_on_time", daysLate: 0, text: `Circulated on ${dayText(localDay(o.firstSentAt, o.tz))}, on or before the due date ${dueOn}. Due ${rule}` }
-      : { days: o.days, due: dueOn, state: "circulated_late", daysLate: late, text: `Circulated on ${dayText(localDay(o.firstSentAt, o.tz))}, ${plural(late, "day")} after the due date ${dueOn}. Due ${rule}` };
+      ? { days: o.days, due: dueOn, state: "circulated_on_time", daysLate: 0, text: `Circulated on ${dayWords(localDay(o.firstSentAt, o.tz))}, on or before the due date ${dueWords}. Due ${rule}` }
+      : { days: o.days, due: dueOn, state: "circulated_late", daysLate: late, text: `Circulated on ${dayWords(localDay(o.firstSentAt, o.tz))}, ${plural(late, "day")} after the due date ${dueWords}. Due ${rule}` };
   }
   const left = due - localDay(o.now, o.tz);
-  if (left > 0) return { days: o.days, due: dueOn, state: "due", daysLeft: left, text: `Not circulated yet. Due on ${dueOn}, in ${plural(left, "day")}. Due ${rule}` };
-  if (left === 0) return { days: o.days, due: dueOn, state: "due_today", daysLeft: 0, text: `Not circulated yet. Due today, ${dueOn}. Due ${rule}` };
-  return { days: o.days, due: dueOn, state: "overdue", daysLate: -left, text: `Not circulated yet. It was due on ${dueOn}, ${plural(-left, "day")} ago. Due ${rule}` };
+  if (left > 0) return { days: o.days, due: dueOn, state: "due", daysLeft: left, text: `Not circulated yet. Due on ${dueWords}, in ${plural(left, "day")}. Due ${rule}` };
+  if (left === 0) return { days: o.days, due: dueOn, state: "due_today", daysLeft: 0, text: `Not circulated yet. Due today, ${dueWords}. Due ${rule}` };
+  return { days: o.days, due: dueOn, state: "overdue", daysLate: -left, text: `Not circulated yet. It was due on ${dueWords}, ${plural(-left, "day")} ago. Due ${rule}` };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ what the Minutes step shows
@@ -112,12 +115,12 @@ export async function circulationStatus(env: Env, society: SocietyRow, m: Meetin
   const total = (await entitled(env, society.id)).length;
   return {
     version: r?.version ?? null, entitled: total, sent: n("sent"), failed: n("failed"), pending: n("claimed"), left: Math.max(0, total - n("sent") - n("claimed")),
-    ...(rule && rule.circulate_days !== null ? { deadline: circulationDeadline({ days: rule.circulate_days, endMs: m.closed_at, firstSentAt: first, now, tz: society.tz_offset_min }) } : {}),
+    ...(rule && rule.circulate_days !== null ? { deadline: circulationDeadline({ days: rule.circulate_days, endMs: m.closed_at, firstSentAt: first, now, tz: tzOf(society) }) } : {}),
     perPress: CIRC_BATCH,
   };
 }
 
-export async function minutesSigningStatus(env: Env, m: MeetingRow, r: MinutesRow, tz: number, now: number) {
+export async function minutesSigningStatus(env: Env, m: MeetingRow, r: MinutesRow, tz: Tz, now: number) {
   const live = await liveOf(env, r.id);
   const earlier = (await env.DB.prepare("SELECT COUNT(*) AS n FROM mtg_msign_requests WHERE minutes_id = ? AND superseded_at IS NOT NULL").bind(r.id).first<{ n: number }>())?.n ?? 0;
   if (!live) return earlier ? { asked: false, state: "none", stateText: "Signing was asked before and replaced; it has not been asked again.", earlierRequests: earlier, words: MSG.signConfirmWords } : null;
@@ -151,7 +154,7 @@ export async function minutesSigningStatus(env: Env, m: MeetingRow, r: MinutesRo
   return {
     asked: true, requestId: live.id, state, stateText, final: live.status === "FINAL" && !mismatch && !short, short, needed: need, present, stale, threshold: live.threshold, askedCount: live.signer_count,
     counts: { signed: signedN, declined: declinedN, waiting: waitingN }, signersCounted: stale ? 0 : signedN,
-    deadline: new Date(live.deadline_at + tz * 60_000).toISOString().slice(0, 16), deadlineAt: live.deadline_at, fingerprint: live.fingerprint, currentFingerprint: r.fingerprint,
+    deadline: new Date(live.deadline_at + offsetAt(tz, live.deadline_at) * 60_000).toISOString().slice(0, 16), deadlineText: usWhen(live.deadline_at, tz), deadlineAt: live.deadline_at, fingerprint: live.fingerprint, currentFingerprint: r.fingerprint,
     signers: invs.map((v) => { const x = byPerson.get(v.person); return { n: v.seq, label: `Signer ${v.seq}`, state: x ? (x.action === "sign" ? "signed" : "declined") : v.attempts >= v.max_attempts ? "paused" : pastDeadline ? "expired" : "waiting", ...(x?.action === "decline" ? { reason: x.reason ?? "" } : {}) }; }),
     rows: live.row_count, verification: { ok: verification.ok, problems: verification.problems }, words: MSG.signConfirmWords,
   };
@@ -162,7 +165,7 @@ export async function minutesExtras(ctx: StaffCtx, m: MeetingRow, latest: Minute
   if (!(await minTablesExist(ctx.env))) return {};
   const rule = await minRuleOf(ctx.env, ctx.society.id, m.meeting_type);
   const circulation = m.status === "closed" ? await circulationStatus(ctx.env, ctx.society, m, latest, ctx.now, rule) : null;
-  const signing = latest ? await minutesSigningStatus(ctx.env, m, latest, ctx.society.tz_offset_min, ctx.now) : null;
+  const signing = latest ? await minutesSigningStatus(ctx.env, m, latest, tzOf(ctx.society), ctx.now) : null;
   const needSigning = !!rule?.sign_roles;
   return { ...(rule ? { rule: viewMinRule(rule, m.meeting_type) } : {}), ...(circulation ? { circulation } : {}), ...(signing || needSigning ? { signing: signing ?? { asked: false, state: "none", stateText: "Signing is asked for by the rule of this kind of meeting. It has not been asked yet.", words: MSG.signConfirmWords } } : {}) };
 }
@@ -176,7 +179,7 @@ export async function approvalGate(ctx: StaffCtx, m: MeetingRow, r: MinutesRow) 
   const live = await liveOf(ctx.env, r.id);
   const counter = await minutesVersion(ctx.env, m.id);
   if (!live || live.status !== "FINAL" || live.fingerprint !== r.fingerprint || live.text_version !== counter) {
-    const st = await minutesSigningStatus(ctx.env, m, r, ctx.society.tz_offset_min, ctx.now);
+    const st = await minutesSigningStatus(ctx.env, m, r, tzOf(ctx.society), ctx.now);
     const have = st && st.asked && !st.stale ? ` So far ${(st as { signersCounted: number }).signersCounted} of ${rule.sign_threshold}.` : "";
     throw new HttpError(409, `${MSG.minSignNeeded}${have}`, "sign_needed");
   }
@@ -202,7 +205,7 @@ async function draftOf(ctx: StaffCtx, meetingId: string, minutesId: string, need
 const tokenOf = () => btoa(String.fromCharCode(...globalThis.crypto.getRandomValues(new Uint8Array(24)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const isUnique = (e: unknown) => /UNIQUE|constraint/i.test(String((e as Error)?.message ?? e));
 
-/** The Organizer sends the link of one version of the minutes to the members on the roll who have an e-mail ID. A person is sent one version once: the row is claimed first, in one statement, and a row that was sent is never touched again. */
+/** The Organizer sends the link of one version of the minutes to the members on the roll who have an email address. A person is sent one version once: the row is claimed first, in one statement, and a row that was sent is never touched again. */
 export async function circulateMinutes(ctx: StaffCtx, meetingId: string, minutesId: string, origin: string) {
   needMeet(ctx, "meetSetup"); notErased(ctx.society);
   if (!(await minTablesExist(ctx.env))) throw new HttpError(409, MSG.minNotReady, "not_ready");
@@ -241,12 +244,12 @@ const composeCircMail = (society: SocietyRow, m: MeetingRow, r: MinutesRow, link
     "Hello,", "",
     `The minutes (version ${r.version}) of meeting number ${m.number}, "${m.title}", of ${society.name} are ready to read. They are a draft until a later meeting approves them.`, "",
     `Link to the minutes: ${link}`, "",
-    `The link shows only these minutes and works until ${new Date(expires).toISOString().slice(0, 10)} (UTC).`,
+    `The link shows only these minutes and works until ${usWhen(expires, tzOf(society))}.`,
     "Please do not forward this message: the link is only for the person it was sent to. If it was not expected, it can be ignored.",
   ].join("\n"),
 });
 
-/** What a reader's link shows, with the link token alone: these minutes (the version that was sent), the meeting's title, number, kind and date, and how many signatures are asked and given. Never an e-mail ID, a name, a code, another link,
+/** What a reader's link shows, with the link token alone: these minutes (the version that was sent), the meeting's title, number, kind and date, and how many signatures are asked and given. Never an email address, a name, a code, another link,
  *  the people of the meeting, the action items, a decline reason or what the staff report holds back. It changes nothing, is limited per address, is never cached, and answers the same for another list or meeting as for no link. */
 export async function showToReader(env: Env, society: SocietyRow, meetingId: string, raw: unknown, ip: string, now: number): Promise<{ body: Record<string, unknown>; status: number; headers: Record<string, string> }> {
   notErased(society);
@@ -264,11 +267,12 @@ export async function showToReader(env: Env, society: SocietyRow, meetingId: str
   const newest = (await env.DB.prepare("SELECT MAX(version) AS v FROM mtg_minutes WHERE meeting_id = ?").bind(m.id).first<{ v: number }>())?.v ?? r.version;
   const req = await env.DB.prepare("SELECT threshold, status, id FROM mtg_msign_requests WHERE minutes_id = ? AND superseded_at IS NULL").bind(r.id).first<{ threshold: number; status: string; id: string }>();
   const signed = req ? (await env.DB.prepare("SELECT COUNT(*) AS n FROM mtg_msign_rows WHERE request_id = ? AND action = 'sign'").bind(req.id).first<{ n: number }>())?.n ?? 0 : 0;
-  const at = new Date(m.starts_at + society.tz_offset_min * 60_000).toISOString().slice(0, 16);
+  const at = new Date(m.starts_at + offsetAt(tzOf(society), m.starts_at) * 60_000).toISOString().slice(0, 16);
   return {
     body: {
       state: r.status === "approved" ? "approved" : "open", text: r.status === "approved" ? MSG.minViewApproved : newest > r.version ? `${MSG.minViewOpen} ${MSG.minViewNewer}` : MSG.minViewOpen, words: MSG.verifyLawyer,
       meeting: { number: m.number, title: m.title, type: m.meeting_type, startsAtLocal: at },
+      startsAtText: usWhen(m.starts_at, tzOf(society)),
       minutes: { version: r.version, body: r.body, sourceText: r.source === "ai" ? "Written by an AI helper" : "Written by a person", status: r.status, fingerprint: r.fingerprint },
       ...(req ? { signing: { needed: req.threshold, signed } } : {}),
     },
@@ -284,7 +288,7 @@ const composeSignMail = (society: SocietyRow, m: MeetingRow, threshold: number, 
     `The Organizer of ${society.name} asks for a confirmation of the minutes of meeting number ${m.number}, "${m.title}".`,
     `${threshold} of ${count} people are asked to sign. The minutes are shown on the page before signing.`, "",
     `Personal link: ${link}`, `Six-digit code: ${code}`, "",
-    `Open the link, type the code and the e-mail ID this message came to, and choose to sign or to decline with a reason. The link works once, until ${new Date(deadline).toISOString().slice(0, 10)} (UTC).`,
+    `Open the link, type the code and the email address this message came to, and choose to sign or to decline with a reason. The link works once, until ${usWhen(deadline, tzOf(society))}.`,
     "Please do not forward this message: the link and the code are only for the person it was sent to. If it was not expected, it can be ignored.", "",
     MSG.signConfirmWords,
   ].join("\n"),
@@ -295,7 +299,7 @@ export async function askMinutesSigners(ctx: StaffCtx, meetingId: string, minute
   needMeet(ctx, "meetSetup"); notErased(ctx.society);
   if (!(await minTablesExist(ctx.env))) throw new HttpError(409, MSG.minNotReady, "not_ready");
   const o = asInput(raw);
-  const dl = typeof o.deadline === "string" ? localToMs(o.deadline, ctx.society.tz_offset_min) : null;
+  const dl = typeof o.deadline === "string" ? localToMs(o.deadline, tzOf(ctx.society)) : null;
   if (dl === null || dl < ctx.now + MIN_TTL || dl > ctx.now + MAX_TTL) throw new HttpError(400, MSG.signBadDeadline, "bad_deadline");
   const version = await minutesVersion(ctx.env, meetingId); // the counter first, then the text it stands for: a change in between only makes the counter older than the text, which the database refuses later
   const { m, r } = await draftOf(ctx, meetingId, minutesId);
@@ -309,7 +313,7 @@ export async function askMinutesSigners(ctx: StaffCtx, meetingId: string, minute
   const finalShort = live?.status === "FINAL" && rule.sign_threshold !== null && (await signersInForce(ctx.env, m, live.id, rule)) < rule.sign_threshold; // the rule was raised after FINAL: the signatures may be asked for again
   if (live?.status === "FINAL" && !finalShort) throw new HttpError(409, MSG.minSignFinal, "sign_final");
   if (live && !finalShort) {
-    const st = (await minutesSigningStatus(ctx.env, m, r, ctx.society.tz_offset_min, ctx.now)) as { rows?: number; stale?: boolean; state?: string } | null;
+    const st = (await minutesSigningStatus(ctx.env, m, r, tzOf(ctx.society), ctx.now)) as { rows?: number; stale?: boolean; state?: string } | null;
     if (!(!st || st.rows === 0 || st.stale || st.state === "expired" || st.state === "cannot_reach" || live.threshold !== rule.sign_threshold)) throw new HttpError(409, MSG.minSignAlreadyAsked, "already_asked");
   }
   await rateLimit(ctx.env, `msign-ask:${ctx.society.id}`, 6, HOUR, ctx.now);
@@ -331,7 +335,7 @@ export async function askMinutesSigners(ctx: StaffCtx, meetingId: string, minute
   }
   let notSent = 0;
   for (const msg of messages) { const mail = composeSignMail(ctx.society, m, rq.threshold, signers.length, msg.link, msg.code, dl); try { await sendMail(ctx.env, msg.to, mail.subject, mail.body, "sign-minutes", ctx.now); } catch { notSent++; } }
-  return { signing: await minutesSigningStatus(ctx.env, m, (await minutesById(ctx.env, m.id, r.id))!, ctx.society.tz_offset_min, ctx.now), mailed: signers.length - notSent, notMailed: notSent, ...(notSent ? { notice: MSG.signMailTrouble } : {}), replacedEarlier: !!live };
+  return { signing: await minutesSigningStatus(ctx.env, m, (await minutesById(ctx.env, m.id, r.id))!, tzOf(ctx.society), ctx.now), mailed: signers.length - notSent, notMailed: notSent, ...(notSent ? { notice: MSG.signMailTrouble } : {}), replacedEarlier: !!live };
 }
 
 export async function showMinutesSigning(ctx: StaffCtx, meetingId: string, minutesId: string) {
@@ -340,11 +344,11 @@ export async function showMinutesSigning(ctx: StaffCtx, meetingId: string, minut
   const m = await meetingOf(ctx.env, ctx.society.id, meetingId);
   const r = await minutesById(ctx.env, m.id, minutesId);
   if (!r) throw new HttpError(404, MSG.minutesNotFound, "not_found");
-  return { signing: await minutesSigningStatus(ctx.env, m, r, ctx.society.tz_offset_min, ctx.now) };
+  return { signing: await minutesSigningStatus(ctx.env, m, r, tzOf(ctx.society), ctx.now) };
 }
 
 const REFUSE = { ...REFUSAL, "stale-document": { ...REFUSAL["stale-document"], text: MSG.minSignStale } };
-/** A named signer answers with the link token, the 6-digit code and the e-mail ID the link was made for. The same rules as the signing of a result; the text is the minutes. */
+/** A named signer answers with the link token, the 6-digit code and the email address the link was made for. The same rules as the signing of a result; the text is the minutes. */
 export async function answerMinutes(env: Env, society: SocietyRow, meetingId: string, action: "sign" | "decline", raw: unknown, ip: string, now: number): Promise<{ body: Record<string, unknown>; status: number; headers: Record<string, string> }> {
   notErased(society);
   const m = await meetingOf(env, society.id, meetingId);
@@ -380,7 +384,7 @@ export async function answerMinutes(env: Env, society: SocietyRow, meetingId: st
   return { body: { ok: true, action, status: out.status, final, text: action === "decline" ? MSG.signDeclined : final ? "Thank you. The confirmation was recorded, and with it the minutes have the signatures they need." : MSG.signSigned, words: MSG.signConfirmWords }, status: 200, headers: NO_STORE };
 }
 
-/** What a signer's page may fetch with the link token alone (no code, no e-mail ID): the minutes to be signed, only while the link can still be used. The same choice as for a result (docs/MEETINGS.md): the token is 128 random bits kept only as a hash,
+/** What a signer's page may fetch with the link token alone (no code, no email address): the minutes to be signed, only while the link can still be used. The same choice as for a result (docs/MEETINGS.md): the token is 128 random bits kept only as a hash,
  *  and the code to sign is in the same message, so whoever holds the message can already sign. A link that was used, replaced, paused, expired, or whose minutes changed shows only a sentence and never the text. */
 export async function showMinutesToSigner(env: Env, society: SocietyRow, meetingId: string, raw: unknown, ip: string, now: number): Promise<{ body: Record<string, unknown>; status: number; headers: Record<string, string> }> {
   notErased(society);
@@ -403,9 +407,9 @@ export async function showMinutesToSigner(env: Env, society: SocietyRow, meeting
   if (inv.state === "locked" || inv.attempts >= inv.maxAttempts) return only("locked", MSG.signViewLocked);
   if (now >= inv.expiresAt || now >= rq.deadline_at) return only("expired", MSG.signViewExpired);
   if (!r || r.fingerprint !== rq.fingerprint || rq.text_version !== (await minutesVersion(env, m.id))) return only("stale", MSG.minSignViewStale);
-  const at = (ms: number) => new Date(ms + society.tz_offset_min * 60_000).toISOString().slice(0, 16);
+  const at = (ms: number) => new Date(ms + offsetAt(tzOf(society), ms) * 60_000).toISOString().slice(0, 16);
   return {
-    body: { state: "open", text: MSG.minSignViewOpen, words: MSG.signConfirmWords, minutes: { version: r.version, body: r.body }, meeting: { number: m.number, title: m.title, type: m.meeting_type, startsAtLocal: at(m.starts_at) }, fingerprint: r.fingerprint, deadline: at(rq.deadline_at) },
+    body: { state: "open", text: MSG.minSignViewOpen, words: MSG.signConfirmWords, minutes: { version: r.version, body: r.body }, meeting: { number: m.number, title: m.title, type: m.meeting_type, startsAtLocal: at(m.starts_at) }, startsAtText: usWhen(m.starts_at, tzOf(society)), fingerprint: r.fingerprint, deadline: at(rq.deadline_at), deadlineText: usWhen(rq.deadline_at, tzOf(society)) },
     status: 200, headers: NO_STORE,
   };
 }

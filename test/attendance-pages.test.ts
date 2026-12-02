@@ -118,7 +118,7 @@ describe("attendance pages: Hindi", () => {
   test("no Hindi line for the notice, and the Hindi text is not the English text", () => {
     const notice = /By pressing Mark present|Terms and Conditions|Terms link/i;
     for (const [k, v] of Object.entries(hi.words) as [string, string][]) { expect(notice.test(k), "key " + k).toBe(false); expect(notice.test(String(v)), "value of " + k).toBe(false); }
-    for (const [re] of hi.patterns as [RegExp][]) expect(re.test("By pressing Mark present, this e-mail ID is recorded as present under the Terms and Conditions."), String(re)).toBe(false);
+    for (const [re] of hi.patterns as [RegExp][]) expect(re.test("By pressing Mark present, this email address is recorded as present under the Terms and Conditions."), String(re)).toBe(false);
     for (const { s } of shown().filter(({ s }) => !isConsent(s) && !s.startsWith("Test mode:") && Object.prototype.hasOwnProperty.call(hi.words, s.trim()) && !["Excel", "CSV"].includes(s.trim()))) expect(hi.words[s.trim()], s).not.toBe(s.trim());
   });
 });
@@ -144,18 +144,18 @@ describe("attendance sheet (CSV)", () => {
     const r = await s.h.call("GET", `/api/lists/${s.sid}/attendance/sessions/${s.id}/sheet.csv`, undefined, s.jar);
     expect(r.status).toBe(200); expect(r.headers.get("content-type")).toContain("text/csv"); expect(r.headers.get("content-disposition")).toContain("attendance-sheet.csv");
     const rows = rowsOf(r.text);
-    expect(rows[0]).toBe("Flat / House / Member ID,Name,E-mail ID,Present,Marked how,Marked at");
+    expect(rows[0]).toBe("Unit / House / Member ID,Name,Email address,Present,Marked how,Marked at");
     expect(rows).toHaveLength(3);
-    expect(rows[1]).toMatch(/^A-1,Asha Sample,asha@sample.example,Yes,Organizer or co-organizer,\d{4}-\d\d-\d\dT\d\d:\d\d$/);
+    expect(rows[1]).toMatch(/^A-1,Asha Sample,asha@sample.example,Yes,Organizer or co-organizer,"[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d\d (AM|PM) UTC\+05:30"$/);
     expect(rows[2]).toBe("B-2,Bharat Sample,bharat@sample.example,No,,");
   });
-  test("a co-organizer gets masked names and e-mail IDs", async () => {
+  test("a co-organizer gets masked names and email addresses", async () => {
     const s = await society();
     const t = (await s.h.call("GET", `/api/lists/${s.sid}/attendance/sessions/${s.id}/sheet.csv`, undefined, s.coJar)).text;
     expect(t).not.toContain("Asha Sample"); expect(t).not.toContain("asha@sample.example"); expect(t).not.toContain("bharat@sample.example");
     expect(rowsOf(t)).toHaveLength(3);
   });
-  test("a person marked by e-mail code shows that way; a closed session still downloads", async () => {
+  test("a person marked by email code shows that way; a closed session still downloads", async () => {
     const s = await society();
     const on = await s.h.call("POST", `/api/lists/${s.sid}/attendance/sessions`, { title: "Online meeting", startsAt: "2026-12-05T18:00", mode: "online" }, s.jar); const oid = on.json.session.id;
     s.h.clock.now = Date.UTC(2026, 11, 5, 12, 30);
@@ -163,7 +163,7 @@ describe("attendance sheet (CSV)", () => {
     expect((await s.h.call("POST", `/api/v/${s.slug}/attendance/${oid}/here`, {}, v)).status).toBe(200);
     await s.h.call("POST", `/api/lists/${s.sid}/attendance/sessions/${oid}/close`, {}, s.jar);
     const t = (await s.h.call("GET", `/api/lists/${s.sid}/attendance/sessions/${oid}/sheet.csv`, undefined, s.jar)).text;
-    expect(t).toContain("A-1,Asha Sample,asha@sample.example,Yes,E-mail code,");
+    expect(t).toContain("A-1,Asha Sample,asha@sample.example,Yes,Email code,");
   });
   test("every download leaves a row in the signed log, with counts and no personal data", async () => {
     const s = await society();
@@ -183,7 +183,7 @@ describe("attendance sheet (CSV)", () => {
   });
   test("a cell that starts like a formula is defused; a list made from an uploaded sheet has the same CSV", async () => {
     const h = await makeHarness(); const jar = await h.staff("solo@sample.example");
-    const up = await h.call("POST", "/api/attendance/rosters", { title: "Spring list", format: "paste", text: "Flat / House / Member ID,Name,E-mail ID\nA-1,=Asha Sample,asha@sample.example\nB-2,Bharat Sample,bharat@sample.example\n" }, jar);
+    const up = await h.call("POST", "/api/attendance/rosters", { title: "Spring list", format: "paste", text: "Unit / House / Member ID,Name,Email address\nA-1,=Asha Sample,asha@sample.example\nB-2,Bharat Sample,bharat@sample.example\n" }, jar);
     expect(up.status).toBe(201); const sid = up.json.list.id;
     const ses = await h.call("POST", `/api/lists/${sid}/attendance/sessions`, { title: "Spring meeting", startsAt: "2026-12-05T18:00", mode: "offline" }, jar);
     const t = (await h.call("GET", `/api/lists/${sid}/attendance/sessions/${ses.json.session.id}/sheet.csv`, undefined, jar)).text;
@@ -204,10 +204,10 @@ describe("what the pages ask the API", () => {
     expect(r.json.lists[0]).toMatchObject({ id: s.sid, kind: "voter_list", role: "organizer", link: "/attend/" + s.slug });
     expect(r.json.countries).toContain("India");
     const co = await s.h.call("GET", "/api/attendance/lists", undefined, s.coJar); expect(co.json.lists[0].role).toBe("co-organizer");
-    await s.h.call("POST", "/api/attendance/rosters", { title: "Sheet list", format: "paste", text: "Flat / House / Member ID,Name,E-mail ID\nA-1,Asha Sample,asha@sample.example\n" }, s.jar);
+    await s.h.call("POST", "/api/attendance/rosters", { title: "Sheet list", format: "paste", text: "Unit / House / Member ID,Name,Email address\nA-1,Asha Sample,asha@sample.example\n" }, s.jar);
     expect((await s.h.call("GET", "/api/attendance/lists", undefined, s.jar)).json.lists.map((l: any) => l.kind).sort()).toEqual(["sheet", "voter_list"]);
   });
-  test("a signed-in voter sees only where this e-mail ID is on the list; signed-out is refused; a stranger sees none", async () => {
+  test("a signed-in voter sees only where this email address is on the list; signed-out is refused; a stranger sees none", async () => {
     const s = await society();
     expect((await s.h.call("GET", `/api/v/${s.slug}/attend/me`)).status).toBe(401);
     const me = await s.h.call("GET", `/api/v/${s.slug}/attend/me`, undefined, await s.h.member(s.slug, "asha@sample.example"));

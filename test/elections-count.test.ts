@@ -25,7 +25,7 @@ async function counted(w: World, paper?: unknown) { const r = await closeAndCoun
 const afterChallengeTime = (w: World) => { w.h.clock.now = at("2026-11-21T18:06"); };
 
 describe("who may count, and when", () => {
-  test("nothing is added up before the voting has closed; only the returning officer and the counting agents count", async () => {
+  test("nothing is added up before the voting has closed; only the inspector of elections and the counting agents count", async () => {
     const w = await story(); await standardVotes(w);
     const ro = await asMember(w, RO), agent = await asMember(w, AGENT), observer = await asMember(w, OBSERVER), voter = await asMember(w, emailOf(0));
     // while the box is open: no count, no results, no report, for any person
@@ -39,7 +39,7 @@ describe("who may count, and when", () => {
     expect((await countAs(w, observer2)).status).toBe(403); expect((await countAs(w, voter2)).status).toBe(403); expect((await countAs(w, {})).status).toBe(401);
     expect((await w.h.call("GET", voterUrl(w, "/count"), undefined, ro2)).json.code).toBe("no_count"); // closed but not counted yet
     const first = await countAs(w, agent2); expect(first.status).toBe(201); expect(first.json).toMatchObject({ count: 1, kind: "first", reconciled: true, problems: [] });
-    expect((await w.h.call("POST", voterUrl(w, "/declare"), { confirm: "DECLARE" }, agent2)).status).toBe(403); // a counting agent counts; only the returning officer declares
+    expect((await w.h.call("POST", voterUrl(w, "/declare"), { confirm: "DECLARE" }, agent2)).status).toBe(403); // a counting agent counts; only the inspector of elections declares
     expect((await w.h.call("GET", voterUrl(w, "/count"), undefined, observer2)).status).toBe(200); // everyone named for the election may read the count
     expect((await w.h.call("GET", voterUrl(w, "/count"), undefined, voter2)).status).toBe(403);
   });
@@ -146,7 +146,7 @@ describe("paper ballots are counted by hand and typed in", () => {
 });
 
 describe("challenges and the declaration", () => {
-  test("a challenge comes only from the final voter list, in the challenge time, with no contact details; only the returning officer answers", async () => {
+  test("a challenge comes only from the final voter list, in the challenge time, with no contact details; only the inspector of elections answers", async () => {
     const w = await story(); await standardVotes(w); const { ro } = await counted(w);
     const url = voterUrl(w, "/challenges"), file = (jar: any, text: unknown) => w.h.call("POST", url, { text }, jar);
     const stranger = await asMember(w, "stranger@sample.example"), voter = await asMember(w, emailOf(2));
@@ -155,7 +155,7 @@ describe("challenges and the declaration", () => {
     expect((await file(voter, "Please call me on 9876543210 about this.")).status).toBe(400); expect((await file(voter, "Write to me at me@sample.example about this.")).status).toBe(400);
     expect((await file(voter, "I would like the president count checked once more.")).status).toBe(201);
     const list = (await w.h.call("GET", url)).json.challenges; expect(list).toHaveLength(1); expect(list[0]).toMatchObject({ n: 1, status: "open", answer: "", answeredAt: null });
-    expect(JSON.stringify(list)).not.toMatch(EMAIL); expect(Object.keys(list[0]).sort()).toEqual(["answer", "answeredAt", "filedAt", "n", "status", "text"]); // no name, no flat, no e-mail
+    expect(JSON.stringify(list)).not.toMatch(EMAIL); expect(Object.keys(list[0]).sort()).toEqual(["answer", "answeredAt", "answeredAtText", "filedAt", "filedAtText", "n", "status", "text"]); // no name, no flat, no email
     const answer = (jar: any, n: number, text: unknown = "The president count was checked again and is the same.") => w.h.call("POST", voterUrl(w, `/challenges/${n}/answer`), { answer: text }, jar);
     expect((await answer(await asMember(w, AGENT), 1)).status).toBe(403); expect((await answer(voter, 1)).status).toBe(403);
     expect((await answer(ro, 1, "ok")).json.code).toBe("bad_text"); expect((await answer(ro, 2)).json.code).toBe("not_found");
@@ -169,7 +169,7 @@ describe("challenges and the declaration", () => {
     afterChallengeTime(w); expect((await file(await asMember(w, emailOf(3)), "Too late but I would like to ask.")).json.code).toBe("challenge_closed");
   });
 
-  test("the result can be declared only by the returning officer, after the challenge time, with every challenge answered", async () => {
+  test("the result can be declared only by the inspector of elections, after the challenge time, with every challenge answered", async () => {
     const w = await story(); await standardVotes(w); const { ro } = await counted(w);
     const declare = (jar: any, body: unknown = { confirm: "DECLARE" }) => w.h.call("POST", voterUrl(w, "/declare"), body, jar);
     expect((await declare(ro, {})).json.code).toBe("confirm");
@@ -183,7 +183,7 @@ describe("challenges and the declaration", () => {
     for (const p of ["/results", "/report"]) expect((await w.h.call("GET", voterUrl(w, p))).json.code).toBe("results_locked");
     const done = await declare(ro2); expect(done.status).toBe(200); expect(done.json.declared).toBe(true);
     const counts = (await w.h.call("GET", voterUrl(w, "/count"), undefined, ro2)).json;
-    expect(done.json.result).toMatchObject({ countFingerprint: counts.fingerprint, signoff: { by: "returning officer", count: 1, fingerprint: counts.fingerprint }, turnout: { online: 7, paper: 0, eligible: 8 } });
+    expect(done.json.result).toMatchObject({ countFingerprint: counts.fingerprint, signoff: { by: "inspector of elections", count: 1, fingerprint: counts.fingerprint }, turnout: { online: 7, paper: 0, eligible: 8 } });
     const res = await w.h.call("GET", voterUrl(w, "/results")); expect(res.status).toBe(200); expect(res.json).toEqual(done.json.result);
     expect(by(res.json.result)["President"].elected).toEqual([cand(w, 1)]);
     // after the declaration nothing moves
@@ -194,7 +194,7 @@ describe("challenges and the declaration", () => {
     expect(q(w, "SELECT status FROM el_elections")[0]).toEqual({ status: "declared" });
   });
 
-  test("the report holds the whole story for the notice board and shows no e-mail ID or phone number", async () => {
+  test("the report holds the whole story for the notice board and shows no email address or phone number", async () => {
     const w = await story(); await standardVotes(w); const { ro } = await counted(w);
     await w.h.call("POST", voterUrl(w, "/challenges"), { text: "Please check the president count once more." }, await asMember(w, emailOf(2)));
     await w.h.call("POST", voterUrl(w, "/challenges/1/answer"), { answer: "The president count was checked and is the same." }, ro);

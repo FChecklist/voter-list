@@ -26,9 +26,9 @@ export const one = (h: Harness, sql: string, ...a: unknown[]) => q(h, sql, ...a)
 
 /** An open meeting with 3 people present and one decided motion (the result to sign). */
 export async function decidedMeeting(w: W) {
-  ok(await w.h.call("PUT", `${w.base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bye-law 12", adjournClause: "Meet again after seven days." }, w.jar), 200);
+  ok(await w.h.call("PUT", `${w.base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bylaw 12", adjournClause: "Meet again after seven days." }, w.jar), 200);
   const aid = ok(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions`, { title: "Annual meeting", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person" }, w.jar), 201).session.id;
-  const m = ok(await w.h.call("POST", w.base, { title: "Annual General Meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person", visibility: "private", attendanceSessionId: aid }, w.jar), 201).meeting;
+  const m = ok(await w.h.call("POST", w.base, { title: "Annual meeting", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person", visibility: "private", attendanceSessionId: aid }, w.jar), 201).meeting;
   const items: string[] = [];
   for (const it of [{ title: "Welcome", kind: "information", minutes: 5 }, { title: "Approve the budget", kind: "decision", minutes: 20 }, { title: "Elect the committee", kind: "decision", minutes: 20 }]) items.push(ok(await w.h.call("POST", `${w.base}/${m.id}/agenda`, it, w.jar), 201).agenda.at(-1).id);
   ok(await w.h.call("POST", `${w.base}/${m.id}/notice`, {}, w.jar), 201);

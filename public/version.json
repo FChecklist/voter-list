@@ -1,10 +1,16 @@
 {
   "product": "voter-list",
-  "version": "0.26.1",
+  "version": "0.27.0",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "ffcda23",
+  "commit": "66d4bc3",
   "changes": [
+    {
+      "version": "0.27.0",
+      "commit": "66d4bc3",
+      "releasedAt": null,
+      "notes": "US wording and US formats (owner decision of 1 Dec 2026: market focus is the USA; release date 2026-12-02, not deployed yet; rewritten after audit B of PR 33). Visitors read association, unit, bylaws, phone number, inspector of elections, annual meeting, email address, enroll, cutoff and canceled; US document names (Deed or title, Closing statement, Lease, HOA welcome letter) are shown for the stored document types. A dues date is read per country: month/day/year on a United States list, day-first on an India list, ISO and written months for every country, and a numeric date with no known country is refused, never guessed. A list keeps an IANA time zone name (for example America/Chicago) and every time is worked out for its own day, so daylight saving is right; older lists keep their stored number of minutes and read as before. One additive nullable column (societies.tz_name, migration 0032, apply it before the code). Messages, the four sign-link emails (no more \"(UTC)\"), the signer's page, the election page, the result and attendance sheets and the history lists show US dates with 12-hour times and the zone name of the list; stored values are not changed (an older list reads UTC+05:30 style). A voter list created with no country is a United States list (America/New_York), and a bad time zone sent with an unchanged closing time is a 400, not a server error. Canceled, neighbor and unit are spelled the US way (labels only; stored status values and audit kinds are not changed). United States is first in the country list; a US phone number is ten digits and is shown as (415) 555-0134; the Hindi picker shows only for an India list or ?lang=hi. Stored kind and document-type values and the payment slot (INR, off) are not changed. Proxy dates, the minutes due-date sentences and the election schedule zone are written US style too, and saving a list with its own country no longer resets its zone. Existing US lists keep a fixed offset and do not follow daylight saving until backfilled (a backfill decision is open). No price is shown anywhere: the owner has not approved a Townhall price yet. No new dependency."
+    },
     {
       "version": "0.26.1",
       "commit": "ffcda23",

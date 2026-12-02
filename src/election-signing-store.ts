@@ -3,7 +3,7 @@
 //   claimAttempt / claimInvitation / releaseInvitation   one conditional UPDATE each
 //   appendRow   one batch with the signed-log entry and the public trail line; when this signature reaches the threshold the SAME batch sets the election to 'declared'
 // Only types are imported from the library here, so the library (which uses node:crypto) is loaded only when signing is really used.
-// No e-mail ID ever goes into the signed log: it carries hashes, counts and a private code of the person.
+// No email address ever goes into the signed log: it carries hashes, counts and a private code of the person.
 import { commit, guardChanged, guardExists, pseudonym } from "./audit";
 import type { D1Stmt, Env } from "./db";
 import { EL } from "./election-messages";
@@ -97,8 +97,8 @@ export class ElSignStore implements SignoffStore {
         db.prepare("UPDATE el_elections SET status = 'declared', declared_at = ?, signoff_json = ? WHERE id = ? AND status = 'counted' AND cancelled_at IS NULL AND EXISTS (SELECT 1 FROM el_sign_requests WHERE id = ? AND status = 'FINAL')")
           .bind(at, JSON.stringify({ by: "signatures", count: cur.count_no, fingerprint: cur.fingerprint, signed: cur.threshold, asked: cur.signer_count, at }), eid, row.requestId),
         guardChanged(this.env, EL.signNotCounted),
-        eventStmt(this.env, sid, eid, at, "election.declared", "signers", `The result was declared after ${cur.threshold} of ${cur.signer_count} people confirmed it by e-mail code.`),
-      ] : row.action === "sign" ? [eventStmt(this.env, sid, eid, at, "election.signed", "signers", `A confirmation by e-mail code was recorded (${signed + 1} of ${cur.threshold} needed).`)]
+        eventStmt(this.env, sid, eid, at, "election.declared", "signers", `The result was declared after ${cur.threshold} of ${cur.signer_count} people confirmed it by email code.`),
+      ] : row.action === "sign" ? [eventStmt(this.env, sid, eid, at, "election.signed", "signers", `A confirmation by email code was recorded (${signed + 1} of ${cur.threshold} needed).`)]
         : [eventStmt(this.env, sid, eid, at, "election.sign_declined", "signers", "A person asked to confirm the result declined, with a written reason.")]),
     ];
     try {

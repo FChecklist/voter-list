@@ -17,7 +17,7 @@ const st = (p: P, key: string) => p.by("st-" + key)?.textContent ?? "";
 const login = async (w: W) => { w.h.clock.now = START; w.jar.vl = (await w.h.staff("organizer@sample.example")).vl; w.coJar.vl = (await w.h.staff("co@sample.example")).vl; };
 const session = async (w: W) => ok(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions`, { title: "Annual meeting", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person" }, w.jar), 201).session.id as string;
 const mark = async (w: W, aid: string, who: string[]) => { for (const x of who) ok(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions/${aid}/mark`, { voterId: w.v[x] }, w.jar), 200); };
-const setRule = async (w: W) => ok(await w.h.call("PUT", `${w.base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bye-law 12", adjournClause: "Meet again after seven days." }, w.jar), 200);
+const setRule = async (w: W) => ok(await w.h.call("PUT", `${w.base}/rules/annual`, { noticeDays: 21, quorumPercent: 50, clause: "Bylaw 12", adjournClause: "Meet again after seven days." }, w.jar), 200);
 const draftMeeting = async (w: W, aid: string) => ok(await w.h.call("POST", w.base, { title: "AGM", type: "annual", startsAt: "2026-12-05T18:00", place: "Club house", mode: "in_person", visibility: "private", attendanceSessionId: aid }, w.jar), 201).meeting.id as string;
 
 describe("MT-13: the full path, from set up to the signed result, closed and minuted", () => {
@@ -27,7 +27,7 @@ describe("MT-13: the full path, from set up to the signed result, closed and min
     expect(p.text()).toContain("Step 1. Set up"); expect(st(p, "setup")).toBe("Status: Not started");
     expect(p.step("agenda")).toContain("Opens after the meeting is set up"); // the next step is not open yet
     // Step 1: create, then name the chair and the secretary
-    p.set("n-title", "Annual General Meeting"); p.set("n-type", "annual"); p.set("n-at", "2026-12-05T18:00"); p.set("n-place", "Club house"); p.set("n-mode", "in_person"); p.set("n-att", aid);
+    p.set("n-title", "Annual meeting"); p.set("n-type", "annual"); p.set("n-at", "2026-12-05T18:00"); p.set("n-place", "Club house"); p.set("n-mode", "in_person"); p.set("n-att", aid);
     await p.press("n-go");
     const mid = (q(w.h, "SELECT id FROM mtg_meetings")[0]).id as string;
     expect(st(p, "setup")).toBe("Status: In progress"); // the meeting exists; the chair and the secretary are not named
@@ -44,7 +44,7 @@ describe("MT-13: the full path, from set up to the signed result, closed and min
     expect(q(w.h, "SELECT status FROM mtg_meetings")[0].status).toBe("draft");
     // Step 3: the rule (with the lawyer line)
     await stepOpen(p, "rules"); expect(p.must("lawyer").textContent).toMatch(/verify with a local lawyer/i);
-    p.set("q-days", "21"); p.set("q-pct", "50"); p.set("q-clause", "Bye-law 12"); p.set("q-adj", "Meet again after seven days."); await p.press("q-go");
+    p.set("q-days", "21"); p.set("q-pct", "50"); p.set("q-clause", "Bylaw 12"); p.set("q-adj", "Meet again after seven days."); await p.press("q-go");
     expect(p.step("rules")).toContain("Done");
     // Step 4: the notice goes out
     await stepOpen(p, "notice"); await p.press("ntc-go"); await p.press("ntc-yes");
@@ -79,7 +79,7 @@ describe("MT-13: the full path, from set up to the signed result, closed and min
     await stepOpen(p, "motions"); p.set("w-2", "The mover took it back."); await p.press("wd-go-2");
     expect(q(w.h, "SELECT status FROM mtg_motions WHERE number = 2")[0].status).toBe("withdrawn");
     await stepOpen(p, "result"); expect(p.must("res-1").textContent).toBe("Passed. For 3, against 0, abstain 0. Show of hands."); expect(p.step("result")).toContain("Done");
-    // Step 9: ask the signers; the page shows "Signer 1" and so on, never an e-mail ID, a code or a link
+    // Step 9: ask the signers; the page shows "Signer 1" and so on, never an email address, a code or a link
     await stepOpen(p, "sign"); p.set("s-emails", SIGNERS.join("\n")); p.set("s-th", "2"); p.set("s-dl", "2026-12-12T18:00"); await p.press("s-go"); await p.press("s-yes");
     expect(st(p, "sign")).toBe("Status: In progress"); expect(p.must("sign-state").textContent).toBe("Waiting for signatures.");
     expect(p.text()).toContain("Signer 1: waiting");

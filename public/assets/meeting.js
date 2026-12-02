@@ -25,7 +25,7 @@
   // Per-meeting state (the second-step question, refusals, what was typed) and per-list state (the people who can be chosen) start again on a switch.
   const resetMeeting = () => { S.ask = null; S.R = {}; S.drafts = {}; S.drawn = ""; S.st = {}; S.open = "setup"; announce(""); };
   const resetList = () => { resetMeeting(); S.V = null; S.lab = {}; S.meetings = []; S.sessions = []; };
-  const LAWYER = "These numbers come from the bye-laws of the list. Please verify with a local lawyer before relying on them.";
+  const LAWYER = "These numbers come from the bylaws of the list. Please verify with a local lawyer before relying on them.";
   const TYPES = [["annual", "Annual meeting"], ["special", "Special meeting"], ["committee", "Committee meeting"], ["emergency", "Emergency meeting"]];
   const MODES = [["in_person", "In person"], ["online", "Online"], ["offline", "Offline"]];
   const MAJ = [["simple", "An ordinary majority"], ["two_thirds", "Two thirds"], ["three_quarters", "Three quarters"]];
@@ -91,16 +91,16 @@
     if (!S.codeSent) {
       const em = el("input", { id: "em", type: "email", autocomplete: "email", required: true, value: S.email, placeholder: "name@example.com" });
       const btn = el("button", { class: "btn brass big", type: "submit" }, "Send a code"); const cap = window.VL.captcha();
-      body.push(el("p", { class: "muted" }, "We will e-mail a 6-digit code. There is no password."),
+      body.push(el("p", { class: "muted" }, "We will email a 6-digit code. There is no password."),
         el("form", { on: { submit: async (e) => { e.preventDefault(); if (holding()) return; err.clear(); S.email = em.value.trim(); await window.VL.busy(btn, async () => { try { await api("POST", "/api/auth/start", { email: S.email, turnstileToken: cap.token() }); S.codeSent = true; drawSignIn(); } catch (x) { err.show(x.message); cap.reset(); } }); } } },
-          el("label", { for: "em" }, "E-mail ID"), em, cap.node, err, el("div", { class: "row" }, btn)));
+          el("label", { for: "em" }, "Email address"), em, cap.node, err, el("div", { class: "row" }, btn)));
     } else {
       const cd = el("input", { id: "cd", class: "codebox", type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "14", required: true, placeholder: "000000" });
       const btn = el("button", { class: "btn brass big", type: "submit" }, "Continue");
-      body.push(el("p", {}, "If this e-mail ID is set up, a 6-digit code is on its way to ", el("b", {}, maskMail(S.email)), ". It works for 10 minutes."),
+      body.push(el("p", {}, "If this email address is set up, a 6-digit code is on its way to ", el("b", {}, maskMail(S.email)), ". It works for 10 minutes."),
         el("form", { on: { submit: async (e) => { e.preventDefault(); if (holding()) return; err.clear(); await window.VL.busy(btn, async () => { try { await api("POST", "/api/auth/verify", { email: S.email, code: cd.value }); S.codeSent = false; await boot(); } catch (x) { err.show(x.message); cd.focus(); } }); } } },
           el("label", { for: "cd" }, "The code"), cd, err,
-          el("div", { class: "row" }, btn, el("button", { class: "btn ghost", type: "button", on: { click: () => { S.codeSent = false; drawSignIn(); } } }, "Use a different e-mail ID"))));
+          el("div", { class: "row" }, btn, el("button", { class: "btn ghost", type: "button", on: { click: () => { S.codeSent = false; drawSignIn(); } } }, "Use a different email address"))));
     }
     root.replaceChildren(el("div", { class: "page" }, el("div", { class: "hero" }, el("h1", {}, "Meetings"), el("p", { class: "muted" }, "Step by step: set up a meeting, send the notice, run the motions, and keep the record. For Organizers and co-organizers.")),
       el("section", { class: "step now" }, el("header", {}, el("span", { class: "dot now" }, "1"), el("h2", {}, "Sign in")), el("div", { class: "body" }, body))));
@@ -122,8 +122,8 @@
       S_("setup", "Set up", "Step 1. Set up", !has ? { word: "Not started", done: false } : { word: officers ? "Done" : "In progress", done: officers }),
       S_("agenda", "Agenda", "Step 2. Agenda", !has ? { lock: "Opens after the meeting is set up" } : { word: items ? "Done" : "Not started", done: items > 0 }),
       S_("rules", "Rules", "Step 3. Rules (notice and quorum)", !has ? { lock: "Opens after the meeting is set up" } : { word: ruleSet ? "Done" : "Not started", done: ruleSet }),
-      S_("notice", "Notice", "Step 4. Notice", !has ? { lock: "Opens after the meeting is set up" } : m === "cancelled" ? { word: "Cancelled" } : m !== "draft" ? { word: "Done", done: true } : S.R.notice ? blocked("notice") : { word: "Not started" }),
-      S_("attend", "Attendance", "Step 5. Attendance and opening", m === "cancelled" ? { lock: "This meeting was cancelled" } : m === "draft" || !has ? { lock: "Opens after the notice is sent" } : m === "noticed" ? (S.R.attend ? blocked("attend") : { word: "In progress" }) : running ? (q && q.met ? { word: "Done", done: true } : blocked("attend", (q && q.words) || "The quorum is not met.")) : { word: "Done", done: true }),
+      S_("notice", "Notice", "Step 4. Notice", !has ? { lock: "Opens after the meeting is set up" } : m === "cancelled" ? { word: "Canceled" } : m !== "draft" ? { word: "Done", done: true } : S.R.notice ? blocked("notice") : { word: "Not started" }),
+      S_("attend", "Attendance", "Step 5. Attendance and opening", m === "cancelled" ? { lock: "This meeting was canceled" } : m === "draft" || !has ? { lock: "Opens after the notice is sent" } : m === "noticed" ? (S.R.attend ? blocked("attend") : { word: "In progress" }) : running ? (q && q.met ? { word: "Done", done: true } : blocked("attend", (q && q.words) || "The quorum is not met.")) : { word: "Done", done: true }),
       S_("motions", "Motions", "Step 6. Motions", !live ? { lock: "Opens after the meeting is open" } : S.R.motions ? blocked("motions") : moved.length ? { word: "In progress" } : decided.length || m === "closed" ? { word: "Done", done: true } : { word: "Not started" }),
       S_("result", "Result", "Step 7. Result", !decided.length && !moved.length ? { lock: "Opens after the first motion is moved" } : moved.length ? { word: "In progress" } : { word: "Done", done: true }),
       S_("minutes", "Minutes", "Step 8. Minutes", m !== "closed" ? { lock: "Opens after the meeting is closed" } : S.R.minutes ? blocked("minutes") : S.mins && S.mins.approved ? { word: "Done", done: true } : versions.length ? { word: "In progress" } : { word: "Not started" }),
@@ -164,7 +164,7 @@
   const none = (why) => el("p", { class: "note" }, why);
   const onlyOrganizer = () => none("Only the Organizer can do this part. A co-organizer can read it here.");
 
-  // The second step before anything that sends e-mail or ends the meeting: it names the meeting, says what will happen, and offers a way back. No browser dialog and no tick box.
+  // The second step before anything that sends email or ends the meeting: it names the meeting, says what will happen, and offers a way back. No browser dialog and no tick box.
   const meetingName = () => `"${S.d.meeting.title}" (meeting number ${S.d.meeting.number})`;
   function confirmPanel(key, id, question, lines, yesText, run) {
     const err = window.VL.err();
@@ -211,7 +211,7 @@
     const cn = text("r-cn", { maxlength: "60" }), ce = el("input", { id: "r-ce", type: "email", autocomplete: "off", maxlength: "254" }), sn = text("r-sn", { maxlength: "60" }), se = el("input", { id: "r-se", type: "email", autocomplete: "off", maxlength: "254" });
     const btn = el("button", { class: "btn brass", type: "submit", id: "r-go" }, "Save the chair and the secretary");
     return el("form", { novalidate: true, on: { submit: (e) => { e.preventDefault(); act("setup", err, btn, () => api("PUT", `/api/lists/${S.sid}/meetings/${S.mid}/roles`, { chair: { name: cn.value.trim(), email: ce.value.trim() }, secretary: { name: sn.value.trim(), email: se.value.trim() } }), "The chair and the secretary were saved.", /^r-/); } } },
-      field("r-cn", "Name of the chair", cn), field("r-ce", "E-mail ID of the chair", ce), field("r-sn", "Name of the secretary", sn), field("r-se", "E-mail ID of the secretary", se), err, el("div", { class: "row" }, btn));
+      field("r-cn", "Name of the chair", cn), field("r-ce", "Email address of the chair", ce), field("r-sn", "Name of the secretary", sn), field("r-se", "Email address of the secretary", se), err, el("div", { class: "row" }, btn));
   }
 
   function removeBtn(i) {
@@ -235,7 +235,7 @@
 
   function rulesBody() {
     const d = S.d, r = d.rule, kids = [statusLine("rules")];
-    kids.push(r.set ? el("div", {}, el("p", {}, `${r.typeText}: notice of ${r.noticeDays} days. ${r.quorumText}.`), r.clause ? el("p", { class: "small" }, "Bye-law clause: " + r.clause) : null)
+    kids.push(r.set ? el("div", {}, el("p", {}, `${r.typeText}: notice of ${r.noticeDays} days. ${r.quorumText}.`), r.clause ? el("p", { class: "small" }, "Bylaw clause: " + r.clause) : null)
       : el("p", { class: "muted" }, `The notice period and the quorum for a ${r.typeText.toLowerCase()} are not set yet.`));
     kids.push(el("p", { class: "note warn", id: "lawyer" }, LAWYER));
     if (!canSetup()) { kids.push(onlyOrganizer()); return kids; }
@@ -245,8 +245,8 @@
     const cl = text("q-clause", { maxlength: "200", value: r.set ? r.clause : "" }), ac = text("q-adj", { maxlength: "300", value: r.set ? r.adjournClause : "" });
     const btn = el("button", { class: "btn brass", type: "submit", id: "q-go" }, r.set ? "Save the rule again" : "Save the rule");
     kids.push(el("form", { novalidate: true, on: { submit: (e) => { e.preventDefault(); act("rules", err, btn, () => api("PUT", `/api/lists/${S.sid}/meetings/rules/${d.meeting.type}`, { noticeDays: intOrUndef(nd.value), quorumPercent: intOrUndef(qp.value), clause: cl.value.trim(), adjournClause: ac.value.trim() }), "The rule was saved.", /^q-/); } } },
-      field("q-days", "Days of notice", nd, "Type the number the bye-laws give for this kind of meeting."), field("q-pct", "Quorum, in percent of the people who may attend", qp, "Type 0 only if the bye-laws ask for no quorum."),
-      field("q-clause", "Bye-law clause (optional)", cl), field("q-adj", "What the bye-laws say when there is no quorum (optional)", ac), err, el("div", { class: "row" }, btn)));
+      field("q-days", "Days of notice", nd, "Type the number the bylaws give for this kind of meeting."), field("q-pct", "Quorum, in percent of the people who may attend", qp, "Type 0 only if the bylaws ask for no quorum."),
+      field("q-clause", "Bylaw clause (optional)", cl), field("q-adj", "What the bylaws say when there is no quorum (optional)", ac), err, el("div", { class: "row" }, btn)));
     return kids;
   }
   const running = () => !!S.d && ["open", "adjourned"].includes(S.d.meeting.status);
@@ -254,7 +254,7 @@
   function noticeBody() {
     const d = S.d, kids = [statusLine("notice")];
     const n = d.notices[d.notices.length - 1];
-    if (d.meeting.status === "cancelled") { kids.push(el("p", {}, n && n.kind === "cancelled" ? `The meeting was cancelled. The notice of the cancellation (version ${n.version}) went to ${n.recipients} ${n.recipients === 1 ? "person" : "people"}.` : "The meeting was cancelled before any notice was sent.")); return kids; }
+    if (d.meeting.status === "cancelled") { kids.push(el("p", {}, n && n.kind === "cancelled" ? `The meeting was canceled. The notice of the cancellation (version ${n.version}) went to ${n.recipients} ${n.recipients === 1 ? "person" : "people"}.` : "The meeting was canceled before any notice was sent.")); return kids; }
     if (d.meeting.status !== "draft") {
       kids.push(el("p", {}, n ? `Notice version ${n.version}${n.kind === "postponed" ? " (the meeting was postponed to a new date)" : ""} was sent to ${n.recipients} ${n.recipients === 1 ? "person" : "people"}.` : "The notice was sent."));
       return kids;
@@ -263,7 +263,7 @@
     if (!canSetup()) { kids.push(onlyOrganizer()); return kids; }
     if (S.ask && S.ask.kind === "notice") {
       kids.push(...confirmPanel("notice", "ntc", `Send the notice of ${meetingName()} now?`,
-        ["An e-mail with the notice will go to everyone on the list who has an e-mail ID. The page does not show that number before sending.", "Once sent, it cannot be taken back on this page."], "Yes, send the notice",
+        ["An email with the notice will go to everyone on the list who has an email address. The page does not show that number before sending.", "Once sent, it cannot be taken back on this page."], "Yes, send the notice",
         (err, yes) => act("notice", err, yes, () => api("POST", `/api/lists/${S.sid}/meetings/${S.mid}/notice`, {}), "The notice was sent.")));
       return kids;
     }
@@ -328,7 +328,7 @@
     find.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); search(); } });
     const page = (to) => () => { V.offset = to; loadVoters(); draw(); };
     const from = V.total ? V.offset + 1 : 0, upto = Math.min(V.offset + PAGE, V.total);
-    const bar = el("div", {}, ...field("x-find", "Find a person (flat number or name)", find, "Only approved voters are listed. Search by a part of the flat number or the name."),
+    const bar = el("div", {}, ...field("x-find", "Find a person (unit number or name)", find, "Only approved voters are listed. Search by a part of the unit number or the name."),
       el("div", { class: "row" }, el("button", { class: "btn ghost", type: "button", id: "x-find-go", on: { click: search } }, "Search"),
         V.offset > 0 ? el("button", { class: "btn ghost", type: "button", id: "x-prev", on: { click: page(Math.max(0, V.offset - PAGE)) } }, "Earlier people") : null,
         V.offset + PAGE < V.total ? el("button", { class: "btn ghost", type: "button", id: "x-next", on: { click: page(V.offset + PAGE) } }, "More people") : null),
@@ -357,7 +357,7 @@
       const go = el("button", { class: "btn brass", type: "submit", id: "c-go-" + x.n }, "Record the counts");
       kids.push(el("form", { novalidate: true, on: { submit: (e) => { e.preventDefault(); act("motions", f, go, () => api("POST", p("result"), { method: me.value, for: intOrUndef(fo.value), against: intOrUndef(ag.value), abstain: intOrUndef(ab.value), countedBy: [{ name: cn.value.trim(), email: ce.value.trim() }] }), `The counts for motion ${x.n} were recorded.`, new RegExp(`^c-[a-z]+-${x.n}$`)); } } },
         el("h4", {}, "Type in the counts"), field(`c-m-${x.n}`, "How the vote was taken", me), field(`c-for-${x.n}`, "For", fo), field(`c-ag-${x.n}`, "Against", ag), field(`c-ab-${x.n}`, "Abstain", ab),
-        field(`c-cn-${x.n}`, "Name of a person who counted (not the chair)", cn), field(`c-ce-${x.n}`, "E-mail ID of that person", ce), f, el("div", { class: "row" }, go)));
+        field(`c-cn-${x.n}`, "Name of a person who counted (not the chair)", cn), field(`c-ce-${x.n}`, "Email address of that person", ce), f, el("div", { class: "row" }, go)));
       if (canSetup()) { const b = el("button", { class: "btn ghost", type: "button", id: "vote-open-go-" + x.n }, "Or open an online vote instead"); b.addEventListener("click", () => act("motions", err, b, () => api("POST", p("vote/open"), {}), "The vote is open.")); kids.push(b); }
       const wr = text(`w-${x.n}`, { maxlength: "300" }); const wb = el("button", { class: "btn ghost", type: "button", id: "wd-go-" + x.n }, "Withdraw the motion");
       wb.addEventListener("click", () => act("motions", err, wb, () => api("POST", p("withdraw"), { reason: wr.value.trim() }), `Motion ${x.n} was withdrawn.`, new RegExp(`^w-${x.n}$`)));
@@ -388,7 +388,7 @@
     // MT-7: what the rule asked for and what has happened (shown only when the Organizer typed a rule, or minutes were sent or signed)
     const cr = mn.circulation, sg = mn.signing, rl = mn.rule;
     if (cr && cr.deadline) kids.push(el("p", { class: cr.deadline.state === "overdue" || cr.deadline.state === "circulated_late" ? "note warn" : "note", id: "min-deadline" }, cr.deadline.text));
-    if (cr) kids.push(el("p", { class: "small", id: "min-circ-count" }, `Sent to ${cr.sent} of ${cr.entitled} members who have an e-mail ID${cr.failed ? ". Not sent: " + cr.failed : ""}${cr.left ? ". Still to send: " + cr.left : ""}.`));
+    if (cr) kids.push(el("p", { class: "small", id: "min-circ-count" }, `Sent to ${cr.sent} of ${cr.entitled} members who have an email address${cr.failed ? ". Not sent: " + cr.failed : ""}${cr.left ? ". Still to send: " + cr.left : ""}.`));
     if (sg && sg.asked) {
       kids.push(el("p", { id: "min-sign-state" }, sg.stateText), el("p", { class: "small" }, (sg.short ? `${sg.needed} needed now by the rules of this kind of meeting, ${sg.present} present from the signing roles. Signed ${sg.counts.signed}, declined ${sg.counts.declined}.` : `${sg.threshold} of ${sg.askedCount} needed. Signed ${sg.counts.signed}, declined ${sg.counts.declined}, waiting ${sg.counts.waiting}.`)));
       if (sg.signers) kids.push(el("ul", {}, sg.signers.map((x) => el("li", {}, `${x.label}: ${x.state}${x.reason ? ". Reason: " + x.reason : ""}`))));
@@ -399,14 +399,14 @@
     if (canSetup() && S.ask && S.ask.kind === "circ") {
       const n = Math.min(cr ? cr.left || 0 : 0, cr ? cr.perPress : 25) || (cr ? 0 : 25);
       kids.push(...confirmPanel("minutes", "circ", `Send the minutes of ${meetingName()} to the members now?`,
-        [`An e-mail with a personal link goes to ${n ? "up to " + n : "the"} members who have an e-mail ID and were not sent this version yet. The link shows only these minutes.`, "Nobody is sent the same version twice. Once sent, it cannot be taken back on this page."], "Yes, send the minutes",
+        [`An email with a personal link goes to ${n ? "up to " + n : "the"} members who have an email address and were not sent this version yet. The link shows only these minutes.`, "Nobody is sent the same version twice. Once sent, it cannot be taken back on this page."], "Yes, send the minutes",
         (e2, yes) => act("minutes", e2, yes, () => api("POST", `/api/lists/${S.sid}/meetings/${S.mid}/minutes/${S.ask.id}/circulate`, {}), "The minutes were sent.")));
       return kids;
     }
     if (canSetup() && S.ask && S.ask.kind === "msign") {
       kids.push(...confirmPanel("minutes", "msign", `Ask the signers of the minutes of ${meetingName()} now?`,
-        [`An e-mail with a personal link and a code goes to each person named in the signing roles (${(rl && rl.signRoles ? rl.signRoles.map((x) => x.roleText).join(", ") : "")}). Their e-mail IDs are not shown here.`, "Once sent, it cannot be taken back on this page."], "Yes, ask the signers",
-        (e2, yes) => act("minutes", e2, yes, () => api("POST", `/api/lists/${S.sid}/meetings/${S.mid}/minutes/${S.ask.id}/signing`, { deadline: S.ask.deadline }), "The signers were asked. Each one gets a personal link by e-mail.", /^ms-/)));
+        [`An email with a personal link and a code goes to each person named in the signing roles (${(rl && rl.signRoles ? rl.signRoles.map((x) => x.roleText).join(", ") : "")}). Their email addresses are not shown here.`, "Once sent, it cannot be taken back on this page."], "Yes, ask the signers",
+        (e2, yes) => act("minutes", e2, yes, () => api("POST", `/api/lists/${S.sid}/meetings/${S.mid}/minutes/${S.ask.id}/signing`, { deadline: S.ask.deadline }), "The signers were asked. Each one gets a personal link by email.", /^ms-/)));
       return kids;
     }
     if (canSetup() && latest && latest.status === "draft" && S.d.meeting.status === "closed" && !(latest.source === "ai" && !latest.acceptedAt)) {
@@ -462,12 +462,12 @@
     }
     if (!canSetup()) { kids.push(onlyOrganizer()); return kids; }
     if (sg && (sg.state === "final" || sg.state === "mismatch")) return kids;
-    const send = (err, b, body) => act("sign", err, b, () => api("POST", `/api/lists/${S.sid}/meetings/${S.mid}/signing`, body), "The signers were asked. Each one gets a personal link by e-mail.", /^s-/);
+    const send = (err, b, body) => act("sign", err, b, () => api("POST", `/api/lists/${S.sid}/meetings/${S.mid}/signing`, body), "The signers were asked. Each one gets a personal link by email.", /^s-/);
 
     if (S.ask && S.ask.kind === "sign") {
       const n = S.ask.n;
       kids.push(...confirmPanel("sign", "s", `Ask the signers of ${meetingName()} now?`,
-        [`An e-mail with a personal link and a code will go to each of the ${n} ${n === 1 ? "e-mail ID" : "e-mail IDs"} typed in the box. They are not shown again here.`, "Once sent, it cannot be taken back on this page."], "Yes, ask the signers",
+        [`An email with a personal link and a code will go to each of the ${n} ${n === 1 ? "email address" : "email addresses"} typed in the box. They are not shown again here.`, "Once sent, it cannot be taken back on this page."], "Yes, ask the signers",
         (err, yes) => send(err, yes, S.ask.body)));
       return kids;
     }
@@ -475,7 +475,7 @@
     const em = el("textarea", { id: "s-emails", rows: "4", autocomplete: "off", spellcheck: "false" }), th = num("s-th", { min: "1" }), dl = el("input", { id: "s-dl", type: "datetime-local" });
     const btn = el("button", { class: "btn brass", type: "submit", id: "s-go" }, sg && sg.asked ? "Ask the signers again" : "Ask the signers");
     kids.push(el("form", { novalidate: true, on: { submit: (e) => { e.preventDefault(); const signers = em.value.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean); const body = { signers, threshold: intOrUndef(th.value), deadline: dl.value }; if (!signers.length) { send(err, btn, body); return; } S.ask = { kind: "sign", n: signers.length, body }; draw(); window.VL.focusStep("sign"); } } },
-      el("h3", {}, "Ask people to sign the result"), field("s-emails", "E-mail IDs of the people asked, one on each line", em), field("s-th", "How many must sign", th), field("s-dl", "Answer before", dl, "Each person gets a link and a code by e-mail."), err, el("div", { class: "row" }, btn)));
+      el("h3", {}, "Ask people to sign the result"), field("s-emails", "Email addresses of the people asked, one on each line", em), field("s-th", "How many must sign", th), field("s-dl", "Answer before", dl, "Each person gets a link and a code by email."), err, el("div", { class: "row" }, btn)));
     return kids;
   }
 
@@ -511,7 +511,7 @@
     if (!l) { root.replaceChildren(el("div", { class: "page" }, el("div", { class: "hero" }, el("h1", {}, "Meetings")), el("section", { class: "card" }, el("p", { class: "note" }, "No Voter List was found for this sign-in. Meetings is for a Voter List.")))); return; }
     const steps = plan().map((s) => ({ ...s, body: () => BODIES[s.key]() }));
     const pick = S.me.lists.length > 1 ? el("p", {}, el("label", { for: "list-pick" }, "List "), el("select", { id: "list-pick", on: { change: async (e) => { resetList(); S.sid = e.currentTarget.value; S.mid = null; await loadList().catch((x) => drawFailed(x, loadList)); } } }, S.me.lists.map((x) => el("option", { value: x.id, selected: x.id === S.sid }, x.name)))) : null;
-    const note = S.d && S.d.meeting.status === "cancelled" ? el("p", { class: "note warn", role: "status" }, "This meeting was cancelled.") : null;
+    const note = S.d && S.d.meeting.status === "cancelled" ? el("p", { class: "note warn", role: "status" }, "This meeting was canceled.") : null;
     root.replaceChildren(el("div", { class: "page" }, el("div", { class: "hero" }, el("h1", {}, "Meetings"), el("p", { class: "muted" }, l.name, " (", l.role === "organizer" ? "Organizer" : "Co-organizer", ")", S.d ? ": " + S.d.meeting.title : "")), pick,
       note, window.VL.stepbar(steps, go), window.VL.stepcards(steps, go),
       el("section", { class: "card" }, el("h2", {}, "Not on this page yet"), el("p", { class: "small" }, "Withdrawing and re-sending a notice, postponing, adjourning, declaring an interest, a secret ballot, follow-up actions and the public page are not on this page yet. The server has them.")),

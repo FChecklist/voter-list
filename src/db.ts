@@ -23,7 +23,7 @@ export interface Env {
   /** Cloudflare Email Service (sending from townhall-records.com): an API token allowed to send, and the account id. Both set = this route is used. */
   CF_EMAIL_TOKEN?: string;
   CF_ACCOUNT_ID?: string;
-  /** E-mail IDs (comma separated) allowed to start lists as brand-new Organizers. Needed in production unless OPEN_SIGNUP is "1". */
+  /** Email addresses (comma separated) allowed to start lists as brand-new Organizers. Needed in production unless OPEN_SIGNUP is "1". */
   ORGANIZERS?: string;
   /** Cloudflare Turnstile (free). Both set = codes are sent only after the check was passed. The site key is public; the secret is not. */
   /** Set by the Pages entry file: lets a request finish its slow work (the mail) after the answer went out, so every answer takes the same time. */

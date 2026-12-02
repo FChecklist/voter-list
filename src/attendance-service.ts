@@ -5,7 +5,7 @@
 //   ATTENDANCE_SERVICE_KEY the secret key for the yes/no "is this person present" address (32 to 200 characters)
 // All three set and valid = "on". None set = "off". Anything in between (one or two set, or a value that is not usable) = "bad": every reader then FAILS CLOSED and says so in plain words.
 // Failing closed means: nobody is treated as present, no quorum is invented, no attendance figure is used, no paper ballot is given.
-// Duties kept here: https only; no redirects followed; a time limit and a size limit on every call; only what the contract needs is sent (the link and session id in the address; for the yes/no call the flat and the e-mail ID
+// Duties kept here: https only; no redirects followed; a time limit and a size limit on every call; only what the contract needs is sent (the link and session id in the address; for the yes/no call the flat and the email address
 // of the one person asked about); the service key goes only into the one header of the one call that needs it and never into a log, an error text, an audit line or an answer to a browser.
 import { HttpError } from "./errors";
 import type { Env } from "./db";

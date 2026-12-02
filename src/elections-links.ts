@@ -14,9 +14,9 @@ export async function attendanceSessionExists(env: Env, societyId: string, sessi
   return !!(await env.DB.prepare("SELECT 1 AS x FROM att_sessions WHERE society_id = ? AND id = ?").bind(societyId, sessionId).first());
 }
 
-/** True when a person of this flat or house (same e-mail ID) is marked present in the session. */
+/** True when a person of this flat or house (same email address) is marked present in the session. */
 export async function presentInSession(env: Env, societyId: string, sessionId: string, unitKey: string, email: string, unit: string = unitKey): Promise<boolean> {
-  if (serviceTouched(env)) { // the keyed yes/no address of the service; the flat and the e-mail ID of this one person are all that is sent. Only a plain yes is a yes.
+  if (serviceTouched(env)) { // the keyed yes/no address of the service; the flat and the email address of this one person are all that is sent. Only a plain yes is a yes.
     const v = await askPresent(env, sessionId, unit, email);
     if (v.ok) return v.value;
     if (v.kind === "missing") return false;

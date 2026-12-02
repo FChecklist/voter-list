@@ -24,7 +24,7 @@
     const max = num("pr-max", r && r.maxPerHolder, 1, 50), days = num("pr-days", r && r.expiryDays, 1, 3660), hours = num("pr-hours", r && r.lodgeHours, 0, 8760);
     const banned = el("input", { id: "pr-banned", type: "text", maxlength: "300", value: r ? r.bannedRoles.join(", ") : "", placeholder: "for example manager, employee (leave empty and press Save to say none)" });
     const formName = el("input", { id: "pr-form", type: "text", maxlength: "80", value: r ? r.formName : "" });
-    const clause = el("input", { id: "pr-clause", type: "text", maxlength: "200", value: r ? r.clause : "", placeholder: "the bye-law clause these rules come from" });
+    const clause = el("input", { id: "pr-clause", type: "text", maxlength: "200", value: r ? r.clause : "", placeholder: "the bylaw clause these rules come from" });
     const source = el("input", { id: "pr-source", type: "url", maxlength: "300", value: r ? r.sourceUrl : "", placeholder: "or the web address of the rule pack source" });
     const conf = el("select", { id: "pr-conf" }, [["", "Not a rule pack value"], ["high", "High"], ["medium", "Medium"], ["low", "Low"]].map(([v, l]) => el("option", { value: v, selected: !!r && r.confidence === v }, l)));
     // yes/no settings are lists with no answer chosen until the Organizer chooses (never a tick box, never a default)
@@ -33,7 +33,7 @@
     const btn = el("button", { class: "btn brass", type: "submit" }, "Save the rules");
     const row = (label, id, input, help) => el("div", {}, el("label", { for: id }, label), input, help ? el("p", { class: "tiny muted" }, help) : null);
     return el("div", {},
-      el("p", { class: "small" }, st.set ? "These rules are set. Change them if the bye-laws change; proxies already lodged are checked again against the new rules when you approve them." : "No rules are set yet, so voters cannot lodge a proxy. Please type the limits from the bye-laws or the rule pack. Nothing is filled in for you."),
+      el("p", { class: "small" }, st.set ? "These rules are set. Change them if the bylaws change; proxies already lodged are checked again against the new rules when you approve them." : "No rules are set yet, so voters cannot lodge a proxy. Please type the limits from the bylaws or the rule pack. Nothing is filled in for you."),
       el("form", { on: { submit: async (e) => {
         e.preventDefault(); err.clear();
         await window.VL.busy(btn, async () => {
@@ -47,7 +47,7 @@
       row("Roles that may not act as a proxy", "pr-banned", banned),
       el("div", { class: "fieldrow" }, row("A signed form is needed", "pr-formreq", formReq), row("A proxy counts towards the quorum", "pr-quorum", quorum), row("Proxy votes are kept on separate ballots", "pr-sep", sep)),
       row("Name of the prescribed form, if the rules name one", "pr-form", formName),
-      el("div", { class: "fieldrow" }, row("Where the rules come from: the bye-law clause", "pr-clause", clause), row("or the rule pack source", "pr-source", source), row("How sure is the source?", "pr-conf", conf)),
+      el("div", { class: "fieldrow" }, row("Where the rules come from: the bylaw clause", "pr-clause", clause), row("or the rule pack source", "pr-source", source), row("How sure is the source?", "pr-conf", conf)),
       err, el("div", { class: "row" }, btn)));
   }
 
@@ -66,7 +66,7 @@
     };
     return window.VL.table(["For", "Appointed by", "Acts for them", "Said about the role", "Form dated", "Counts until", "State", ""], list.proxies.map((p) => el("tr", {},
       el("td", {}, `${KIND[p.scopeKind]}: ${p.title}`), el("td", {}, `${p.principalUnit}, ${p.principalEmail}`), el("td", {}, p.holderEmail, p.holderOnFinalList === false ? el("div", { class: "note bad tiny" }, "Not on the final list: this proxy will not show in the snapshot.") : p.holderOnFinalList === null ? el("div", { class: "tiny muted" }, "No final list yet.") : null),
-      el("td", {}, el("div", {}, el("b", {}, "Declared: "), p.roleDeclared), el("div", { class: "tiny" }, "Free words: ", p.holderRole || "none said")), el("td", {}, p.appointedOn), el("td", {}, p.expiresOn),
+      el("td", {}, el("div", {}, el("b", {}, "Declared: "), p.roleDeclared), el("div", { class: "tiny" }, "Free words: ", p.holderRole || "none said")), el("td", {}, window.VL.fmtDay(p.appointedOn)), el("td", {}, window.VL.fmtDay(p.expiresOn)),
       el("td", {}, el("span", { class: "badge " + (p.state === "approved" ? "ok" : p.state === "sent" ? "info" : "bad") }, p.stateText), p.reason ? el("div", { class: "tiny" }, p.reason) : null),
       el("td", {}, el("div", { class: "row" },
         p.hasForm ? el("a", { class: "btn ghost small", href: `/api/lists/${sid}/proxies/${p.id}/form`, target: "_blank", rel: "noopener", "aria-label": "Open the form of " + p.principalUnit }, "Open the form") : null,

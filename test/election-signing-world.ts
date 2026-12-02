@@ -2,7 +2,7 @@
 import { expect } from "bun:test";
 import { RO, asMember, at, base, closeAndCount, draft, standardVotes, staffUrl, toVoting, voterUrl, type World } from "./elections-world";
 
-export const SIGNERS = ["ann@sample.example", "bob@sample.example", "cy@sample.example"]; // the returning officer, a counting agent and the chair, as the Organizer names them
+export const SIGNERS = ["ann@sample.example", "bob@sample.example", "cy@sample.example"]; // the inspector of elections, a counting agent and the chair, as the Organizer names them
 export const q = (w: World, sql: string, ...a: unknown[]) => w.h.raw.query(sql).all(...(a as never[])) as any[];
 export const one = (w: World, sql: string, ...a: unknown[]) => q(w, sql, ...a)[0];
 export const ok = (r: { status: number; json: any; text: string }, status: number) => { if (r.status !== status) throw new Error(`expected ${status}, got ${r.status}: ${r.text.slice(0, 300)}`); return r.json; };

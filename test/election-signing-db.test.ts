@@ -371,7 +371,7 @@ describe("another list, and the limits of the public answers", () => {
 });
 
 describe("erasing a list, with the migration and without it", () => {
-  test("with it: the rule, the links, the rows, the reasons and the version counter go with the list, and the e-mailed links go from the outbox; the election's own rules and trail stay", async () => {
+  test("with it: the rule, the links, the rows, the reasons and the version counter go with the list, and the emailed links go from the outbox; the election's own rules and trail stay", async () => {
     const w = await finalWorld({ RETENTION_DAYS: "30" });
     for (const t of ["el_sign_rules", "el_sign_versions", "el_sign_requests", "el_sign_invitations", "el_sign_rows"]) expect([t, q(w, `SELECT COUNT(*) AS n FROM ${t}`)[0].n > 0]).toEqual([t, true]);
     expect(q(w, "SELECT COUNT(*) AS n FROM mail_outbox WHERE kind = 'sign-invite'")[0].n).toBe(3);
@@ -406,7 +406,7 @@ describe("erasing a list, with the migration and without it", () => {
 });
 
 describe("the signer's page, the words, the pins", () => {
-  test("the page really draws the declared totals and answers: it shows the totals, takes the e-mail ID and the code, signs, and sends the token only in the body to its own API", async () => {
+  test("the page really draws the declared totals and answers: it shows the totals, takes the email address and the code, signs, and sends the token only in the body to its own API", async () => {
     const w = await asked(); const L = links(w); const ann = L[SIGNERS[0]!]!, bob = L[SIGNERS[1]!]!;
     const bridge = async (url: string, b: any) => { const r = await w.h.call("POST", url, b); return { status: r.status, json: r.json }; };
     const pa = await runPage("?t=" + ann.token, new URL(ann.link).pathname, bridge);
@@ -429,14 +429,14 @@ describe("the signer's page, the words, the pins", () => {
     const js = readFileSync("public/assets/sign.js", "utf8");
     expect(js).toContain('parts[2] === "election"'); expect(js).toContain('"elections" : "meetings"'); expect(js).not.toMatch(/localStorage|document\.cookie|XMLHttpRequest|https?:\/\//);
   });
-  test("every address the page calls for an election is a real route; the words have no my / your, no tick box; the mail says e-mail code confirmation and verify with a local lawyer", async () => {
+  test("every address the page calls for an election is a real route; the words have no my / your, no tick box; the mail says email code confirmation and verify with a local lawyer", async () => {
     const sources = [readFileSync("src/election-messages.ts", "utf8")].join("\n");
     for (const k of Object.keys(EL).filter((x) => /^sign/.test(x))) expect((EL as any)[k], k).not.toMatch(/\b(my|mine|your|yours)\b/i);
-    expect(sources).toContain("not a certified electronic signature"); expect(MSG.signConfirmWords).toMatch(/e-mail code confirmation/); expect(MSG.signConfirmWords).toMatch(/Verify with a local lawyer/);
+    expect(sources).toContain("not a certified electronic signature"); expect(MSG.signConfirmWords).toMatch(/email code confirmation/); expect(MSG.signConfirmWords).toMatch(/Verify with a local lawyer/);
     const w = await asked(); const mail = q(w, "SELECT subject, body FROM mail_outbox WHERE kind = 'sign-invite'")[0];
     expect(mail.body).not.toMatch(/\b(my|mine|your|yours)\b/i); expect(mail.body).toContain(MSG.signConfirmWords); expect(mail.body).not.toMatch(/checkbox|tick/i); expect(mail.subject).not.toMatch(/\b(my|mine|your|yours)\b/i);
     expect(mail.body).toContain(`/sign/${w.slug}/election/${w.eid}?t=`);
-    const staffText = JSON.stringify([await status(w)]); expect(staffText).toContain("e-mail code confirmation");
+    const staffText = JSON.stringify([await status(w)]); expect(staffText).toContain("email code confirmation");
     const js = readFileSync("public/assets/sign.js", "utf8"); const shown = [...js.matchAll(/(["`])((?:\\.|(?!\1)[^\\\n])*)\1/g)].map((m) => m[2]!).join("\n");
     expect(shown).not.toMatch(/\b(my|mine|your|yours)\b/i); expect(js).not.toMatch(/checkbox|type="radio"|<select/i);
   });

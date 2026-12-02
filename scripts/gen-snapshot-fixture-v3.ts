@@ -1,5 +1,5 @@
 // Writes docs/snapshot-v3.example.json: a made-up signed version 3 snapshot, signed with a throwaway key that is not kept anywhere (only its public half is written, as "trustedPublicKey").
-// Every name and e-mail ID is made up (sample.example). Never put a real snapshot in a file like this. Other repos copy docs/snapshot-v3.json and this file as test fixtures. Run: bun run scripts/gen-snapshot-fixture-v3.ts
+// Every name and email address is made up (sample.example). Never put a real snapshot in a file like this. Other repos copy docs/snapshot-v3.json and this file as test fixtures. Run: bun run scripts/gen-snapshot-fixture-v3.ts
 import { writeFileSync } from "node:fs";
 import { signSnapshot } from "../src/checks";
 import type { SnapshotBody } from "../src/model";

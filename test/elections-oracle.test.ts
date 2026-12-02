@@ -4,7 +4,7 @@ import { base, cand, castAs, closeAndCount, draft, emailOf, pick, toVoting, vote
 
 /** A small seeded random number generator (mulberry32). */
 function rng(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-const MAIL = { MAIL_DAILY_CAP: "5000", MAIL_LIST_CAP: "5000", MAIL_STAFF_RESERVE: "20" }; // each online vote sends two e-mails; the default daily limits are for a very small society
+const MAIL = { MAIL_DAILY_CAP: "5000", MAIL_LIST_CAP: "5000", MAIL_STAFF_RESERVE: "20" }; // each online vote sends two emails; the default daily limits are for a very small society
 type Pick = Array<number | "NOTA">;
 const by = (r: any[]) => Object.fromEntries(r.map((x) => [x.title, x])) as Record<string, any>;
 

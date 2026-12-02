@@ -18,13 +18,13 @@ async function setup() {
   return { h, jar, sid, slug, asha, session, mark, sheet, people };
 }
 
-describe("1. the flat is frozen on the mark", () => {
-  test("a person moved to another flat keeps the old flat on a past session; a new session shows the new flat", async () => {
+describe("1. the unit is frozen on the mark", () => {
+  test("a person moved to another unit keeps the old unit on a past session; a new session shows the new unit", async () => {
     const f = await setup(); const { h } = f;
     const old = await f.session("Meeting one"); expect((await f.mark(old)).status).toBe(200);
     expect(q(h, "SELECT unit_at_mark AS u FROM att_marks WHERE session_id = ?", old).u).toBe("A-101");
     await h.call("POST", `/api/lists/${f.sid}/attendance/sessions/${old}/close`, {}, f.jar);
-    const moved = await h.call("PATCH", `/api/lists/${f.sid}/records/${f.asha.rec.id}`, { unit: "B-202", reason: "Moved flat" }, f.jar);
+    const moved = await h.call("PATCH", `/api/lists/${f.sid}/records/${f.asha.rec.id}`, { unit: "B-202", reason: "Moved unit" }, f.jar);
     expect(moved.status).toBe(200);
     expect(q(h, "SELECT unit AS u FROM voters WHERE id = ?", f.asha.rec.id).u).toBe("B-202");
     expect(await f.sheet(old)).toContain("A-101"); expect(await f.sheet(old)).not.toContain("B-202");
@@ -37,7 +37,7 @@ describe("1. the flat is frozen on the mark", () => {
     expect(await f.sheet(old)).toContain("A-101");
   });
 
-  test("migration 0015 backfills a mark made before it, from the voter's flat, and marks stay append-only", async () => {
+  test("migration 0015 backfills a mark made before it, from the voter's unit, and marks stay append-only", async () => {
     const f = await setup(); const { h } = f; const aid = await f.session("Meeting"); await f.mark(aid);
     // simulate a mark made before the migration: no frozen flat yet (the update trigger is lifted for this set-up only), then run the migration without its ALTER line
     h.raw.exec("DROP TRIGGER trg_att_marks_no_update"); h.raw.exec("UPDATE att_marks SET unit_at_mark = NULL");
@@ -56,10 +56,10 @@ describe("1. the flat is frozen on the mark", () => {
 });
 
 describe("2. removing and re-adding a person who has marks", () => {
-  test("the marks stay, the flat on the marks does not change, and no second voter row appears", async () => {
+  test("the marks stay, the unit on the marks does not change, and no second voter row appears", async () => {
     const f = await setup(); const { h } = f;
     const aid = await f.session("Meeting"); await f.mark(aid);
-    expect((await h.call("POST", `/api/lists/${f.sid}/records/remove`, { ids: [f.asha.rec.id], reason: "Left the society" }, f.jar)).status).toBe(200);
+    expect((await h.call("POST", `/api/lists/${f.sid}/records/remove`, { ids: [f.asha.rec.id], reason: "Left the association" }, f.jar)).status).toBe(200);
     const add = await h.call("POST", `/api/lists/${f.sid}/records`, { email: "asha@sample.example", unit: "a-101", name: "Asha Sample", capacity: "Owner", mobile: "9000000301" }, f.jar);
     expect(add.status, add.text).toBe(201);
     expect(add.json.id).toBe(f.asha.rec.id);

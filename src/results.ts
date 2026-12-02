@@ -5,7 +5,8 @@
 // How a result is made (nobody types a result in; the server copies every number from one closing):
 //   closing (fixed) -> DRAFT result (the outcomes, the checks, a fingerprint, a challenge window) -> FINAL (the Organizer types FINAL, after the window, with no failed check)
 //   A mistake is put right by a CORRECTION: a new result that points at the old one. The old one stays, marked as replaced, and is still shown.
-// Every step writes one signed entry into the list's audit trail, with ids, counts and the fingerprint only (never a name, an e-mail ID or a phone number).
+// Every step writes one signed entry into the list's audit trail, with ids, counts and the fingerprint only (never a name, an email address or a phone number).
+import { tzOf, usWhen, type Tz } from "./tz";
 import { failure, readCounts, serviceTouched } from "./attendance-service";
 import { rateLimit } from "./auth";
 import { auditEntries, commit, guardChanged, pseudonym, staffActor } from "./audit";
@@ -92,12 +93,12 @@ async function attendanceFacts(env: Env, society: SocietyRow, id: string, now: n
   if (!s) throw new HttpError(404, RES.noSuchAttendance, "no_such_attendance");
   const present = (await env.DB.prepare("SELECT COUNT(*) AS n FROM att_marks WHERE session_id = ?").bind(s.id).first<{ n: number }>())?.n ?? 0;
   const eligible = (await buildRoll(env, society.id)).lines.filter((l) => l.row.canAttend).length;
-  return { id: s.id, title: s.title, startsAt: msToLocal(s.starts_at, society.tz_offset_min), startsAtMs: s.starts_at, closedAt: s.closed_at, status: s.status, eligible, present };
+  return { id: s.id, title: s.title, startsAt: msToLocal(s.starts_at, tzOf(society)), startsAtMs: s.starts_at, closedAt: s.closed_at, status: s.status, eligible, present };
 }
 
 /** The closing time in the list's own time zone as a moment. A result is made only after the meeting or election has closed. */
 function closedAtOf(ctx: StaffCtx, c: Closing): number {
-  const at = localToMs(c.closedAtLocal, ctx.society.tz_offset_min);
+  const at = localToMs(c.closedAtLocal, tzOf(ctx.society));
   if (at === null) throw new HttpError(400, RES.badTime, "bad_time");
   if (at > ctx.now) throw new HttpError(400, RES.futureClose, "future_close");
   return at;
@@ -107,14 +108,14 @@ function closedAtOf(ctx: StaffCtx, c: Closing): number {
 async function build(env: Env, society: SocietyRow, c: Closing, meta: { revision: number; source: string; closedAt: number }, version: number, now: number, sup: { fp: string; reason: string } | null) {
   const list = await frozenList(env, society, c.listPubId, meta.closedAt);
   const att = c.attendanceId ? await attendanceFacts(env, society, c.attendanceId, now) : null;
-  return buildContent(c, { society: society.id, version, supersedesFp: sup?.fp ?? null, correctionReason: sup?.reason ?? null, closingRevision: meta.revision, source: meta.source, closedAt: meta.closedAt, closedAtLocal: c.closedAtLocal, tz: society.tz_offset_min, now, list, att });
+  return buildContent(c, { society: society.id, version, supersedesFp: sup?.fp ?? null, correctionReason: sup?.reason ?? null, closingRevision: meta.revision, source: meta.source, closedAt: meta.closedAt, closedAtLocal: c.closedAtLocal, tz: tzOf(society), now, list, att });
 }
 
 // ------------------------------------------------------------------------------------------------------------------ views
 /** `safe` leaves out the reference and the title, which are free text (only the Organizer sees them). */
-const viewClosing = (r: ClosingRow, tz: number, safe = false) => ({ id: r.id, kind: r.kind, ...(safe ? {} : { ref: r.ref, title: r.title }), revision: r.revision, source: r.source, closedAt: r.closed_at, closedAtLocal: msToLocal(r.closed_at, tz), createdAt: r.created_at });
+const viewClosing = (r: ClosingRow, tz: Tz, safe = false) => ({ id: r.id, kind: r.kind, ...(safe ? {} : { ref: r.ref, title: r.title }), revision: r.revision, source: r.source, closedAt: r.closed_at, closedAtLocal: msToLocal(r.closed_at, tz), createdAt: r.created_at });
 
-function viewOf(r: ResultRow, tz: number, now: number, supersededBy: string | null, safe = false) {
+function viewOf(r: ResultRow, tz: Tz, now: number, supersededBy: string | null, safe = false) {
   return {
     id: r.id, closingId: r.closing_id, kind: r.kind, ...(safe ? {} : { ref: r.ref }), version: r.version, status: r.status, statusText: STATUS_TEXT[r.status], visibility: r.visibility, supersedes: r.supersedes, supersededBy,
     failedChecks: r.failed_checks, fingerprint: r.fingerprint, fingerprintShort: shortFingerprint(r.fingerprint), createdAt: r.created_at,
@@ -133,7 +134,7 @@ function headlineOf(c: Content) {
 
 interface Step { at: number; local: string; code: string; text: string }
 /** Everything that happened to a result, in the order it happened (CP-337). */
-function timelineOf(r: ResultRow, c: Content, tz: number): Step[] {
+function timelineOf(r: ResultRow, c: Content, tz: Tz): Step[] {
   const out: Step[] = [];
   const add = (at: number, code: string, text: string) => { out.push({ at, local: msToLocal(at, tz), code, text }); };
   add(c.list.publishedAt, "list_frozen", `The final voter list was frozen (final list ${c.list.finalNo}).`);
@@ -150,11 +151,11 @@ function timelineOf(r: ResultRow, c: Content, tz: number): Step[] {
 }
 
 /** A plain sentence that says where a result stands, shown above it on every page. */
-function noticeOf(r: ResultRow, tz: number, now: number): string {
+function noticeOf(r: ResultRow, tz: Tz, now: number): string {
   if (r.status === "superseded") return "This result was replaced by a correction. Please read the newer result.";
   if (r.status === "final") return "This result is final.";
   const failed = r.failed_checks > 0 ? " One or more checks failed, so it cannot be made final until it is corrected." : "";
-  if (now < r.challenge_ends_at) return `This result is a draft. The challenge window is open until ${msToLocal(r.challenge_ends_at, tz)}. It can be made final after that.${failed}`;
+  if (now < r.challenge_ends_at) return `This result is a draft. The challenge window is open until ${usWhen(r.challenge_ends_at, tz)}. It can be made final after that.${failed}`;
   return `This result is a draft. The challenge window has ended.${failed}`;
 }
 
@@ -169,8 +170,8 @@ async function fullView(env: Env, society: SocietyRow, row: ResultRow, names: ((
   const by = (await supersededByMap(env, society.id)).get(row.id) ?? null;
   const cl = await env.DB.prepare("SELECT * FROM res_closings WHERE society_id = ? AND id = ?").bind(society.id, row.closing_id).first<ClosingRow>();
   return {
-    result: viewOf(row, society.tz_offset_min, now, by, !!names), notice: noticeOf(row, society.tz_offset_min, now), content: names ? maskedContent(content, names) : content,
-    timeline: timelineOf(row, content, society.tz_offset_min), closing: cl ? viewClosing(cl, society.tz_offset_min, !!names) : null, headline: headlineOf(content),
+    result: viewOf(row, tzOf(society), now, by, !!names), notice: noticeOf(row, tzOf(society), now), content: names ? maskedContent(content, names) : content,
+    timeline: timelineOf(row, content, tzOf(society)), closing: cl ? viewClosing(cl, tzOf(society), !!names) : null, headline: headlineOf(content),
   };
 }
 const namesFor = (ctx: StaffCtx): ((n: string) => string) | null => (seesFull(ctx) ? null : maskName);
@@ -193,7 +194,7 @@ export async function enterClosing(ctx: StaffCtx, input: unknown) {
     ctx.env.DB.prepare("INSERT INTO res_closings (id, society_id, kind, ref, revision, source, title, closed_at, payload_json, created_by, created_at) VALUES (?, ?, ?, ?, 1, 'organizer', ?, ?, ?, ?, ?)")
       .bind(id, ctx.society.id, c.kind, c.ref, c.title, closedAt, JSON.stringify(c), await pseudonym(ctx.env, ctx.email), ctx.now),
   ], "results.closing_entered", await staffActor(ctx.env, ctx.email, ctx.role), { closing: id, kind: c.kind, revision: 1 }, ctx.now), { message: RES.closingExists, code: "closing_exists" });
-  return { closing: viewClosing(await closingOf(ctx.env, ctx.society.id, id), ctx.society.tz_offset_min), audit: seq };
+  return { closing: viewClosing(await closingOf(ctx.env, ctx.society.id, id), tzOf(ctx.society)), audit: seq };
 }
 
 export async function listClosings(ctx: StaffCtx) {
@@ -201,7 +202,7 @@ export async function listClosings(ctx: StaffCtx) {
   const rs = await ctx.env.DB.prepare("SELECT * FROM res_closings WHERE society_id = ? ORDER BY created_at DESC, id LIMIT 200").bind(ctx.society.id).all<ClosingRow>();
   const made = await ctx.env.DB.prepare("SELECT id, closing_id, version, status FROM res_results WHERE society_id = ? ORDER BY version").bind(ctx.society.id).all<{ id: string; closing_id: string; version: number; status: Status }>();
   const safe = !seesFull(ctx);
-  return { closings: rs.results.map((r) => ({ ...viewClosing(r, ctx.society.tz_offset_min, safe), results: made.results.filter((m) => m.closing_id === r.id).map((m) => ({ id: m.id, version: m.version, status: m.status })) })) };
+  return { closings: rs.results.map((r) => ({ ...viewClosing(r, tzOf(ctx.society), safe), results: made.results.filter((m) => m.closing_id === r.id).map((m) => ({ id: m.id, version: m.version, status: m.status })) })) };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ making a result (CP-312 to CP-320)
@@ -229,7 +230,7 @@ export async function listResults(ctx: StaffCtx) {
   need(ctx, "view"); notErased(ctx.society);
   const rs = await ctx.env.DB.prepare("SELECT * FROM res_results WHERE society_id = ? ORDER BY created_at DESC, version DESC, id LIMIT 200").bind(ctx.society.id).all<ResultRow>();
   const by = await supersededByMap(ctx.env, ctx.society.id), safe = !seesFull(ctx);
-  return { results: rs.results.map((r) => { const c = JSON.parse(r.content_json) as Content; return { ...viewOf(r, ctx.society.tz_offset_min, ctx.now, by.get(r.id) ?? null, safe), ...(safe ? {} : { title: c.title }), closedAtLocal: msToLocal(c.closedAt, ctx.society.tz_offset_min), headline: headlineOf(c) }; }) };
+  return { results: rs.results.map((r) => { const c = JSON.parse(r.content_json) as Content; return { ...viewOf(r, tzOf(ctx.society), ctx.now, by.get(r.id) ?? null, safe), ...(safe ? {} : { title: c.title }), closedAtLocal: msToLocal(c.closedAt, tzOf(ctx.society)), headline: headlineOf(c) }; }) };
 }
 
 export async function openResult(ctx: StaffCtx, rid: string) {
@@ -245,7 +246,7 @@ export async function finalize(ctx: StaffCtx, rid: string, input: { confirm?: un
   if (row.status !== "draft") throw new HttpError(409, RES.notDraft, "not_draft");
   if (String(input.confirm ?? "").trim().toUpperCase() !== "FINAL") throw new HttpError(400, RES.confirmFinal, "confirm");
   if (row.failed_checks > 0) throw new HttpError(409, RES.failedChecks, "failed_checks");
-  if (ctx.now < row.challenge_ends_at) throw new HttpError(409, RES.challengeOpen(msToLocal(row.challenge_ends_at, ctx.society.tz_offset_min)), "challenge_open");
+  if (ctx.now < row.challenge_ends_at) throw new HttpError(409, RES.challengeOpen(usWhen(row.challenge_ends_at, tzOf(ctx.society))), "challenge_open");
   const seq = await commit(ctx.env, ctx.society.id, [
     ctx.env.DB.prepare("UPDATE res_results SET status = 'final', finalized_at = ?, finalized_by = ?, final_audit_seq = (SELECT IFNULL(MAX(seq), 0) + 1 FROM audit_entries WHERE society_id = ?) WHERE society_id = ? AND id = ? AND status = 'draft'")
       .bind(ctx.now, await pseudonym(ctx.env, ctx.email), ctx.society.id, ctx.society.id, row.id),
@@ -297,9 +298,9 @@ export async function setVisibility(ctx: StaffCtx, rid: string, input: { visibil
 // ------------------------------------------------------------------------------------------------------------------ the sheet (CP-327)
 const LEVEL_TEXT = { ok: "Passed", warn: "Please note", fail: "Failed" } as const;
 /** The sheet for the Organizer: everything, including the free text. */
-function fullRows(c: Content, row: ResultRow, tz: number): unknown[][] {
+function fullRows(c: Content, row: ResultRow, tz: Tz): unknown[][] {
   const out: unknown[][] = [
-    ["Result", c.title], ["Kind", KIND_TEXT[c.kind]], ["Reference", c.ref], ["Version", row.version], ["Status", STATUS_TEXT[row.status]], ["Closed", msToLocal(c.closedAt, tz)],
+    ["Result", c.title], ["Kind", KIND_TEXT[c.kind]], ["Reference", c.ref], ["Version", row.version], ["Status", STATUS_TEXT[row.status]], ["Closed", usWhen(c.closedAt, tz)],
     ["How it was checked", MODE_TEXT[c.mode]], ["Rule", c.rule.text], ["Who may vote", c.rule.voterRule],
     ["Final voter list", `Final list ${c.list.finalNo}, fingerprint ${c.list.fingerprint}`], ["Fingerprint of this result", row.fingerprint],
     ["Counted by", c.signoff.countedBy.join("; ")], ["Validated by", c.signoff.validatedBy.join("; ")], ["Observers", c.signoff.observers.join("; ")], ["Supervised by", c.signoff.supervisedBy.join("; ")],
@@ -323,9 +324,9 @@ function fullRows(c: Content, row: ResultRow, tz: number): unknown[][] {
   return out;
 }
 /** The sheet for a co-organizer: built only from the masked view, so no free text (title, reference, motion text, post names, rules, check texts) is written. */
-function safeRows(c: MaskedContent, row: ResultRow, tz: number): unknown[][] {
+function safeRows(c: MaskedContent, row: ResultRow, tz: Tz): unknown[][] {
   const out: unknown[][] = [
-    ["Kind", KIND_TEXT[c.kind]], ["Version", row.version], ["Status", STATUS_TEXT[row.status]], ["Closed", msToLocal(c.closedAt, tz)], ["How it was checked", MODE_TEXT[c.mode]],
+    ["Kind", KIND_TEXT[c.kind]], ["Version", row.version], ["Status", STATUS_TEXT[row.status]], ["Closed", usWhen(c.closedAt, tz)], ["How it was checked", MODE_TEXT[c.mode]],
     ["Final voter list", `Final list ${c.list.finalNo}, fingerprint ${c.list.fingerprint}`], ["Fingerprint of this result", row.fingerprint],
     ["Counted by", c.signoff.countedBy.join("; ")], ["Validated by", c.signoff.validatedBy.join("; ")], ["Observers", c.signoff.observers.join("; ")], ["Supervised by", c.signoff.supervisedBy.join("; ")],
     [],
@@ -354,7 +355,7 @@ export async function exportCsv(ctx: StaffCtx, rid: string) {
   const row = await resultOf(ctx.env, ctx.society.id, rid);
   const full = seesFull(ctx);
   const raw = JSON.parse(row.content_json) as Content;
-  const tz = ctx.society.tz_offset_min;
+  const tz = tzOf(ctx.society);
   const out: unknown[][] = full ? fullRows(raw, row, tz) : safeRows(maskedContent(raw, maskName), row, tz);
   await commit(ctx.env, ctx.society.id, [], "results.exported", await staffActor(ctx.env, ctx.email, ctx.role), { result: row.id, format: "csv", full }, ctx.now);
   return { body: toCsv(out), type: "text/csv; charset=utf-8", filename: `result-${row.kind}-v${row.version}.csv` };
@@ -405,10 +406,10 @@ export async function publicList(env: Env, society: SocietyRow, now: number) {
   notErased(society);
   const rs = await env.DB.prepare("SELECT * FROM res_results WHERE society_id = ? AND visibility <> 'hidden' ORDER BY created_at DESC, version DESC, id LIMIT 100").bind(society.id).all<ResultRow>();
   const by = await supersededByMap(env, society.id);
-  return { list: society.name, results: rs.results.map((r) => { const c = JSON.parse(r.content_json) as Content; return { ...noSeq(viewOf(r, society.tz_offset_min, now, by.get(r.id) ?? null, r.visibility === "masked")), ...(r.visibility === "masked" ? {} : { title: c.title }), closedAtLocal: msToLocal(c.closedAt, society.tz_offset_min), headline: headlineOf(c), notice: noticeOf(r, society.tz_offset_min, now) }; }) };
+  return { list: society.name, results: rs.results.map((r) => { const c = JSON.parse(r.content_json) as Content; return { ...noSeq(viewOf(r, tzOf(society), now, by.get(r.id) ?? null, r.visibility === "masked")), ...(r.visibility === "masked" ? {} : { title: c.title }), closedAtLocal: msToLocal(c.closedAt, tzOf(society)), headline: headlineOf(c), notice: noticeOf(r, tzOf(society), now) }; }) };
 }
 
-/** Public: one result. Names are shown in the form the Organizer chose: masked, or full. Never an e-mail ID or a phone number: none is ever stored in a result. */
+/** Public: one result. Names are shown in the form the Organizer chose: masked, or full. Never an email address or a phone number: none is ever stored in a result. */
 export async function publicResult(env: Env, society: SocietyRow, rid: string, now: number) {
   notErased(society);
   const row = await visibleRow(env, society, rid);

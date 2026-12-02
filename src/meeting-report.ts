@@ -1,5 +1,6 @@
 // What Meetings shows to others: the public page (as much as the Organizer chose), the calendar file, and the full report of one meeting for the team.
-// The public page never carries a name, an e-mail ID, a flat or a record id: only the notice, the agenda, the decisions and the approved minutes.
+// The public page never carries a name, an email address, a flat or a record id: only the notice, the agenda, the decisions and the approved minutes.
+import { tzOf, type Tz } from "./tz";
 import { HttpError } from "./auth";
 import { auditHead, commit, staffActor } from "./audit";
 import type { Env } from "./db";
@@ -16,12 +17,12 @@ import { signingPart } from "./meeting-signing";
 import { need, seesFull, type SocietyRow, type StaffCtx } from "./store";
 
 const shownTo = (m: Pick<MeetingRow, "visibility" | "notice_version" | "status">) => m.visibility !== "private" && m.notice_version >= 1 && m.status !== "draft";
-const publicFacts = (m: MeetingRow, tz: number) => ({ id: m.id, number: m.number, title: m.title, type: m.meeting_type, typeText: TYPE_WORDS[m.meeting_type], startsAt: msToLocal(m.starts_at, tz), timeZone: tzText(tz), place: m.place, mode: m.mode, modeText: MODE_WORDS[m.mode], status: m.status, statusText: STATUS_WORDS[m.status], noticeVersion: m.notice_version, sitting: m.sitting ?? 1, sittingText: `Sitting ${m.sitting ?? 1}` });
+const publicFacts = (m: MeetingRow, tz: Tz) => ({ id: m.id, number: m.number, title: m.title, type: m.meeting_type, typeText: TYPE_WORDS[m.meeting_type], startsAt: msToLocal(m.starts_at, tz), timeZone: tzText(tz), place: m.place, mode: m.mode, modeText: MODE_WORDS[m.mode], status: m.status, statusText: STATUS_WORDS[m.status], noticeVersion: m.notice_version, sitting: m.sitting ?? 1, sittingText: `Sitting ${m.sitting ?? 1}` });
 
 /** Meetings the Organizer chose to show, newest first. A meeting with no notice out, or kept private, is not here at all. */
 export async function publicMeetings(env: Env, society: SocietyRow) {
   const rs = (await env.DB.prepare("SELECT * FROM mtg_meetings WHERE society_id = ? AND visibility <> 'private' AND notice_version >= 1 AND status <> 'draft' ORDER BY starts_at DESC, number DESC LIMIT 100").bind(society.id).all<MeetingRow>()).results;
-  return { list: society.name, meetings: rs.map((m) => publicFacts(m, society.tz_offset_min)) };
+  return { list: society.name, meetings: rs.map((m) => publicFacts(m, tzOf(society))) };
 }
 
 interface PublicDecision { basis?: "typed" | "counted" | null; for_weight_milli?: number | null; against_weight_milli?: number | null; abstain_weight_milli?: number | null; number: number; text: string; majority: keyof typeof MAJORITY_WORDS; status: string; withdrawn_reason: string; item_title: string; method: keyof typeof METHOD_WORDS | null; for_count: number | null; against_count: number | null; abstain_count: number | null; outcome: string | null; quorum_eligible: number | null; quorum_required: number | null; quorum_present: number | null; quorum_basis?: "head" | "weight" | null; without_quorum?: number | null }
@@ -29,7 +30,7 @@ interface PublicDecision { basis?: "typed" | "counted" | null; for_weight_milli?
 export async function publicMeeting(env: Env, society: SocietyRow, id: string) {
   const m = await meetingOf(env, society.id, id);
   if (!shownTo(m)) throw new HttpError(404, MSG.notFound, "not_found");
-  const tz = society.tz_offset_min;
+  const tz = tzOf(society);
   const notices = await noticesOf({ env }, m.id);
   const last = notices[notices.length - 1];
   const out: Record<string, unknown> = {
@@ -91,13 +92,13 @@ export async function staffCalendar(ctx: StaffCtx, id: string) {
 // ------------------------------------------------------------------------------------------------------------------ the report of one meeting
 /**
  * Everything about one meeting in one document: the notices with their fingerprints, the agenda, the people and their roles, what happened in the room, every motion with its counts,
- * its quorum and who counted, the minutes, the action items, the names at the end, and where the signed log stood. The report has its own fingerprint. A co-organizer gets masked names and e-mail IDs.
+ * its quorum and who counted, the minutes, the action items, the names at the end, and where the signed log stood. The report has its own fingerprint. A co-organizer gets masked names and email addresses.
  * Every copy taken is written to the signed log.
  */
 export async function reportOf(ctx: StaffCtx, id: string) {
   need(ctx, "view"); notErased(ctx.society);
   const m = await meetingOf(ctx.env, ctx.society.id, id);
-  const tz = ctx.society.tz_offset_min; const full = seesFull(ctx);
+  const tz = tzOf(ctx.society); const full = seesFull(ctx);
   const rule = await ruleOf(ctx.env, ctx.society.id, m.meeting_type);
   const minutes = await minutesOfMeeting(ctx, m.id);
   const approved = [...minutes].reverse().find((r) => r.status === "approved") ?? null;

@@ -2,6 +2,7 @@
 //   DRAFT  = a provisional list anyone can see (masked); it can be published again and again while it changes.
 //   FROZEN = the final list at a date-and-time cut-off: immutable (database triggers), fingerprinted, and signed into the audit chain.
 // Also the public side (masked list, proof of the signature) and the exports.
+import { offsetAt, stamp, tzOf, type Tz } from "./tz";
 import { HttpError, rateLimit } from "./auth";
 import { commit, guardChanged, pubUnit, staffActor, auditEntries } from "./audit";
 import { arrearsAt, runChecks, shortFingerprint, signSnapshot, type CheckReport } from "./checks";
@@ -13,7 +14,7 @@ import { buildRoll, enrolOpen, need, seesFull, settingsOf, type RollLine, type S
 import { fmtMilli } from "./checks";
 import { central } from "./orders";
 import { registerCsv, registerPdf, type RegisterLine, type RegisterMeta } from "./register";
-import { capLabel, squeeze, unitKey } from "./text";
+import { capLabel, formatPhone, squeeze, unitKey } from "./text";
 import { canonical } from "./vendor/canonical";
 import { publicKeyFromPrivate, sha256Hex, verifyMessage } from "./vendor/crypto";
 import { signingMessage, entryHash } from "./vendor/log";
@@ -21,7 +22,7 @@ import { maskEmail, maskName, maskPhone } from "./vendor/masking";
 
 // ------------------------------------------------------------------------------------------------------------------ what the public may see
 const w4 = (w: string) => { const c = Array.from(w); return c.slice(0, c.length <= 3 ? 1 : 2).join("") + "****"; };
-/** Public masks (the owner's rule, 13 Nov): anyone can read these. Name: two letters of each word then ****. Mobile: only the last 4 digits. E-mail ID: only its last 4 characters, the rest ****. The number of stars never depends on the real length. */
+/** Public masks (the owner's rule, 13 Nov): anyone can read these. Name: two letters of each word then ****. Mobile: only the last 4 digits. Email address: only its last 4 characters, the rest ****. The number of stars never depends on the real length. */
 export const pubName = (n: string) => n.trim().split(/\s+/).filter(Boolean).slice(0, 4).map(w4).join(" ") || "****";
 export const pubMobile = (m: string) => { const d = m.replace(/\D/g, ""); return d.length < 6 ? "******" : "******" + d.slice(-4); };
 export const pubEmail = (e: string) => { const c = Array.from(e.trim()); return c.length < 6 || !e.includes("@") ? "********" : "********" + c.slice(-4).join(""); };
@@ -70,7 +71,7 @@ export async function checksView(ctx: StaffCtx, find = "") {
   // many flats with nobody authorized would crowd out the other warnings, so beyond a few they become one line
   const noOne = report.issues.filter((i) => i.code === "W_NO_VOTER"), others = report.issues.filter((i) => i.code !== "W_NO_VOTER");
   const noOneAll = report.byCode["W_NO_VOTER"] ?? 0; // the report keeps only the first few hundred lines of one kind, but counts them all
-  const issues = (noOneAll > 10 ? [...others.slice(0, 89), ...noOne.slice(0, 10), { code: "W_NO_VOTER", severity: "warning" as const, unit: "", message: `${noOneAll - 10} more flats have nobody authorized to vote yet (the first ten are listed above).`, hint: "Authorize people in the flats table below, or leave them if nobody from those flats should vote." }] : report.issues).slice(0, 100);
+  const issues = (noOneAll > 10 ? [...others.slice(0, 89), ...noOne.slice(0, 10), { code: "W_NO_VOTER", severity: "warning" as const, unit: "", message: `${noOneAll - 10} more units have nobody authorized to vote yet (the first ten are listed above).`, hint: "Authorize people in the units table below, or leave them if nobody from those units should vote." }] : report.issues).slice(0, 100);
   const wl = ctx.society.weight_mode === "unequal" ? report.units.slice(0, 500).map((u) => ({ unit: u.unit, weightMilli: u.weightMilli })) : [];
   return {
     summary: report.summary, errors: report.errors, warnings: report.warnings, canFreeze: report.errors === 0 && roll.rows.length > 0, onList: roll.rows.length, notIncluded: roll.notIncluded,
@@ -99,7 +100,7 @@ function pubStatements(env: Env, society: SocietyRow, id: string, kind: "draft" 
   return stmts;
 }
 
-const pubView = (p: PubRow, tz: number) => ({
+const pubView = (p: PubRow, tz: Tz) => ({
   id: p.id, kind: p.kind, seq: p.seq, event: p.event_name, eventType: p.event_type, cutoffAt: p.cutoff_at, cutoffLocal: p.cutoff_at ? msToLocal(p.cutoff_at, tz) : null, units: p.units, people: p.people, voters: p.voters,
   totalWeightMilli: p.total_weight_milli, notIncluded: p.not_included, fingerprint: p.fingerprint, fingerprintShort: shortFingerprint(p.fingerprint), publishedAt: p.published_at, auditSeq: p.audit_seq,
 });
@@ -134,7 +135,7 @@ export async function publishFrozen(ctx: StaffCtx, input: FreezeInput) {
   // the cut-off: the closing time the Organizer set, once it has passed; or "close now"
   let cutoffAt = society.cutoff_at;
   if (cutoffAt === null || cutoffAt > ctx.now) {
-    if (!input.closeNow) throw new HttpError(409, cutoffAt === null ? "No closing time is set. Choose one in Step 1, or close enrolment now." : "The closing time has not come yet. Wait for it, or close enrolment now.", "before_cutoff");
+    if (!input.closeNow) throw new HttpError(409, cutoffAt === null ? "No closing time is set. Choose one in Step 1, or close enrollment now." : "The closing time has not come yet. Wait for it, or close enrollment now.", "before_cutoff");
     cutoffAt = ctx.now;
   }
   const stamp = async () => (await env.DB.prepare("SELECT COUNT(*) || ':' || IFNULL(SUM(revision), 0) AS s FROM voters WHERE society_id = ?").bind(society.id).first<{ s: string }>())?.s ?? "";
@@ -154,7 +155,7 @@ export async function publishFrozen(ctx: StaffCtx, input: FreezeInput) {
   if (gate) stmts.push(env.DB.prepare("UPDATE orders SET used_for_version = ? WHERE id = ? AND status = 'paid' AND used_for_version IS NULL").bind(id, gate), guardChanged(env, "The payment was used at the same moment."));
   const seq = await commit(env, society.id, stmts, "publication.frozen", await staffActor(env, ctx.email, ctx.role),
     { pub: id, event: eventName.slice(0, 80), eventType, cutoffAt, fingerprint: fp, units: report.summary.units, people: snaps.length, voters: report.summary.canVote, weightMilli: report.summary.totalWeightMilli, notIncluded: roll.notIncluded, pendingAcknowledged: stuck, warningsAcknowledged: report.warnings }, ctx.now);
-  return { id, auditSeq: seq, fingerprint: fp, fingerprintShort: shortFingerprint(fp), units: report.summary.units, people: snaps.length, voters: report.summary.canVote, cutoffAt, cutoffLocal: msToLocal(cutoffAt, society.tz_offset_min) };
+  return { id, auditSeq: seq, fingerprint: fp, fingerprintShort: shortFingerprint(fp), units: report.summary.units, people: snaps.length, voters: report.summary.canVote, cutoffAt, cutoffLocal: msToLocal(cutoffAt, tzOf(society)) };
 }
 
 /** Price slot: unset PRICE_INR means free. When the owner sets a price, the FIRST frozen list needs a paid order (live Razorpay payee: IT SERVICES BY RAJAT AGARWAL; not wired here). */
@@ -183,7 +184,7 @@ export async function reopen(ctx: StaffCtx, input: { reason?: string; confirm?: 
 export async function listPublications(ctx: StaffCtx) {
   need(ctx, "view");
   const rs = await ctx.env.DB.prepare("SELECT * FROM publications WHERE society_id = ? ORDER BY published_at DESC, seq DESC LIMIT 100").bind(ctx.society.id).all<PubRow>();
-  return { publications: rs.results.map((p) => pubView(p, ctx.society.tz_offset_min)) };
+  return { publications: rs.results.map((p) => pubView(p, tzOf(ctx.society))) };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ exports
@@ -194,16 +195,16 @@ async function loadPub(env: Env, societyId: string, pid: string) {
   return p;
 }
 function exportBody(society: SocietyRow, p: PubRow, rows: PubLine[], full: boolean, fmt: "pdf" | "csv") {
-  const lines: RegisterLine[] = rows.map((r) => ({ unit: r.unit, name: full ? r.name : pubName(r.name), capacity: capLabel(r.capacity) + (r.proxy_for ? ` for ${full ? r.proxy_for : pubName(r.proxy_for)}` : ""), mobile: full ? r.mobile : pubMobile(r.mobile), email: full ? r.email : pubEmail(r.email), voter: !!r.is_voter, weightMilli: r.weight_milli, canVote: !!r.can_vote, canAttend: !!r.can_attend, reason: (full ? r.reason_full : r.reason_public) ?? "", note: r.is_voter ? (r.can_vote ? "" : "may attend, not vote") : "registered, not authorized to vote" }));
-  const tz = society.tz_offset_min;
-  const label = p.kind === "frozen" ? `Final list ${p.seq}, frozen at the cut-off of ${msToLocal(p.cutoff_at ?? p.published_at, tz).replace("T", " ")}` : `Provisional (draft) list ${p.seq}, as on ${msToLocal(p.published_at, tz).replace("T", " ")}. It may still change.`;
+  const lines: RegisterLine[] = rows.map((r) => ({ unit: r.unit, name: full ? r.name : pubName(r.name), capacity: capLabel(r.capacity) + (r.proxy_for ? ` for ${full ? r.proxy_for : pubName(r.proxy_for)}` : ""), mobile: full ? formatPhone(r.mobile, society.country) : pubMobile(r.mobile), email: full ? r.email : pubEmail(r.email), voter: !!r.is_voter, weightMilli: r.weight_milli, canVote: !!r.can_vote, canAttend: !!r.can_attend, reason: (full ? r.reason_full : r.reason_public) ?? "", note: r.is_voter ? (r.can_vote ? "" : "may attend, not vote") : "registered, not authorized to vote" }));
+  const tz = tzOf(society);
+  const label = p.kind === "frozen" ? `Final list ${p.seq}, frozen at the cutoff of ${stamp(p.cutoff_at ?? p.published_at, tz)}` : `Provisional (draft) list ${p.seq}, as on ${stamp(p.published_at, tz)}. It may still change.`;
   const meta: RegisterMeta = { society: society.name, kind: society.kind, state: society.state, country: society.country, regNo: society.reg_no, regOffice: society.reg_office, title: p.kind === "frozen" ? "Final voter list" : "Draft voter list (provisional)", versionLabel: label, ruleCode: p.rule_code, weightMode: p.weight_mode, duesCutoff: p.dues_cutoff, fingerprint: p.fingerprint, publishedAt: p.published_at, tzOffsetMin: tz, event: p.event_name ? { name: p.event_name, type: p.event_type, date: msToLocal(p.cutoff_at ?? p.published_at, tz).slice(0, 10) } : null };
   const base = `voter-list-${p.kind}-${p.seq}${full ? "-full" : ""}`;
   if (fmt === "csv") return { body: new TextEncoder().encode(registerCsv(meta, lines, full)), type: "text/csv; charset=utf-8", filename: base + ".csv" };
   return { body: registerPdf(meta, lines, { units: p.units, voters: p.voters, canVote: p.voters, weightMilli: p.total_weight_milli }, full), type: "application/pdf", filename: base + ".pdf" };
 }
 const loadLines = async (env: Env, pid: string) => (await env.DB.prepare("SELECT seq, unit, name, capacity, mobile, email, proxy_for, is_voter, weight_milli, can_attend, can_vote, reason_public, reason_full FROM publication_rows WHERE publication_id = ? ORDER BY seq").bind(pid).all<PubLine>()).results;
-/** A provisional (draft) list is public from the moment it is published, so a person who withdrew or was removed since then must not stay on it until the next draft: a line is shown only while someone with that flat and e-mail ID is still on the list (matched on the flat key, not the typed text, and still true after the 30-day purge of removed records). A final list is never filtered. */
+/** A provisional (draft) list is public from the moment it is published, so a person who withdrew or was removed since then must not stay on it until the next draft: a line is shown only while someone with that flat and email address is still on the list (matched on the flat key, not the typed text, and still true after the 30-day purge of removed records). A final list is never filtered. */
 const GONE = " AND EXISTS (SELECT 1 FROM voters v WHERE v.society_id = publication_rows.society_id AND v.unit_key = publication_rows.unit_key AND v.email = publication_rows.email AND v.status <> 'removed' AND (v.status = 'approved' OR v.approved_json IS NOT NULL))";
 const loadShownLines = async (env: Env, p: PubRow) => p.kind === "frozen" ? loadLines(env, p.id) : (await env.DB.prepare("SELECT seq, unit, name, capacity, mobile, email, proxy_for, is_voter, weight_milli, can_attend, can_vote, reason_public, reason_full FROM publication_rows WHERE publication_id = ?" + GONE + " ORDER BY seq").bind(p.id).all<PubLine>()).results;
 
@@ -233,10 +234,10 @@ export async function publicInfo(env: Env, society: SocietyRow, now: number) {
   const frozen = (await env.DB.prepare("SELECT * FROM publications WHERE society_id = ? AND kind = 'frozen' ORDER BY seq DESC LIMIT 10").bind(society.id).all<PubRow>()).results;
   return {
     name: society.name, kind: society.kind, state: society.state, phase: society.phase, enrolOpen: enrolOpen(society, now) && !society.erased_at, erased: !!society.erased_at,
-    cutoffAt: society.cutoff_at, cutoffLocal: society.cutoff_at ? msToLocal(society.cutoff_at, society.tz_offset_min) : null, tzOffsetMin: society.tz_offset_min,
+    cutoffAt: society.cutoff_at, cutoffLocal: society.cutoff_at ? msToLocal(society.cutoff_at, tzOf(society)) : null, tzOffsetMin: society.tz_offset_min, tzName: society.tz_name, country: society.country,
     rule: { code: rule.code, name: rule.name, blurb: rule.blurb, capacities: rule.capacities, proxy: rule.proxy }, docsRequired: !!society.docs_required, weightMode: society.weight_mode, duesCutoff: society.dues_enabled ? society.dues_cutoff : null,
-    shown: p ? { ...pubView(p, society.tz_offset_min), provisional: p.kind === "draft" } : null,
-    earlierFinal: frozen.filter((f) => f.id !== p?.id).map((f) => pubView(f, society.tz_offset_min)),
+    shown: p ? { ...pubView(p, tzOf(society)), provisional: p.kind === "draft" } : null,
+    earlierFinal: frozen.filter((f) => f.id !== p?.id).map((f) => pubView(f, tzOf(society))),
     permanentNote: "Townhall Records supports every voter list and may check records to help.",
   };
 }
@@ -283,7 +284,7 @@ export { RULES, fmtMilli, pubUnit };
 const isDate = (s: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s); if (!m) return false; const d = new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!)); return d.getUTCFullYear() === +m[1]! && d.getUTCMonth() === +m[2]! - 1 && d.getUTCDate() === +m[3]!; };
 
 /**
- * The frozen final list, read for one date, signed with the list's Ed25519 key. It holds e-mail IDs, so it is personal data: only the Organizer of the list may ask (a Host, a voter, a
+ * The frozen final list, read for one date, signed with the list's Ed25519 key. It holds email addresses, so it is personal data: only the Organizer of the list may ask (a Host, a voter, a
  * stranger and a signed-out visitor are refused), and it is refused until the list is frozen. Each issue is written to the signed audit trail (counts only, no names).
  * `asOf` is a date YYYY-MM-DD; the arrears flag of each person is worked out for that date from the dues dates kept with the final list.
  * Without `proxyEvent` the answer is exactly the version 1 file it always was: no proxy data, proxyFor null, and the proxy tables are not read (so it also works before migration 0020 is applied, and it is never
@@ -320,7 +321,7 @@ export async function eligibilitySnapshot(ctx: StaffCtx, asOf: string | null, pr
     };
   });
   const body = {
-    snapshotVersion: version === 3 ? 3 : px ? 2 : SNAPSHOT_VERSION, ...(px ? { proxyEvent: px.eventId } : {}), ...(version === 3 ? { issuedTo: ctx.email, list: { name: society.name, country: society.country, tzOffsetMin: society.tz_offset_min } } : {}), asOf, listId: society.id, event: { name: p.event_name, type: p.event_type as "meeting" | "election" },
+    snapshotVersion: version === 3 ? 3 : px ? 2 : SNAPSHOT_VERSION, ...(px ? { proxyEvent: px.eventId } : {}), ...(version === 3 ? { issuedTo: ctx.email, list: { name: society.name, country: society.country, tzOffsetMin: offsetAt(tzOf(society), ctx.now) } } : {}), asOf, listId: society.id, event: { name: p.event_name, type: p.event_type as "meeting" | "election" },
     frozenList: { id: p.id, seq: p.seq, fingerprint: p.fingerprint, cutoffAt: p.cutoff_at, auditSeq: p.audit_seq },
     rules: { weightMode: p.weight_mode as "equal" | "unequal", duesEnabled: rules.duesEnabled, duesCutoff: rules.duesCutoff, duesDatesKept: !!p.dues_recorded },
     issuedAt: ctx.now, people,

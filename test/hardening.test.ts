@@ -34,7 +34,7 @@ describe("undo", () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
     const v = await enrolVoter(h, slug, "a@sample.example");
     await h.call("POST", `/api/lists/${sid}/records/decide`, { items: await waiting(h, sid, jar), decision: "approve" }, jar);
-    expect((await h.call("POST", `/api/lists/${sid}/records/remove`, { ids: [v.rec.id], reason: "Sold the flat" }, jar)).json.removed).toBe(1);
+    expect((await h.call("POST", `/api/lists/${sid}/records/remove`, { ids: [v.rec.id], reason: "Sold the unit" }, jar)).json.removed).toBe(1);
     expect((await h.call("GET", `/api/lists/${sid}/checks`, undefined, jar)).json.onList).toBe(0);
     const key = (await h.call("GET", `/api/lists/${sid}/actions`, undefined, jar)).json.actions[0].key;
     expect((await h.call("POST", `/api/lists/${sid}/undo`, { key }, jar)).status).toBe(200);
@@ -43,7 +43,7 @@ describe("undo", () => {
 });
 
 describe("import: an uploaded list invites people; they confirm; the team checks", () => {
-  const csv = "Flat,Name,Capacity,Mobile,E-mail\nB-101,Bina Sample,Owner,9000000201,bina@sample.example\nB-102,Chetan Sample,Owner,9000000202,chetan@sample.example\nB-101,Bina Sample,Owner,9000000201,bina@sample.example\n";
+  const csv = "Unit,Name,Capacity,Phone,Email\nB-101,Bina Sample,Owner,9000000201,bina@sample.example\nB-102,Chetan Sample,Owner,9000000202,chetan@sample.example\nB-101,Bina Sample,Owner,9000000201,bina@sample.example\n";
   test("a dry run changes nothing; the real import creates invited records, skips duplicates, and the voter finds their details ready", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
     const dry = await h.call("POST", `/api/lists/${sid}/records/import`, { format: "csv", text: csv, dryRun: true }, jar);
@@ -148,7 +148,7 @@ describe("closing time and the doors", () => {
 });
 
 describe("the signed log and privacy", () => {
-  test("no phone number, e-mail ID or name ever reaches the signed log, and the chain verifies", async () => {
+  test("no phone number, email address or name ever reaches the signed log, and the chain verifies", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
     const v = await enrolVoter(h, slug, "private.person@sample.example", { name: "Private Person", mobile: "9876500123", unit: "A-9" });
     await h.call("POST", `/api/lists/${sid}/records/decide`, { items: await waiting(h, sid, jar), decision: "approve" }, jar);
@@ -167,7 +167,7 @@ describe("the signed log and privacy", () => {
   test("a voter's own record never carries other people's data or the staff's private notes", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
     const v = await enrolVoter(h, slug, "a@sample.example");
-    await h.call("POST", `/api/lists/${sid}/records/decide`, { items: await waiting(h, sid, jar), decision: "send_back", reason: "Please correct the flat number." }, jar);
+    await h.call("POST", `/api/lists/${sid}/records/decide`, { items: await waiting(h, sid, jar), decision: "send_back", reason: "Please correct the unit number." }, jar);
     const mine = (await h.call("GET", `/api/v/${slug}/me`, undefined, v.jar)).text;
     expect(mine).not.toContain("decided_by"); expect(mine).not.toContain("organizer@sample.example");
   });
@@ -197,8 +197,8 @@ describe("retention and erasure (DPDP)", () => {
 describe("limits that protect the free plan", () => {
   test("one person can organise at most 10 lists", async () => {
     const h = await makeHarness(); const { jar } = await newList(h);
-    for (let i = 1; i < 10; i++) expect((await h.call("POST", "/api/lists", { name: `Sample Society Number ${i}`, kind: "RWA", country: "India", regNo: "KA/RWA/2019/0001", ruleCode: 4 }, jar)).status).toBe(201);
-    expect((await h.call("POST", "/api/lists", { name: "One Too Many Society", kind: "RWA", country: "India", regNo: "KA/RWA/2019/0001", ruleCode: 4 }, jar)).status).toBe(409);
+    for (let i = 1; i < 10; i++) expect((await h.call("POST", "/api/lists", { name: `Sample Association Number ${i}`, kind: "RWA", country: "India", regNo: "KA/RWA/2019/0001", ruleCode: 4 }, jar)).status).toBe(201);
+    expect((await h.call("POST", "/api/lists", { name: "One Too Many Association", kind: "RWA", country: "India", regNo: "KA/RWA/2019/0001", ruleCode: 4 }, jar)).status).toBe(409);
   });
 
   test("the routes the pages call all exist (contract)", async () => {
