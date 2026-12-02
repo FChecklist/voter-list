@@ -29,7 +29,7 @@ export const METHODS = ["show_of_hands", "online", "secret_ballot", "by_list_rul
 export type Method = (typeof METHODS)[number];
 export const METHOD_WORDS: Record<Method, string> = { show_of_hands: "Show of hands", online: "Online vote", secret_ballot: "Secret ballot", by_list_rule: "By the rule of the list" };
 export type Status = "draft" | "noticed" | "open" | "adjourned" | "closed" | "cancelled";
-export const STATUS_WORDS: Record<Status, string> = { draft: "Draft: no notice sent yet", noticed: "Notice sent", open: "Open", adjourned: "Adjourned", closed: "Closed", cancelled: "Cancelled" };
+export const STATUS_WORDS: Record<Status, string> = { draft: "Draft: no notice sent yet", noticed: "Notice sent", open: "Open", adjourned: "Adjourned", closed: "Closed", cancelled: "Canceled" };
 export const SINGLE_ROLES = ["chair", "secretary", "timekeeper"] as const;
 
 export interface MeetingRow { id: string; society_id: string; number: number; title: string; meeting_type: MType; starts_at: number; place: string; mode: Mode; status: Status; visibility: "private" | "notice" | "all"; attendance_session_id: string | null; notice_version: number; sitting?: number; adjourned_to?: number | null; sessions_from_at?: number | null; sessions_from_rowid?: number | null; quorum_pub_id?: string | null; opened_at: number | null; closed_at: number | null; created_by: string; created_at: number }

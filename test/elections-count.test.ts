@@ -155,7 +155,7 @@ describe("challenges and the declaration", () => {
     expect((await file(voter, "Please call me on 9876543210 about this.")).status).toBe(400); expect((await file(voter, "Write to me at me@sample.example about this.")).status).toBe(400);
     expect((await file(voter, "I would like the president count checked once more.")).status).toBe(201);
     const list = (await w.h.call("GET", url)).json.challenges; expect(list).toHaveLength(1); expect(list[0]).toMatchObject({ n: 1, status: "open", answer: "", answeredAt: null });
-    expect(JSON.stringify(list)).not.toMatch(EMAIL); expect(Object.keys(list[0]).sort()).toEqual(["answer", "answeredAt", "filedAt", "n", "status", "text"]); // no name, no flat, no email
+    expect(JSON.stringify(list)).not.toMatch(EMAIL); expect(Object.keys(list[0]).sort()).toEqual(["answer", "answeredAt", "answeredAtText", "filedAt", "filedAtText", "n", "status", "text"]); // no name, no flat, no email
     const answer = (jar: any, n: number, text: unknown = "The president count was checked again and is the same.") => w.h.call("POST", voterUrl(w, `/challenges/${n}/answer`), { answer: text }, jar);
     expect((await answer(await asMember(w, AGENT), 1)).status).toBe(403); expect((await answer(voter, 1)).status).toBe(403);
     expect((await answer(ro, 1, "ok")).json.code).toBe("bad_text"); expect((await answer(ro, 2)).json.code).toBe("not_found");

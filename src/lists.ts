@@ -47,7 +47,7 @@ function validate(i: Partial<ListInput>, creating: boolean, now: number, tz: Tz,
   if (i.country !== undefined) { const c = squeeze(i.country).slice(0, 60); if (!c) throw new HttpError(400, "Please choose the country."); out.country = c; if (i.tzOffsetMin === undefined && i.tzName === undefined) { if (c === "United States") { out.tz_name = DEFAULT_US_ZONE; out.tz_offset_min = offsetAt(DEFAULT_US_ZONE, now); } else { out.tz_offset_min = TZ[c] ?? 0; out.tz_name = null; } } }
   if (i.tzName !== undefined && i.tzName !== null) { if (!isZoneName(i.tzName)) throw new HttpError(400, "That time zone is not valid. Please choose one such as America/Chicago.", "bad_tz"); out.tz_name = i.tzName; out.tz_offset_min = offsetAt(i.tzName, now); }
   else if (i.tzOffsetMin !== undefined) { out.tz_name = null; }
-  if (i.tzOffsetMin !== undefined && i.tzName === undefined) { if (!Number.isInteger(i.tzOffsetMin) || i.tzOffsetMin < -720 || i.tzOffsetMin > 840) throw new HttpError(400, "That time zone is not valid."); out.tz_offset_min = i.tzOffsetMin; }
+  if (i.tzOffsetMin !== undefined && i.tzName === undefined) { if (!Number.isInteger(i.tzOffsetMin) || i.tzOffsetMin < -720 || i.tzOffsetMin > 840) throw new HttpError(400, "That time zone is not valid.", "bad_tz"); out.tz_offset_min = i.tzOffsetMin; }
   if (i.state !== undefined) out.state = squeeze(i.state).slice(0, 60);
   if (i.regNo !== undefined || creating) { const rn = squeeze(i.regNo ?? ""); if (!rn) throw new HttpError(400, REG_MSG, "reg_no"); if (rn.length > 40) throw new HttpError(400, "The registration number / ID can have at most 40 characters.", "reg_no"); out.reg_no = rn; }
   if (i.regOffice !== undefined) out.reg_office = squeeze(i.regOffice).slice(0, 120);
@@ -72,8 +72,10 @@ function validate(i: Partial<ListInput>, creating: boolean, now: number, tz: Tz,
   return out;
 }
 
-export async function createList(env: Env, now: number, email: string, input: ListInput) {
-  const v = validate(input, true, now, (input.tzName && isZoneName(input.tzName) ? input.tzName : input.tzOffsetMin ?? (input.country === "United States" ? DEFAULT_US_ZONE : TZ[String(input.country ?? "India")] ?? 330)), input.country ?? null);
+export async function createList(env: Env, now: number, email: string, rawInput: ListInput) {
+  // A client that names no country makes a United States list (with a named zone), never an India one: the market is the USA, and the database's own column default is not relied on.
+  const input: ListInput = rawInput.country === undefined || rawInput.country === null ? { ...rawInput, country: "United States" } : rawInput;
+  const v = validate(input, true, now, (input.tzName && isZoneName(input.tzName) ? input.tzName : input.tzOffsetMin ?? (input.country === "United States" ? DEFAULT_US_ZONE : TZ[String(input.country)] ?? 0)), input.country ?? null);
   const ownCount = await env.DB.prepare("SELECT COUNT(*) AS n FROM memberships WHERE email = ? AND status = 'active' AND role = 'organizer'").bind(email).first<{ n: number }>();
   if (!signupOpen(env) && !isListedOrganizer(env, email)) throw new HttpError(403, "New voter lists are started by Organizers that Townhall Records has set up. Please ask us to add the email address, and you can begin right away.", "not_organizer");
   if ((ownCount?.n ?? 0) >= 10) throw new HttpError(409, "One person can organize up to 10 voter lists here.", "too_many");
@@ -89,12 +91,21 @@ export async function createList(env: Env, now: number, email: string, input: Li
   return (await env.DB.prepare("SELECT * FROM societies WHERE id = ?").bind(id).first<SocietyRow>())!;
 }
 
+/** The zone a request names (a name, else a number of minutes), or `fallback` when it names none. A bad one is refused with 400 bad_tz. */
+function checkedTz(i: Partial<ListInput>, fallback: Tz): Tz {
+  if (i.tzName !== undefined && i.tzName !== null) { if (!isZoneName(i.tzName)) throw new HttpError(400, "That time zone is not valid. Please choose one such as America/Chicago.", "bad_tz"); return i.tzName; }
+  if (i.tzOffsetMin !== undefined) { if (!Number.isInteger(i.tzOffsetMin) || i.tzOffsetMin < -720 || i.tzOffsetMin > 840) throw new HttpError(400, "That time zone is not valid.", "bad_tz"); return i.tzOffsetMin; }
+  return fallback;
+}
+
 export async function updateList(ctx: StaffCtx, input: Partial<ListInput> & { closeNow?: boolean }) {
   need(ctx, "settings");
   const s = ctx.society;
   if (s.phase === "frozen") throw new HttpError(409, "The list is frozen, so its settings are fixed. Reopen the list first if a new round is needed.", "frozen");
+  // the zone the form sends is checked first: a bad one is a 400 (bad_tz), never a failure while the unchanged closing time is compared
+  const sentTz = checkedTz(input, tzOf(s));
   // the form always sends the closing time it shows; one that has not been changed is not "a new time" (so a passed time does not block other edits)
-  if (typeof input.cutoff === "string" && s.cutoff_at !== null && input.cutoff === msToLocal(s.cutoff_at, input.tzName ?? input.tzOffsetMin ?? tzOf(s))) input = { ...input, cutoff: undefined };
+  if (typeof input.cutoff === "string" && s.cutoff_at !== null && input.cutoff === msToLocal(s.cutoff_at, sentTz)) input = { ...input, cutoff: undefined };
   const v = validate(input, false, ctx.now, tzOf(s), s.country);
   // a list made before the registration number was mandatory can still be closed; any other change needs the number
   const onlyClosing = !!input.closeNow && Object.entries(input).every(([k, val]) => k === "closeNow" || k === "tzOffsetMin" || k === "tzName" || val === undefined);

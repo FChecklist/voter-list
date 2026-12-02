@@ -2,7 +2,7 @@
 // US dollars where a figure is shown, and US date and phone formats. Stored data and the payment code (INR order slot, off) are NOT touched here.
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
-import { literals } from "./wording.test";
+import { stringLiterals } from "./scan";
 import { cleanMobile, formatPhone, parseDate, dateExample } from "../src/text";
 import { makeHarness, newList } from "./harness";
 import { msToLocal, offsetAt, usWhen, wallToMs, whenWords } from "../src/tz";
@@ -21,6 +21,18 @@ function walk(dir: string): string[] {
 }
 const HINDI = "public/assets/lang/hi.js";
 const read = (f: string) => readFileSync(f, "utf8");
+
+/** A template's text with every ${ ... } taken out (the braces are matched, so an object or a function inside one cannot leave half of itself behind). */
+export function withoutExpressions(t: string): string {
+  let out = "", i = 0;
+  while (i < t.length) {
+    if (t[i] === "$" && t[i + 1] === "{") { let d = 1; i += 2; while (i < t.length && d > 0) { if (t[i] === "{") d++; else if (t[i] === "}") d--; i++; } out += " "; continue; }
+    out += t[i]; i++;
+  }
+  return out;
+}
+/** Every string a person might read in a source file: each literal, each template (its ${ ... } kept as written, see `withoutExpressions`) AND every literal that sits inside a ${ ... }: a word hidden in `${ok ? "the flat" : "x"}` is found. Comments are skipped. */
+export const textsOf = (src: string): string[] => stringLiterals(src, true);
 
 /** India-only words and currencies. A word that is only an internal name (a table, a key, a stored kind value) is allowed below with a reason. */
 const INDIA = /(\bRs\b\.?\s*\d|\bRs\.|₹|\bINR\b|\blakhs?\b|\bcrores?\b|\bRWA\b|\bAOA\b|\baadhaar\b|\bwards?\b|\bsocieties\b|\bsociety\b|\bbye-?laws?\b|\bflats?\b|\bmobiles?\b|\ben-IN\b|\brupees?\b|\bGST\b|\bPIN ?code\b|\bregistrar\b)/i;
@@ -44,8 +56,8 @@ describe("US wording: nothing India-only in what a visitor reads", () => {
   test("string literals of the server and the page scripts", () => {
     const bad: string[] = [];
     for (const f of files.filter((x) => /\.(ts|js)$/.test(x))) {
-      for (const t of literals(read(f))) {
-        const visible = t.replace(/\$\{[^}]*\}/g, " ");
+      for (const t of textsOf(read(f))) {
+        const visible = withoutExpressions(t);
         if (INDIA.test(visible) && !allowed(f.replace(/\\/g, "/"), t)) bad.push(`${f}: ${t.slice(0, 100)}`);
       }
     }
@@ -112,12 +124,13 @@ describe("US dollars only: no price in rupees, and no price figure invented", ()
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // 0.27.0 (audit B of PR 33): words, dates, phone numbers and time zones that a US visitor meets.
-const BANNED = /(\bsociet(y|ies)\b|\bflats?\b|\breturning officers?\b|\be-mail\b|\bAnnual General Meeting\b|\benrol(ment)?\b|\bcut-off\b|\borganis(e|ed|ing)\b|\bauthoris(e|ed)\b|\bmobile numbers?\b)/i;
+const BANNED = /(\bsociet(y|ies)\b|\bflats?\b|\breturning officers?\b|\be-mail\b|\bAnnual General Meeting\b|\benrol(ment)?\b|\bcut-off\b|\borganis(e|ed|ing)\b|\bauthoris(e|ed)\b|\bmobile numbers?\b|\bcancell(ed|ing)\b|\bneighbours?\b|\b(colour|favour|honour|behaviour|centre|licence|programme|whilst|cheque|judgement)s?\b)/i; // round 2: British spellings (US: canceled, neighbor, color ...)
 const BANNED_RE = BANNED;
 
 function allowedBanned(file: string, text: string): boolean {
   if (SQL.test(text)) return true;                                                       // SQL names the real table societies / society_id
-  if (/^[A-Za-z_.]+$/.test(text) && !/^(Mobile|Flat|Flats)$/.test(text)) return true;    // a key, an error code (enrolment.closed), a stored value or a header alias
+  if (/^[A-Za-z_.-]+$/.test(text) && !(/^[A-Z]/.test(text) && BANNED_RE.test(text))) return true; // a key, an id, an error code (enrolment.closed), a stored value or a header alias; a capitalized word that is banned is a label a person reads ("Cancelled", "Flat", "Mobile")
+  if (/^(STATUS:|CANCELLED$)/.test(text)) return true;                                   // the iCalendar protocol keyword (STATUS:CANCELLED), read by calendar programs, not by a person
   if (text === "Society ID") return true;                                                // the stored document type (the database allows only this word); pages show "HOA welcome letter"
   if (file === "src/synthetic.ts" || file === "src/orders.ts") return true;             // invented sample rows; the payment slot is off and untouched
   if (file === "src/lists.ts" && /^(RWA|AOA|Co-operative society|India)$/.test(text)) return true; // stored kind values
@@ -130,7 +143,23 @@ describe("US wording 0.27.0: the words audit B found", () => {
   const files = [...walk("src"), ...walk("public/assets")].filter((f) => /\.(js|ts)$/.test(f) && f.replace(/\\/g, "/") !== HINDI);
   test("no visitor-facing sentence says society, flat, returning officer, e-mail, Annual General Meeting, enrol, cut-off, organise, authorise or mobile number", () => {
     const bad: string[] = [];
-    for (const f of files) for (const t of literals(read(f))) { const visible = t.replace(/\$\{[^}]*\}/g, " "); if (BANNED_RE.test(visible) && !allowedBanned(f.replace(/\\/g, "/"), t)) bad.push(`${f}: ${t.slice(0, 100)}`); }
+    for (const f of files) for (const t of textsOf(read(f))) { const visible = withoutExpressions(t); if (BANNED_RE.test(visible) && !allowedBanned(f.replace(/\\/g, "/"), t)) bad.push(`${f}: ${t.slice(0, 100)}`); }
+    expect(bad).toEqual([]);
+  });
+  test("round 2: the scanner reads the text inside ${ ... } of a template, and a capitalized one-word label is not taken for a key", () => {
+    expect(textsOf("const a = `Status ${ok ? \"Cancelled\" : \"x\"} now`;")).toContain("Cancelled");
+    expect(textsOf("const a = `${n} ${({ k: \"the flat\" })[k]} left`;")).toContain("the flat");
+    expect(withoutExpressions("a ${({ k: 1 })[k]} b ${x} c")).toBe("a   b   c");
+    expect(BANNED_RE.test("Cancelled") && !allowedBanned("public/assets/x.js", "Cancelled")).toBe(true);
+    expect(BANNED_RE.test("Canceled")).toBe(false);
+    expect(allowedBanned("src/elections.ts", "cancelled")).toBe(true);   // the stored status word (a lower-case key) is not touched
+  });
+  test("round 2: no date is written day-month-year (05-12-2026) or built from three parts joined by hyphens with the year last, in any script or page", () => {
+    const bad: string[] = [];
+    for (const f of [...files, ...walk("public").filter((x) => x.endsWith(".html"))]) {
+      const parts = f.endsWith(".html") ? [read(f)] : textsOf(read(f));
+      for (const t of parts) if (/\b\d{1,2}-\d{1,2}-\d{4}\b/.test(t) || /\$\{[^}]*\}-\$\{[^}]*\}-\$\{[^}]*(\[1\]|\byear\b|\bFullYear\b|\by\b)[^}]*\}/.test(t)) bad.push(`${f}: ${t.slice(0, 100)}`);
+    }
     expect(bad).toEqual([]);
   });
   test("the HTML pages carry none of them either", () => {

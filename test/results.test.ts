@@ -95,10 +95,10 @@ describe("a closed meeting is entered, and a result is made from it", () => {
     expect(r.json.content.checks.filter((c: any) => c.level === "fail")).toEqual([]);
     expect(r.json.content).toMatchObject({ quorum: { met: true, present: 3, required: 3 }, attendance: { present: 3, eligible: 4, status: "closed" }, list: { finalNo: 1, voters: 4, eventType: "meeting", weightMode: "equal" }, source: "organizer", version: 1 });
     expect(r.json.headline).toEqual({ motions: 3, passed: 2, notPassed: 1, noVotes: 0 });
-    expect(r.json.notice).toContain("challenge window is open until 2026-11-13T13:30");
+    expect(r.json.notice).toContain("challenge window is open until Nov 13, 2026, 1:30 PM UTC+05:30");
     expect(r.json.result.auditSeq).toBe(r.json.audit);
     // during the window: refused, and nothing changes
-    const early = await final(s, id); expect(early.status).toBe(409); expect(early.json.code).toBe("challenge_open"); expect(early.json.error).toContain("2026-11-13T13:30");
+    const early = await final(s, id); expect(early.status).toBe(409); expect(early.json.code).toBe("challenge_open"); expect(early.json.error).toContain("Nov 13, 2026, 1:30 PM UTC+05:30");
     s.h.clock.now += 3 * H;
     expect((await final(s, id, s.jar, "yes")).json.code).toBe("confirm");
     expect((await final(s, id, s.coJar)).status).toBe(403);
@@ -329,7 +329,7 @@ describe("what the public may see", () => {
     must(await visibility(s, id, "full"), 200); expect((await pubGet(s)).json.results[0].title).toBe("Owners assembly"); must(await visibility(s, id, "masked"), 200);
     const one = await pubGet(s, `/${id}`); expect(one.status).toBe(200);
     expect(one.json.content.signoff).toEqual({ countedBy: ["As**** Co****"], validatedBy: ["Vi**** Va****"], observers: ["Om**** Ob****"], supervisedBy: ["Su**** Su****"] });
-    expect(one.json.notice).toContain("challenge window is open until 2026-11-13T13:30");
+    expect(one.json.notice).toContain("challenge window is open until Nov 13, 2026, 1:30 PM UTC+05:30");
     for (const bad of ["Asha Counter", "Omar Observer", "sample.example", "9000000201", "Asha Sample", "Bharat Sample", "voterId"]) expect(one.text).not.toContain(bad);
     expect(one.json.content.motions).toHaveLength(3); expect(one.json.content.checks.length).toBeGreaterThan(3); // the warnings are shown too
     must(await visibility(s, id, "full"), 200);
@@ -402,6 +402,8 @@ describe("the sheet, the timeline and the erase", () => {
     expect(csv.text).not.toContain(",=HYPERLINK"); expect(csv.text).not.toContain("sample.example");
     const co = await get(s, id, "/export.csv", s.coJar); expect(co.text).not.toContain("Asha Counter"); expect(co.text).toContain("Ash******");
     expect((await trailTypes(s)).filter((t) => t === "results.exported")).toHaveLength(2);
+    // round 2 (audit B of PR 33): the "Closed" line is a US date and time with the zone, in the full sheet and in the co-organizer's sheet, never 2026-11-12T20:00
+    for (const t of [csv.text, co.text]) { expect(t).toContain('Closed,"Nov 12, 2026, 8:00 PM UTC+05:30"'); expect(t).not.toContain("2026-11-12T20:00"); }
   });
 
   test("the timeline lists every step in the order it happened", async () => {

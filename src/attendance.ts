@@ -1,7 +1,7 @@
 // Attendance Management (first chunk): a session for a list, one mark per voter per session, and a public count with no personal data.
 // The list is either a Voter List, or a list made from an uploaded Excel sheet (purpose 'attendance_upload'). Both are `societies` rows with `voters`,
 // so masking, roles and the signed audit trail are exactly those of the Voter List.
-import { isZoneName, offsetAt, tzOf, type Tz } from "./tz";
+import { isZoneName, offsetAt, tzOf, usWhen, type Tz } from "./tz";
 import { ERR, badCountry, COUNTRY_TZ, MODE_WORDS, ROSTER_WHY, UPLOAD_ERRORS, rightsRefusal } from "./error-messages";
 import { HttpError, rateLimit, signupOpen, isListedOrganizer } from "./auth";
 import { commit, guardChanged, guardExists, guardMissing, looksPrivate, pseudonym, staffActor } from "./audit";
@@ -99,7 +99,7 @@ export async function sheetCsv(ctx: StaffCtx, id: string) {
   const rows: unknown[][] = [["Unit / House / Member ID", full ? "Name" : "Name (partly hidden)", full ? "Email address" : "Email address (partly hidden)", "Present", "Marked how", "Marked at"]];
   for (const l of lines) {
     const m = marks.get(l.voterId);
-    rows.push([m?.unit_at_mark ?? l.row.unit, full ? l.row.name : maskName(l.row.name), full ? l.row.email : maskEmail(l.row.email), m ? "Yes" : "No", m ? (m.method === "email" ? "Email code" : "Organizer or co-organizer") : "", m ? msToLocal(m.marked_at, tzOf(ctx.society)) : ""]);
+    rows.push([m?.unit_at_mark ?? l.row.unit, full ? l.row.name : maskName(l.row.name), full ? l.row.email : maskEmail(l.row.email), m ? "Yes" : "No", m ? (m.method === "email" ? "Email code" : "Organizer or co-organizer") : "", m ? usWhen(m.marked_at, tzOf(ctx.society)) : ""]);
   }
   await commit(ctx.env, ctx.society.id, [], "attendance.sheet_exported", await staffActor(ctx.env, ctx.email, ctx.role), { session: s.id, lines: lines.length, full }, ctx.now);
   return { body: toCsv(rows), type: "text/csv; charset=utf-8", filename: full ? "attendance-sheet.csv" : "attendance-sheet-limited.csv", view: viewOf(ctx) };

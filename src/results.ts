@@ -6,7 +6,7 @@
 //   closing (fixed) -> DRAFT result (the outcomes, the checks, a fingerprint, a challenge window) -> FINAL (the Organizer types FINAL, after the window, with no failed check)
 //   A mistake is put right by a CORRECTION: a new result that points at the old one. The old one stays, marked as replaced, and is still shown.
 // Every step writes one signed entry into the list's audit trail, with ids, counts and the fingerprint only (never a name, an email address or a phone number).
-import { tzOf, type Tz } from "./tz";
+import { tzOf, usWhen, type Tz } from "./tz";
 import { failure, readCounts, serviceTouched } from "./attendance-service";
 import { rateLimit } from "./auth";
 import { auditEntries, commit, guardChanged, pseudonym, staffActor } from "./audit";
@@ -155,7 +155,7 @@ function noticeOf(r: ResultRow, tz: Tz, now: number): string {
   if (r.status === "superseded") return "This result was replaced by a correction. Please read the newer result.";
   if (r.status === "final") return "This result is final.";
   const failed = r.failed_checks > 0 ? " One or more checks failed, so it cannot be made final until it is corrected." : "";
-  if (now < r.challenge_ends_at) return `This result is a draft. The challenge window is open until ${msToLocal(r.challenge_ends_at, tz)}. It can be made final after that.${failed}`;
+  if (now < r.challenge_ends_at) return `This result is a draft. The challenge window is open until ${usWhen(r.challenge_ends_at, tz)}. It can be made final after that.${failed}`;
   return `This result is a draft. The challenge window has ended.${failed}`;
 }
 
@@ -246,7 +246,7 @@ export async function finalize(ctx: StaffCtx, rid: string, input: { confirm?: un
   if (row.status !== "draft") throw new HttpError(409, RES.notDraft, "not_draft");
   if (String(input.confirm ?? "").trim().toUpperCase() !== "FINAL") throw new HttpError(400, RES.confirmFinal, "confirm");
   if (row.failed_checks > 0) throw new HttpError(409, RES.failedChecks, "failed_checks");
-  if (ctx.now < row.challenge_ends_at) throw new HttpError(409, RES.challengeOpen(msToLocal(row.challenge_ends_at, tzOf(ctx.society))), "challenge_open");
+  if (ctx.now < row.challenge_ends_at) throw new HttpError(409, RES.challengeOpen(usWhen(row.challenge_ends_at, tzOf(ctx.society))), "challenge_open");
   const seq = await commit(ctx.env, ctx.society.id, [
     ctx.env.DB.prepare("UPDATE res_results SET status = 'final', finalized_at = ?, finalized_by = ?, final_audit_seq = (SELECT IFNULL(MAX(seq), 0) + 1 FROM audit_entries WHERE society_id = ?) WHERE society_id = ? AND id = ? AND status = 'draft'")
       .bind(ctx.now, await pseudonym(ctx.env, ctx.email), ctx.society.id, ctx.society.id, row.id),
@@ -300,7 +300,7 @@ const LEVEL_TEXT = { ok: "Passed", warn: "Please note", fail: "Failed" } as cons
 /** The sheet for the Organizer: everything, including the free text. */
 function fullRows(c: Content, row: ResultRow, tz: Tz): unknown[][] {
   const out: unknown[][] = [
-    ["Result", c.title], ["Kind", KIND_TEXT[c.kind]], ["Reference", c.ref], ["Version", row.version], ["Status", STATUS_TEXT[row.status]], ["Closed", msToLocal(c.closedAt, tz)],
+    ["Result", c.title], ["Kind", KIND_TEXT[c.kind]], ["Reference", c.ref], ["Version", row.version], ["Status", STATUS_TEXT[row.status]], ["Closed", usWhen(c.closedAt, tz)],
     ["How it was checked", MODE_TEXT[c.mode]], ["Rule", c.rule.text], ["Who may vote", c.rule.voterRule],
     ["Final voter list", `Final list ${c.list.finalNo}, fingerprint ${c.list.fingerprint}`], ["Fingerprint of this result", row.fingerprint],
     ["Counted by", c.signoff.countedBy.join("; ")], ["Validated by", c.signoff.validatedBy.join("; ")], ["Observers", c.signoff.observers.join("; ")], ["Supervised by", c.signoff.supervisedBy.join("; ")],
@@ -326,7 +326,7 @@ function fullRows(c: Content, row: ResultRow, tz: Tz): unknown[][] {
 /** The sheet for a co-organizer: built only from the masked view, so no free text (title, reference, motion text, post names, rules, check texts) is written. */
 function safeRows(c: MaskedContent, row: ResultRow, tz: Tz): unknown[][] {
   const out: unknown[][] = [
-    ["Kind", KIND_TEXT[c.kind]], ["Version", row.version], ["Status", STATUS_TEXT[row.status]], ["Closed", msToLocal(c.closedAt, tz)], ["How it was checked", MODE_TEXT[c.mode]],
+    ["Kind", KIND_TEXT[c.kind]], ["Version", row.version], ["Status", STATUS_TEXT[row.status]], ["Closed", usWhen(c.closedAt, tz)], ["How it was checked", MODE_TEXT[c.mode]],
     ["Final voter list", `Final list ${c.list.finalNo}, fingerprint ${c.list.fingerprint}`], ["Fingerprint of this result", row.fingerprint],
     ["Counted by", c.signoff.countedBy.join("; ")], ["Validated by", c.signoff.validatedBy.join("; ")], ["Observers", c.signoff.observers.join("; ")], ["Supervised by", c.signoff.supervisedBy.join("; ")],
     [],

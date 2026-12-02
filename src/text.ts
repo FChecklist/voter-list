@@ -66,7 +66,7 @@ export const stripPadding = (s: string): string => { let e = s.length; while (e 
 
 export interface Cleaned<T> { value: T; ok: boolean; mended: boolean; problem?: string }
 
-/** India: ten digits starting 6-9 (a +91 / 91 / 0 prefix is removed). United States: a +1 / 1 prefix is removed, then the same 7 to 15 digit check. Elsewhere: 7 to 15 digits, kept as digits. */
+/** India: ten digits starting 6-9 (a +91 / 91 / 0 prefix is removed). United States: a +1 / 1 prefix is removed, then exactly 10 digits are needed (area code first). Elsewhere: 7 to 15 digits, kept as digits. */
 export function cleanMobile(s: string, country = "India"): Cleaned<string> {
   const raw = squeeze(undoSpreadsheetNumber(squeeze(s)));
   if (!raw) return { value: "", ok: false, mended: false, problem: "missing" };

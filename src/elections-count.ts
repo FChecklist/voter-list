@@ -3,7 +3,7 @@
 //   * Before the count is stored, the register, the ballots, the receipts and the signed trail are checked against each other ("reconciliation").
 //   * A recount is a new count that keeps the old one. The result can be declared only when the count reconciles, every challenge has an answer,
 //     the challenge time is over, and a fresh count of the same ballots gives the same fingerprint as the stored count.
-import { tzOf } from "./tz";
+import { tzOf, usWhen } from "./tz";
 import { HttpError, rateLimit } from "./auth";
 import { auditHead, commit, guardChanged, guardExists, pseudonym, pubUnit } from "./audit";
 import type { D1Stmt, Env } from "./db";
@@ -220,7 +220,7 @@ export async function countView(env: Env, now: number, society: SocietyRow, acto
   const r = JSON.parse(c.result_json) as { posts: PostResult[]; reconciliation: Reconciliation; turnout: unknown; box: string };
   const all = (await env.DB.prepare("SELECT count_no, kind, reason, fingerprint, reconciled, counted_at FROM el_counts WHERE election_id = ? ORDER BY count_no").bind(e.id).all<{ count_no: number; kind: string; reason: string; fingerprint: string; reconciled: number; counted_at: number }>()).results;
   void actor;
-  return { count: c.count_no, kind: c.kind, fingerprint: c.fingerprint, reconciled: !!c.reconciled, reconciliation: r.reconciliation, turnout: r.turnout, box: r.box, result: viewResults(r.posts), counts: all.map((x) => ({ count: x.count_no, kind: x.kind, reason: x.reason, fingerprint: x.fingerprint, reconciled: !!x.reconciled, at: msToLocal(x.counted_at, tzOf(society)) })), challengeUntil: msToLocal(c.counted_at + e.challenge_hours * HOUR, tzOf(society)) };
+  return { count: c.count_no, kind: c.kind, fingerprint: c.fingerprint, reconciled: !!c.reconciled, reconciliation: r.reconciliation, turnout: r.turnout, box: r.box, result: viewResults(r.posts), counts: all.map((x) => ({ count: x.count_no, kind: x.kind, reason: x.reason, fingerprint: x.fingerprint, reconciled: !!x.reconciled, at: msToLocal(x.counted_at, tzOf(society)), atText: usWhen(x.counted_at, tzOf(society)) })), challengeUntil: msToLocal(c.counted_at + e.challenge_hours * HOUR, tzOf(society)) };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ challenges
@@ -257,7 +257,7 @@ export async function listChallenges(env: Env, now: number, society: SocietyRow,
   assertNotCancelled(e);
   if (e.status !== "counted" && e.status !== "declared") throw new HttpError(409, EL.resultsLocked, "results_locked");
   const rs = (await env.DB.prepare("SELECT n, text, filed_at, status, answer, answered_at FROM el_challenges WHERE election_id = ? ORDER BY n").bind(e.id).all<{ n: number; text: string; filed_at: number; status: string; answer: string; answered_at: number | null }>()).results;
-  return { challenges: rs.map((x) => ({ n: x.n, text: x.text, status: x.status, answer: x.answer, filedAt: msToLocal(x.filed_at, tzOf(society)), answeredAt: x.answered_at === null ? null : msToLocal(x.answered_at, tzOf(society)) })) };
+  return { challenges: rs.map((x) => ({ n: x.n, text: x.text, status: x.status, answer: x.answer, filedAt: msToLocal(x.filed_at, tzOf(society)), filedAtText: usWhen(x.filed_at, tzOf(society)), answeredAt: x.answered_at === null ? null : msToLocal(x.answered_at, tzOf(society)), answeredAtText: x.answered_at === null ? null : usWhen(x.answered_at, tzOf(society)) })) };
 }
 
 export async function answerChallenge(env: Env, now: number, society: SocietyRow, actor: Actor, eid: string, n: number, input: { answer?: unknown }) {
@@ -324,7 +324,7 @@ export async function publicResults(env: Env, now: number, society: SocietyRow, 
   const c = await latestCount(env, e.id);
   if (!c) throw new HttpError(409, EL.noCounts, "no_count");
   const r = JSON.parse(c.result_json) as { posts: PostResult[]; turnout: unknown; box: string };
-  return { election: { id: e.id, title: e.title, term: e.term }, declaredAt: msToLocal(e.declared_at ?? 0, tzOf(society)), turnout: r.turnout, result: viewResults(r.posts), countFingerprint: c.fingerprint, signoff: e.signoff_json ? JSON.parse(e.signoff_json) : null };
+  return { election: { id: e.id, title: e.title, term: e.term }, declaredAt: msToLocal(e.declared_at ?? 0, tzOf(society)), declaredAtText: usWhen(e.declared_at ?? 0, tzOf(society)), turnout: r.turnout, result: viewResults(r.posts), countFingerprint: c.fingerprint, signoff: e.signoff_json ? JSON.parse(e.signoff_json) : null };
 }
 
 /** One page that holds the whole story, for the notice board and for anyone who wants to check: rules, dates, candidates, trail, counts, challenges, result. */
@@ -337,7 +337,7 @@ export async function report(env: Env, now: number, society: SocietyRow, eid: st
   const counts = (await env.DB.prepare("SELECT count_no, kind, reason, fingerprint, reconciled, counted_at FROM el_counts WHERE election_id = ? ORDER BY count_no").bind(e.id).all<{ count_no: number; kind: string; reason: string; fingerprint: string; reconciled: number; counted_at: number }>()).results;
   return {
     election: pub, trail: trail.events, challenges: chal.challenges, result: results,
-    counts: counts.map((x) => ({ count: x.count_no, kind: x.kind, reason: x.reason, fingerprint: x.fingerprint, reconciled: !!x.reconciled, at: msToLocal(x.counted_at, tzOf(society)) })),
+    counts: counts.map((x) => ({ count: x.count_no, kind: x.kind, reason: x.reason, fingerprint: x.fingerprint, reconciled: !!x.reconciled, at: msToLocal(x.counted_at, tzOf(society)), atText: usWhen(x.counted_at, tzOf(society)) })),
     officials: officials.map((o) => ({ role: o.role, name: o.name })),
     ...((await elSignTablesExist(env)) ? await (await import("./election-signing")).signingPart(env, e, tzOf(society), now) : {}),
     signedTrail: { head, note: "The signed trail of this list is at the audit address; its public key is at /api/public-key." },

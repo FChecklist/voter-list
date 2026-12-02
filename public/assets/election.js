@@ -27,7 +27,7 @@
   const resetElection = () => { S.gen++; S.ask = null; S.R = {}; S.drafts = {}; S.drawn = ""; S.st = {}; S.open = "setup"; S.d = null; S.noms = null; S.cnt = null; S.chal = null; S.sg = null; S.rep = null; S.roles = []; S.F = null; S.answer = null; S.trailN = 20; S.paperOn = false; announce(""); };
   const resetList = () => { resetElection(); S.elections = []; S.efind = ""; S.eshown = 20; S.eid = null; };
   const LAWYER = "These rules come from the bylaws of the association and the law where it is. Please verify with a local lawyer before relying on them.";
-  const STATUS = { draft: "Draft (not public)", notice: "Notice issued, nominations", candidates_final: "Final candidate list published", voting: "Voting", closed: "Voting closed, waiting for the count", counted: "Counted, time for challenges", declared: "Result declared", cancelled: "Cancelled" };
+  const STATUS = { draft: "Draft (not public)", notice: "Notice issued, nominations", candidates_final: "Final candidate list published", voting: "Voting", closed: "Voting closed, waiting for the count", counted: "Counted, time for challenges", declared: "Result declared", cancelled: "Canceled" };
   const RANK = { draft: 0, notice: 1, candidates_final: 2, voting: 3, closed: 4, counted: 5, declared: 6 };
   const MODES = [["online", "Online"], ["in_person", "In person"], ["offline", "Offline (paper)"], ["mixed", "Mixed: online and in person"]];
   const ROLE_WORDS = { returning_officer: "inspector of elections", counting_agent: "counting agent", observer: "observer" };
@@ -170,7 +170,7 @@
     const lock = (why) => ({ lock: why });
     const need = (r, why) => (!has_ ? lock("Opens after an election is chosen or set up") : cancelled ? lock("This election was canceled") : rank < r ? lock(why) : null);
     const out = [
-      S_("setup", "Set up", "Step 1. Set up", !has_ ? { word: "Not started", done: false } : cancelled ? { word: "Cancelled", done: false } : S.R.setup ? blocked("setup") : rank === 0 ? { word: "In progress", done: false } : { word: "Done", done: true }),
+      S_("setup", "Set up", "Step 1. Set up", !has_ ? { word: "Not started", done: false } : cancelled ? { word: "Canceled", done: false } : S.R.setup ? blocked("setup") : rank === 0 ? { word: "In progress", done: false } : { word: "Done", done: true }),
       S_("notice", "Notice", "Step 2. Notice", need(0) || (S.R.notice ? blocked("notice") : rank === 0 ? { word: "Not started" } : { word: "Done", done: true })),
       S_("nominations", "Nominations", "Step 3. Nominations", need(1, "Opens after the notice is issued") || (S.R.nominations ? blocked("nominations") : rank === 1 ? { word: "In progress", reason: undecided ? plural(undecided, "nomination is", "nominations are") + " waiting for a decision" : S.noms && S.noms.length ? "every nomination is decided" : "" } : { word: "Done", done: true })),
       S_("final", "Final candidates", "Step 4. Final candidates", need(1, "Opens after the notice is issued") || (S.R.final ? blocked("final") : rank === 1 ? { word: "Not started" } : { word: "Done", done: true })),
@@ -480,7 +480,7 @@
     if (c.reconciliation && c.reconciliation.problems && c.reconciliation.problems.length) kids.push(el("ul", { class: "note warn" }, c.reconciliation.problems.map((p) => el("li", {}, p))));
     const t = c.turnout; if (t) kids.push(el("p", { class: "small" }, `Voted online: ${t.online}. Voted on paper: ${t.paper}.${t.proxy !== undefined ? " Voted by proxy: " + t.proxy + "." : ""} People on the voter list: ${t.eligible}.`));
     kids.push(...resultCards(c.result), el("p", { class: "tiny muted" }, "Fingerprint of the count: " + c.fingerprint));
-    if (c.counts.length > 1) kids.push(el("ul", {}, c.counts.map((k) => el("li", {}, `Count ${k.count} (${k.kind}) at ${k.at}${k.reason ? ". Reason: " + k.reason : ""}`))));
+    if (c.counts.length > 1) kids.push(el("ul", {}, c.counts.map((k) => el("li", {}, `Count ${k.count} (${k.kind}) at ${k.atText || k.at}${k.reason ? ". Reason: " + k.reason : ""}`))));
     return kids;
   }
   function paperFields() {
@@ -531,7 +531,7 @@
     for (const c of S.chal) {
       const err = window.VL.err(), ans = el("textarea", { id: "ch-a-" + c.n, rows: "3", maxlength: "600" });
       const send = goBtn("ch-go-" + c.n, "Send the answer", () => act("challenge", err, send, () => api("POST", `/api/v/${S.slug}/elections/${S.eid}/challenges/${c.n}/answer`, { answer: ans.value.trim() }), `The answer to challenge ${c.n} was sent.`, new RegExp("^ch-a-" + c.n + "$")));
-      kids.push(el("section", { class: "card" }, el("h3", {}, `Challenge ${c.n}`), el("p", {}, c.text), el("p", { class: "small muted" }, `Sent ${c.filedAt}. ${c.status === "open" ? "Waiting for an answer." : "Answered " + c.answeredAt + "."}`), c.answer ? el("p", { id: "ch-ans-" + c.n }, "Answer: " + c.answer) : null,
+      kids.push(el("section", { class: "card" }, el("h3", {}, `Challenge ${c.n}`), el("p", {}, c.text), el("p", { class: "small muted" }, `Sent ${c.filedAtText || c.filedAt}. ${c.status === "open" ? "Waiting for an answer." : "Answered " + (c.answeredAtText || c.answeredAt) + "."}`), c.answer ? el("p", { id: "ch-ans-" + c.n }, "Answer: " + c.answer) : null,
         isRO() && c.status === "open" && x.status === "counted" ? [...field("ch-a-" + c.n, "The answer (10 to 600 letters)", ans), err, el("div", { class: "row" }, send)] : null));
     }
     if (!isRO() && S.chal.some((c) => c.status === "open")) kids.push(none("Only the inspector of elections answers a challenge."));
@@ -579,11 +579,11 @@
   function reportBody() {
     const kids = [statusLine("report")], r = S.rep;
     if (!r) { kids.push(none("The report is shown once the result is declared.")); return kids; }
-    kids.push(el("p", { id: "report-line" }, `Result of ${r.result.election.title}, declared ${r.result.declaredAt}.`), ...resultCards(r.result.result));
+    kids.push(el("p", { id: "report-line" }, `Result of ${r.result.election.title}, declared ${r.result.declaredAtText || r.result.declaredAt}.`), ...resultCards(r.result.result));
     const t = r.result.turnout; if (t) kids.push(el("p", { class: "small" }, `Voted online: ${t.online}. Voted on paper: ${t.paper}.${t.proxy !== undefined ? " Voted by proxy: " + t.proxy + "." : ""} People on the voter list: ${t.eligible}.`));
     kids.push(el("p", { class: "tiny muted" }, "Fingerprint of the count: " + r.result.countFingerprint), el("p", { class: "small" }, `${plural(r.counts.length, "count")}, ${plural(r.challenges.length, "challenge")}.`));
     if (r.signing) kids.push(el("p", { class: "small", id: "report-signing" }, r.signing.stateText));
-    kids.push(el("h3", {}, "Election trail"), el("ol", { id: "trail" }, r.trail.slice(0, S.trailN).map((e) => el("li", {}, `${e.at}: ${e.summary}`))), el("p", { class: "tiny muted", role: "status", id: "trail-count" }, `${Math.min(S.trailN, r.trail.length)} of ${r.trail.length} lines shown.`));
+    kids.push(el("h3", {}, "Election trail"), el("ol", { id: "trail" }, r.trail.slice(0, S.trailN).map((e) => el("li", {}, `${e.atText || e.at}: ${e.summary}`))), el("p", { class: "tiny muted", role: "status", id: "trail-count" }, `${Math.min(S.trailN, r.trail.length)} of ${r.trail.length} lines shown.`));
     if (r.trail.length > S.trailN) kids.push(el("div", { class: "row" }, goBtn("trail-more", "More lines", () => { S.trailN += 20; draw(); }, "btn ghost")));
     kids.push(el("p", { class: "small muted" }, r.secrecy));
     return kids;

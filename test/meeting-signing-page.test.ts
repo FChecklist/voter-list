@@ -156,7 +156,8 @@ describe("MT-8 follow-up: what the link token alone may fetch", () => {
     const all = r.text; const l = links(w)["ann@sample.example"]!;
     expect(all).not.toMatch(BAD); expect(all).not.toContain(l.code); expect(all).not.toContain(l.token); expect(all).not.toContain(m.mid);
     for (const who of SIGNERS) expect(all).not.toContain(who);
-    expect(JSON.stringify(Object.keys(r.json).sort())).toBe(JSON.stringify(["deadline", "fingerprint", "result", "state", "text", "words"]));
+    expect(JSON.stringify(Object.keys(r.json).sort())).toBe(JSON.stringify(["deadline", "deadlineText", "fingerprint", "result", "startsAtText", "state", "text", "words"]));
+    expect(r.json.deadlineText).toBe("Dec 12, 2026, 6:00 PM UTC+05:30"); expect(r.json.startsAtText).toBe("Dec 5, 2026, 6:00 PM UTC+05:30"); // the same moments, written the US way for the page (the fields above stay as they were)
     // the headers of the answer
     expect(r.headers.get("cache-control")).toBe("no-store"); expect(r.headers.get("referrer-policy")).toBe("no-referrer"); expect(r.headers.get("x-content-type-options")).toBe("nosniff");
     expect(r.headers.get("x-frame-options")).toBe("DENY"); expect(r.headers.get("content-type")).toMatch(/^application\/json/);
@@ -347,7 +348,7 @@ describe("MT-8 follow-up: the signer page", () => {
     const L = links(w); const ann = L["ann@sample.example"]!, bob = L["bob@sample.example"]!;
     const pa = await run("?t=" + ann.token, new URL(ann.link).pathname, bridge(w));
     const text = pa.app.textContent;
-    for (const s of ["Annual meeting", "Meeting number 1", "Starts 05-12-2026 18:00", "Answer before 12-12-2026 18:00", "That the budget for the year is approved as circulated.", "For 3, against 0, abstain 0. Passed.", MSG.signViewOpen, MSG.signConfirmWords, (await status(w, m.mid)).fingerprint]) expect(text, s).toContain(s);
+    for (const s of ["Annual meeting", "Meeting number 1", "Starts Dec 5, 2026, 6:00 PM UTC+05:30", "Answer before Dec 12, 2026, 6:00 PM UTC+05:30", "That the budget for the year is approved as circulated.", "For 3, against 0, abstain 0. Passed.", MSG.signViewOpen, MSG.signConfirmWords, (await status(w, m.mid)).fingerprint]) expect(text, s).toContain(s);
     expect(pa.calls.length).toBe(1);
     expect(pa.calls[0]).toMatchObject({ url: `/api/v/${w.slug}/meetings/${m.mid}/signing/view`, body: { token: ann.token }, headers: { "x-vl": "1" } });
     expect(pa.calls[0]!.url).not.toContain(ann.token);

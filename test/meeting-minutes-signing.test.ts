@@ -187,7 +187,7 @@ describe("MT-7: circulation to the members", () => {
       ...Object.values(signMails(w)).flatMap((x) => [x.token, x.code]), ...readMails(w).map((x) => x.token), ...q(w.h, "SELECT token_hash FROM mtg_minutes_recipients").map((x) => x.token_hash), ...q(w.h, "SELECT token_hash FROM mtg_msign_invitations").map((x) => x.token_hash), "sample.example", "Counter One"];
     for (const f of forbidden) expect(shown.includes(f), String(f).slice(0, 14)).toBe(false);
     const keys = new Set<string>(); const walk = (x: any) => { if (Array.isArray(x)) x.forEach(walk); else if (x && typeof x === "object") for (const [k, y] of Object.entries(x)) { keys.add(k); walk(y); } }; walk(v.json);
-    expect([...keys].sort()).toEqual(["body", "fingerprint", "meeting", "minutes", "needed", "number", "signed", "signing", "sourceText", "startsAtLocal", "state", "status", "text", "title", "type", "version", "words"]);
+    expect([...keys].sort()).toEqual(["body", "fingerprint", "meeting", "minutes", "needed", "number", "signed", "signing", "sourceText", "startsAtLocal", "startsAtText", "state", "status", "text", "title", "type", "version", "words"]);
     // a link that is wrong, from another meeting, or from another list: the same answer as no link
     const nope = await rview(w, mid, "x".repeat(40)); expect(nope.status).toBe(404);
     const m2 = ok(await w.h.call("POST", w.base, { title: "Second", type: "annual", startsAt: "2027-02-20T18:00", place: "Club house", mode: "in_person", visibility: "private" }, w.jar), 201).meeting.id;

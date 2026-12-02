@@ -52,7 +52,7 @@ describe("roles: the page draws only what the role may use, and the server's own
 
   test("a cancelled election: the reason shows, the other steps are locked, no action is drawn", async () => {
     const w = await mk(); expect((await w.h.call("POST", staffUrl(w, "/cancel"), { confirm: "CANCEL", reason: "The hall could not be booked." }, w.jar)).status).toBe(200);
-    const p = await staffPage(w); expect(p.must("cancelled-note").textContent).toContain("The hall could not be booked."); expect(st(p, "setup")).toBe("Status: Cancelled");
+    const p = await staffPage(w); expect(p.must("cancelled-note").textContent).toContain("The hall could not be booked."); expect(st(p, "setup")).toBe("Status: Canceled");
     for (const k of ["notice", "nominations", "final", "voting", "count", "challenge", "declare", "sign", "report"]) expect(p.step(k)).toContain("This election was canceled");
     for (const id of ["cancel-go", "postpone-go", "d-go", "notice-go"]) expect(p.by(id), id).toBeNull();
   });

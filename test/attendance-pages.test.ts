@@ -146,7 +146,7 @@ describe("attendance sheet (CSV)", () => {
     const rows = rowsOf(r.text);
     expect(rows[0]).toBe("Unit / House / Member ID,Name,Email address,Present,Marked how,Marked at");
     expect(rows).toHaveLength(3);
-    expect(rows[1]).toMatch(/^A-1,Asha Sample,asha@sample.example,Yes,Organizer or co-organizer,\d{4}-\d\d-\d\dT\d\d:\d\d$/);
+    expect(rows[1]).toMatch(/^A-1,Asha Sample,asha@sample.example,Yes,Organizer or co-organizer,"[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d\d (AM|PM) UTC\+05:30"$/);
     expect(rows[2]).toBe("B-2,Bharat Sample,bharat@sample.example,No,,");
   });
   test("a co-organizer gets masked names and email addresses", async () => {

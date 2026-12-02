@@ -99,6 +99,10 @@ describe("EL-6: the whole election through the screens", () => {
     // an observer reads the same count, and cannot count
     const obs = await runElection(h, await asMember(w, OBSERVER), { hash: `#/v/${w.slug}/${eid}` }); await stepOpen(obs, "count");
     expect(obs.must("count-line").textContent).toContain("Count 1"); expect(obs.by("count-go")).toBeNull();
+    // round 2: a recount adds a line "Count 2 (recount) at <US time and zone>" to the page (it was a stored ISO time before)
+    expect((await w.h.call("POST", voterUrl(w, "/count"), { reason: "A voter asked for the count to be checked." }, await asMember(w, RO))).status).toBe(201);
+    const obs2 = await runElection(h, await asMember(w, OBSERVER), { hash: `#/v/${w.slug}/${eid}` }); await stepOpen(obs2, "count");
+    expect(obs2.text()).toMatch(/Count 2 \(recount\) at [A-Z][a-z]{2} \d{1,2}, 2026, \d{1,2}:\d{2} (AM|PM) UTC\+05:30\. Reason: A voter asked/);
     // the Organizer's page never asks for the count at all
     const org2 = await runElection(h, w.jar, { hash: `#/${w.sid}/${eid}` }); await stepOpen(org2, "count");
     expect(org2.calls.filter((c) => /\/count$/.test(c.url))).toEqual([]); expect(org2.text()).toContain("Counting is done by the inspector of elections");
@@ -113,13 +117,19 @@ describe("EL-6: the whole election through the screens", () => {
     ro2.set("ch-a-1", "short"); await ro2.press("ch-go-1"); expect(st(ro2, "challenge")).toBe("Status: Blocked: " + EL.challengeNeeds);
     ro2.set("ch-a-1", "The blank ballots are voters who left that post empty."); await ro2.press("ch-go-1");
     expect(q(b, "SELECT status FROM el_challenges")[0].status).toBe("answered"); expect(ro2.must("ch-ans-1").textContent).toContain("The blank ballots");
+    // round 2 (audit B of PR 33): the times a visitor reads are US style (month name, 12-hour time, the zone), never a stored ISO value
+    expect(ro2.text()).toMatch(/Sent [A-Z][a-z]{2} \d{1,2}, 2026, \d{1,2}:\d{2} (AM|PM) UTC\+05:30\. Answered [A-Z][a-z]{2} \d{1,2}, 2026, \d{1,2}:\d{2} (AM|PM) UTC\+05:30\./);
+    expect(ro2.text()).not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/);
     h.clock.now = at("2026-11-21T18:06"); // a sign-in of the inspector of elections lasts hours, not a day: signed in again
     const ro3 = await runElection(h, await asMember(w, RO), { hash: `#/v/${w.slug}/${eid}` }); await stepOpen(ro3, "declare"); await ro3.press("declare-go"); await ro3.press("declare-yes");
     expect(status(w)).toBe("declared"); expect(ro3.step("declare")).toContain("Done");
     // ---- Step 10: the report, on every page
     w.jar = await h.staff(w.organizer);
     const fin = await runElection(h, w.jar, { hash: `#/${w.sid}/${eid}` }); await stepOpen(fin, "report");
-    expect(fin.must("report-line").textContent).toContain("Result of Committee election 2027"); expect(fin.text()).toContain("Asha Sample");
+    expect(fin.must("report-line").textContent).toContain("Result of Committee election 2027");
+    expect(fin.must("report-line").textContent).toMatch(/, declared [A-Z][a-z]{2} \d{1,2}, 2026, \d{1,2}:\d{2} (AM|PM) UTC\+05:30\.$/);
+    for (const li of fin.must("trail").children as any[]) expect(li.textContent as string).toMatch(/^[A-Z][a-z]{2} \d{1,2}, 20\d\d, \d{1,2}:\d{2} (AM|PM) UTC\+05:30: /);
+    expect(fin.text()).not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/); expect(fin.text()).toContain("Asha Sample");
     expect(fin.must("trail-count").textContent).toMatch(/^\d+ of \d+ lines shown\.$/);
     await stepOpen(fin, "sign"); expect(fin.must("sign-state").textContent).toContain("No signing rule is set"); expect(st(fin, "sign")).toBe("Status: Not used");
     expect(fin.by("g-go")).toBeNull(); // nothing to set once the result is declared

@@ -22,6 +22,7 @@
   async function reload(openKey) {
     S.ov = await api("GET", `/api/lists/${S.sid}`);
     if (window.VL.listCountry) window.VL.listCountry(S.ov.country || (S.ov.list && S.ov.list.country));
+    window.VL.zone = (S.ov.list && S.ov.list.tzName) || S.ov.tzName || "";
     if (openKey !== undefined) S.open = openKey;
     draw();
   }
@@ -164,7 +165,7 @@
         else if (ta.value.trim()) body = { format: "paste", text: ta.value }; else { err.show("Please choose a file or paste some rows."); return; }
         const x = await api("POST", `/api/lists/${S.sid}/records/import`, { ...body, dryRun: dry });
         if (dry) {
-          window.VL.fill(out, el("div", { class: "note" }, el("b", {}, `${x.willAdd} people will be invited`), `, out of ${x.read} rows read.`, " Skipped: ", Object.entries(x.skipped).filter(([, n]) => n).map(([k, n]) => `${n} ${({ duplicate: "already there", noEmail: "without a usable email address", noUnit: "without a unit", notAllowed: "with a role this list does not allow", noName: "without a name", badUnit: "with a flat or member ID that could not be used (too long, odd characters, or a phone number or email address)" })[k]}`).join(", ") || "none", "."),
+          window.VL.fill(out, el("div", { class: "note" }, el("b", {}, `${x.willAdd} people will be invited`), `, out of ${x.read} rows read.`, " Skipped: ", Object.entries(x.skipped).filter(([, n]) => n).map(([k, n]) => `${n} ${({ duplicate: "already there", noEmail: "without a usable email address", noUnit: "without a unit", notAllowed: "with a role this list does not allow", noName: "without a name", badUnit: "with a unit or member ID that could not be used (too long, odd characters, or a phone number or email address)" })[k]}`).join(", ") || "none", "."),
             x.problems.length ? el("ul", { class: "small" }, x.problems.slice(0, 8).map((p) => el("li", {}, typeof p === "string" ? p : p.message || JSON.stringify(p)))) : null,
             x.rights && x.rights.wouldRefuse ? el("p", { class: "note bad" }, x.rights.wouldRefuse) : null,
             x.willAdd && !(x.rights && x.rights.wouldRefuse) ? el("div", { class: "row" }, el("button", { class: "btn brass", type: "button", on: { click: () => send(false) } }, `Invite ${x.willAdd} people`)) : null);

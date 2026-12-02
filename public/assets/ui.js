@@ -55,7 +55,13 @@
     document.body.append(t); setTimeout(() => t.remove(), bad ? 7000 : 3500);
   };
   VL.fail = (e) => VL.toast(e && e.message ? e.message : String(e), true);
-  VL.fmtDate = (ms) => (ms ? new Date(ms).toLocaleString("en-US", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
+  // A moment (milliseconds) as a US reader writes it, in the zone of the list (Dec 5, 2026, 6:00 PM CST): the day is not zero-padded, the time is 12-hour and the zone name is shown. The zone is the one a page sets with VL.zone (the list's IANA name); without one, the browser's own zone is used.
+  VL.zone = "";
+  VL.fmtDate = (ms, zone) => {
+    if (!ms) return "";
+    const o = { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true, timeZoneName: "short" };
+    try { return new Date(ms).toLocaleString("en-US", { ...o, ...(zone || VL.zone ? { timeZone: zone || VL.zone } : {}) }); } catch (e) { return new Date(ms).toLocaleString("en-US", o); }
+  };
   // The stored document types stay as they were saved (the database allows only those words); the page shows US words for them.
   const DOC_LABELS = { "Sale Deed or Share Certificate": "Deed or title", "Allotment or Possession Letter": "Closing statement", "Rent Agreement": "Lease", "Registration Paper": "Recorded document", "Society ID": "HOA welcome letter" };
   VL.docLabel = (t) => (Object.prototype.hasOwnProperty.call(DOC_LABELS, t) ? DOC_LABELS[t] : t);

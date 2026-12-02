@@ -3,7 +3,7 @@
 //
 // The election READS the final (frozen) voter list of the same list (a row of `publications` with its `publication_rows`); it never changes it.
 // Everything that changes is written in one batch with its signed audit entry and one line of the public election trail (el_events).
-import { stamp, tzLabel, tzOf, whenWords, type Tz } from "./tz";
+import { stamp, tzLabel, tzOf, usWhen, whenWords, type Tz } from "./tz";
 import { HttpError, rateLimit } from "./auth";
 import { commit, guardChanged, guardExists, guardMissing, pseudonym, pubUnit, staffActor } from "./audit";
 import { uid, type D1Stmt, type Env } from "./db";
@@ -388,7 +388,7 @@ export async function publicTrail(env: Env, now: number, society: SocietyRow, ei
   const e = await getElection(env, society.id, eid, now);
   if (hiddenDraft(e)) throw new HttpError(404, EL.notFound, "not_found");
   const rs = (await env.DB.prepare("SELECT n, ts, type, role, summary, audit_seq FROM el_events WHERE election_id = ? ORDER BY n").bind(e.id).all<{ n: number; ts: number; type: string; role: string; summary: string; audit_seq: number }>()).results;
-  return { election: e.id, events: rs.map((x) => ({ n: x.n, at: msToLocal(x.ts, tzOf(society)), type: x.type, by: x.role, summary: x.summary, auditSeq: x.audit_seq })) };
+  return { election: e.id, events: rs.map((x) => ({ n: x.n, at: msToLocal(x.ts, tzOf(society)), atText: usWhen(x.ts, tzOf(society)), type: x.type, by: x.role, summary: x.summary, auditSeq: x.audit_seq })) };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the notice: the rules are fixed and the final voter list is linked

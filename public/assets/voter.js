@@ -13,7 +13,7 @@
   const cur = () => { const r = recs(); return r.find((x) => x.id === S.rid) || r[0] || null; };
   const sent = (r) => !!r && (r.status === "submitted" || r.status === "approved");
 
-  async function loadInfo() { S.info = await api("GET", A("")); if (window.VL.listCountry) window.VL.listCountry(S.info.country); }
+  async function loadInfo() { S.info = await api("GET", A("")); if (window.VL.listCountry) window.VL.listCountry(S.info.country); window.VL.zone = S.info.tzName || ""; }
   async function loadMe() {
     try { S.me = await api("GET", A("/me")); } catch (e) { if (e.status === 401) S.me = null; else throw e; }
     const r = recs(); if (!r.some((x) => x.id === S.rid)) S.rid = r[0] ? r[0].id : null;

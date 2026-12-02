@@ -147,7 +147,7 @@ export async function signingStatus(env: Env, e: ElectionRow, tz: Tz, now: numbe
   return {
     asked: true, requestId: live.id, rule: ruleView, state, stateText, final: live.status === "FINAL" && !mismatch, mismatch, stale, threshold: live.threshold, askedCount: live.signer_count,
     counts: { signed: signedN, declined: declinedN, waiting: waitingN, paused: lockedN }, signersCounted: stale ? 0 : signedN,
-    deadline: msToLocal(live.deadline_at, tz), deadlineAt: live.deadline_at, fingerprint: live.fingerprint, currentFingerprint: current, countNo: live.count_no,
+    deadline: msToLocal(live.deadline_at, tz), deadlineText: usWhen(live.deadline_at, tz), deadlineAt: live.deadline_at, fingerprint: live.fingerprint, currentFingerprint: current, countNo: live.count_no,
     signers: invs.map((v) => {
       const r = byPerson.get(v.person);
       const st = r ? (r.action === "sign" ? "signed" : "declined") : v.attempts >= v.max_attempts ? "paused" : pastDeadline ? "expired" : "waiting";
@@ -175,7 +175,7 @@ const composeMail = (society: SocietyRow, e: ElectionRow, threshold: number, cou
     `The inspector of elections of the election "${e.title}" of ${society.name} asks for a confirmation of the declared result.`,
     `${threshold} of ${count} people are asked to sign. The result is shown on the page before signing.`, "",
     `Personal link: ${link}`, `Six-digit code: ${code}`, "",
-    `Open the link, type the code and the email address this message came to, and choose to sign or to decline with a reason. The link works once, until ${usWhen(deadline, "UTC")}.`,
+    `Open the link, type the code and the email address this message came to, and choose to sign or to decline with a reason. The link works once, until ${usWhen(deadline, tzOf(society))}.`,
     "Please do not forward this message: the link and the code are only for the person it was sent to. If it was not expected, it can be ignored.", "",
     MSG.signConfirmWords,
   ].join("\n"),
@@ -305,7 +305,7 @@ export async function showToSigner(env: Env, society: SocietyRow, eid: string, r
   if (!(await countedOk(env, e))) return only("not_counted", EL.signViewNotCounted);
   const { id: _id, ...election } = cur.doc.election; // the election's own id is the address of the page; everything else is exactly what the fingerprint covers
   return {
-    body: { state: "open", text: MSG.signViewOpen, words: MSG.signConfirmWords, result: { kind: cur.doc.kind, version: cur.doc.version, election, count: cur.doc.count, turnout: cur.doc.turnout, posts: cur.doc.posts, candidates: cur.doc.candidates, totals: cur.doc.totals }, fingerprint: cur.fingerprint, deadline: msToLocal(rq.deadline_at, tzOf(society)) },
+    body: { state: "open", text: MSG.signViewOpen, words: MSG.signConfirmWords, result: { kind: cur.doc.kind, version: cur.doc.version, election, count: cur.doc.count, turnout: cur.doc.turnout, posts: cur.doc.posts, candidates: cur.doc.candidates, totals: cur.doc.totals }, fingerprint: cur.fingerprint, deadline: msToLocal(rq.deadline_at, tzOf(society)), deadlineText: usWhen(rq.deadline_at, tzOf(society)) },
     status: 200, headers: NO_STORE,
   };
 }

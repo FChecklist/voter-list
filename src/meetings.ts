@@ -190,7 +190,7 @@ export async function recordNoticeBoard(ctx: StaffCtx, meetingId: string, raw: u
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the change log (public) and what happens to an open vote
-const CHANGE_WORDS: Record<string, string> = { postponed: "Postponed to a new date", cancelled: "Cancelled", adjourned: "Adjourned", resumed: "Resumed" };
+const CHANGE_WORDS: Record<string, string> = { postponed: "Postponed to a new date", cancelled: "Canceled", adjourned: "Adjourned", resumed: "Resumed" };
 /** Every change of date or state of a meeting, oldest first: old date, new date, reason, when. Postponing and cancelling come from the notices (they have always been kept there, so older meetings have them),
  *  adjourning and resuming from the change log table of migration 0025. No name and no email address: this is safe for the public page. */
 export async function changeLogOf(env: Env, m: MeetingRow, tz: Tz) {

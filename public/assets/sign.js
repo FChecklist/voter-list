@@ -22,9 +22,8 @@
   const STATUS = { moved: "Waiting for a result", withdrawn: "Withdrawn", decided: "Decided" };
   const shell = (...kids) => root.replaceChildren(el("div", { class: "page signpage" }, el("div", { class: "hero" }, el("h1", {}, isEl ? "Confirm the result of an election" : isMin ? "Confirm the minutes of a meeting" : isRead ? "The minutes of a meeting" : "Confirm the result of a meeting")), ...kids));
   const wordsLine = (w) => (w ? el("p", { class: "note warn", id: "confirm-words" }, w) : null);
-  const place = (s) => { // "2026-12-05T18:00" is already in the list's own time: show it as written
-    const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d:\d\d)$/.exec(s || ""); return m ? `${m[3]}-${m[2]}-${m[1]} ${m[4]}` : "";
-  };
+  // The server writes the time in the list's own zone, US style ("Dec 5, 2026, 6:00 PM CST"); if it sent none, the local time is shown US style without a zone, never as day-month-year.
+  const place = (local, text) => text || window.VL.localTime(local) || "";
 
   function drawMessage(text, words, bad) {
     shell(el("section", { class: "card" }, el("p", { class: bad ? "note bad" : "note", role: bad ? "alert" : "status" }, text)), wordsLine(words));
@@ -70,7 +69,7 @@
   function minutesBlock(v) {
     const m = v.meeting, n = v.minutes;
     return [
-      el("section", { class: "card" }, el("h2", {}, m.title), el("p", {}, `Meeting number ${m.number}. ${KINDS[m.type] || m.type}. Held ${place(m.startsAtLocal)}.`)),
+      el("section", { class: "card" }, el("h2", {}, m.title), el("p", {}, `Meeting number ${m.number}. ${KINDS[m.type] || m.type}. Held ${place(m.startsAtLocal, v.startsAtText)}.`)),
       el("section", { class: "card" }, el("h2", {}, `The minutes, version ${n.version}`), n.sourceText ? el("p", { class: "small muted" }, n.sourceText + (n.status === "approved" ? ". Approved." : ". A draft.")) : null,
         el("p", { id: "minutes-text", style: "white-space:pre-wrap" }, n.body)),
     ];
@@ -117,10 +116,10 @@
       reasonBox, err, el("div", { class: "row" }, signBtn, declineBtn));
     shell(
       el("p", { class: "muted" }, v.text),
-      ...(isMin ? [el("p", { class: "small muted" }, `Answer before ${place(v.deadline)}.`), ...minutesBlock({ ...v, minutes: { ...v.minutes, sourceText: "", status: "draft" } })] : isEl ? [el("p", { class: "small muted" }, `Answer before ${place(v.deadline)}.`), ...electionBlock(v.result)] : [
+      ...(isMin ? [el("p", { class: "small muted" }, `Answer before ${place(v.deadline, v.deadlineText)}.`), ...minutesBlock({ ...v, minutes: { ...v.minutes, sourceText: "", status: "draft" } })] : isEl ? [el("p", { class: "small muted" }, `Answer before ${place(v.deadline, v.deadlineText)}.`), ...electionBlock(v.result)] : [
       el("section", { class: "card" },
-        el("h2", {}, m.title), el("p", {}, `Meeting number ${m.number}. ${KINDS[m.type] || m.type}. Starts ${place(m.startsAtLocal)}.`),
-        el("p", { class: "small muted" }, `Answer before ${place(v.deadline)}.`)),
+        el("h2", {}, m.title), el("p", {}, `Meeting number ${m.number}. ${KINDS[m.type] || m.type}. Starts ${place(m.startsAtLocal, v.startsAtText)}.`),
+        el("p", { class: "small muted" }, `Answer before ${place(v.deadline, v.deadlineText)}.`)),
       el("h2", {}, "The result"), el("ol", { style: "list-style:none;padding:0" }, v.result.decisions.map(decisionCard))]),
       el("section", { class: "card" }, el("h3", {}, "What is confirmed"),
         el("p", { class: "small" }, isMin ? "The confirmation is on exactly this text, shown by this code. If the minutes change, an earlier confirmation no longer counts." : "The confirmation is on exactly this result, shown by this code. If the result changes, an earlier confirmation no longer counts."),

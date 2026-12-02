@@ -119,11 +119,11 @@ describe("MT-13: a saved change, focus, and the status region", () => {
     const w = await world(); const m = await draft(w);
     ok(await w.h.call("POST", `${w.base}/${m}/cancel`, { reason: "The date clashed with a holiday." }, w.jar), 200);
     const a = await runMeeting(w.h, w.jar, { hash: hash(w, m) });
-    expect(a.step("notice")).not.toContain("Done"); expect(a.step("notice")).toContain("Cancelled"); expect(a.step("attend")).not.toContain("Done");
+    expect(a.step("notice")).not.toContain("Done"); expect(a.step("notice")).toContain("Canceled"); expect(a.step("attend")).not.toContain("Done");
     const w2 = await world(); const m2 = await draft(w2);
     ok(await w2.h.call("POST", `${w2.base}/${m2}/notice`, {}, w2.jar), 201);
     ok(await w2.h.call("POST", `${w2.base}/${m2}/cancel`, { reason: "The date clashed with a holiday." }, w2.jar), 200);
     const b = await runMeeting(w2.h, w2.jar, { hash: hash(w2, m2) });
-    expect(q(w2.h, "SELECT status FROM mtg_meetings")[0].status).toBe("cancelled"); expect(b.step("notice")).not.toContain("Done"); expect(b.step("notice")).toContain("Cancelled");
+    expect(q(w2.h, "SELECT status FROM mtg_meetings")[0].status).toBe("cancelled"); expect(b.step("notice")).not.toContain("Done"); expect(b.step("notice")).toContain("Canceled");
   });
 });

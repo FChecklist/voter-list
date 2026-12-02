@@ -4,7 +4,7 @@
 // The signing rules are the vendored signoff library (src/vendor/signoff, unchanged); the store is src/meeting-minutes-sign-store.ts; the database refuses a signature or an approval if the text moved (migration 0030).
 // The signer's page is public/sign/index.html + public/assets/sign.js at /sign/<link>/minutes/<meeting>?t=<token>; the reader's page is the same page at /sign/<link>/minutes-read/<meeting>?t=<token>, so both have the same address rule and the same headers.
 // Not built (open items, docs/MEETINGS.md): the regulator filing tracker, sending to people who are not on the roll, reminders, a link that works again after the minutes are approved.
-import { offsetAt, tzOf, usDay, type Tz } from "./tz";
+import { offsetAt, tzOf, usWhen, type Tz } from "./tz";
 import { HttpError, rateLimit, sendMail } from "./auth";
 import { commit, guardExists, pseudonym, staffActor } from "./audit";
 import type { Env } from "./db";
@@ -152,7 +152,7 @@ export async function minutesSigningStatus(env: Env, m: MeetingRow, r: MinutesRo
   return {
     asked: true, requestId: live.id, state, stateText, final: live.status === "FINAL" && !mismatch && !short, short, needed: need, present, stale, threshold: live.threshold, askedCount: live.signer_count,
     counts: { signed: signedN, declined: declinedN, waiting: waitingN }, signersCounted: stale ? 0 : signedN,
-    deadline: new Date(live.deadline_at + offsetAt(tz, live.deadline_at) * 60_000).toISOString().slice(0, 16), deadlineAt: live.deadline_at, fingerprint: live.fingerprint, currentFingerprint: r.fingerprint,
+    deadline: new Date(live.deadline_at + offsetAt(tz, live.deadline_at) * 60_000).toISOString().slice(0, 16), deadlineText: usWhen(live.deadline_at, tz), deadlineAt: live.deadline_at, fingerprint: live.fingerprint, currentFingerprint: r.fingerprint,
     signers: invs.map((v) => { const x = byPerson.get(v.person); return { n: v.seq, label: `Signer ${v.seq}`, state: x ? (x.action === "sign" ? "signed" : "declined") : v.attempts >= v.max_attempts ? "paused" : pastDeadline ? "expired" : "waiting", ...(x?.action === "decline" ? { reason: x.reason ?? "" } : {}) }; }),
     rows: live.row_count, verification: { ok: verification.ok, problems: verification.problems }, words: MSG.signConfirmWords,
   };
@@ -242,7 +242,7 @@ const composeCircMail = (society: SocietyRow, m: MeetingRow, r: MinutesRow, link
     "Hello,", "",
     `The minutes (version ${r.version}) of meeting number ${m.number}, "${m.title}", of ${society.name} are ready to read. They are a draft until a later meeting approves them.`, "",
     `Link to the minutes: ${link}`, "",
-    `The link shows only these minutes and works until ${usDay(expires, "UTC")} (UTC).`,
+    `The link shows only these minutes and works until ${usWhen(expires, tzOf(society))}.`,
     "Please do not forward this message: the link is only for the person it was sent to. If it was not expected, it can be ignored.",
   ].join("\n"),
 });
@@ -270,6 +270,7 @@ export async function showToReader(env: Env, society: SocietyRow, meetingId: str
     body: {
       state: r.status === "approved" ? "approved" : "open", text: r.status === "approved" ? MSG.minViewApproved : newest > r.version ? `${MSG.minViewOpen} ${MSG.minViewNewer}` : MSG.minViewOpen, words: MSG.verifyLawyer,
       meeting: { number: m.number, title: m.title, type: m.meeting_type, startsAtLocal: at },
+      startsAtText: usWhen(m.starts_at, tzOf(society)),
       minutes: { version: r.version, body: r.body, sourceText: r.source === "ai" ? "Written by an AI helper" : "Written by a person", status: r.status, fingerprint: r.fingerprint },
       ...(req ? { signing: { needed: req.threshold, signed } } : {}),
     },
@@ -285,7 +286,7 @@ const composeSignMail = (society: SocietyRow, m: MeetingRow, threshold: number, 
     `The Organizer of ${society.name} asks for a confirmation of the minutes of meeting number ${m.number}, "${m.title}".`,
     `${threshold} of ${count} people are asked to sign. The minutes are shown on the page before signing.`, "",
     `Personal link: ${link}`, `Six-digit code: ${code}`, "",
-    `Open the link, type the code and the email address this message came to, and choose to sign or to decline with a reason. The link works once, until ${usDay(deadline, "UTC")} (UTC).`,
+    `Open the link, type the code and the email address this message came to, and choose to sign or to decline with a reason. The link works once, until ${usWhen(deadline, tzOf(society))}.`,
     "Please do not forward this message: the link and the code are only for the person it was sent to. If it was not expected, it can be ignored.", "",
     MSG.signConfirmWords,
   ].join("\n"),
@@ -406,7 +407,7 @@ export async function showMinutesToSigner(env: Env, society: SocietyRow, meeting
   if (!r || r.fingerprint !== rq.fingerprint || rq.text_version !== (await minutesVersion(env, m.id))) return only("stale", MSG.minSignViewStale);
   const at = (ms: number) => new Date(ms + offsetAt(tzOf(society), ms) * 60_000).toISOString().slice(0, 16);
   return {
-    body: { state: "open", text: MSG.minSignViewOpen, words: MSG.signConfirmWords, minutes: { version: r.version, body: r.body }, meeting: { number: m.number, title: m.title, type: m.meeting_type, startsAtLocal: at(m.starts_at) }, fingerprint: r.fingerprint, deadline: at(rq.deadline_at) },
+    body: { state: "open", text: MSG.minSignViewOpen, words: MSG.signConfirmWords, minutes: { version: r.version, body: r.body }, meeting: { number: m.number, title: m.title, type: m.meeting_type, startsAtLocal: at(m.starts_at) }, startsAtText: usWhen(m.starts_at, tzOf(society)), fingerprint: r.fingerprint, deadline: at(rq.deadline_at), deadlineText: usWhen(rq.deadline_at, tzOf(society)) },
     status: 200, headers: NO_STORE,
   };
 }

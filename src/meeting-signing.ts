@@ -4,7 +4,7 @@
 // WORDS: this is an email code confirmation, not a certified electronic signature. "Verify with a local lawyer" whether it counts as a legal signature. Nothing here makes a legal claim.
 // The signer's page is public/sign/index.html + public/assets/sign.js, served at /sign/<link>/<meeting>?t=<token>; what it may fetch without a code is `showToSigner` below.
 // Not built (open items, docs/MEETINGS.md): sending fresh links to one signer, the code over a second channel, a public status line, reminders, email delivery events, signers chosen from the meeting's roles.
-import { offsetAt, tzOf, usDay, type Tz } from "./tz";
+import { offsetAt, tzOf, usWhen, type Tz } from "./tz";
 import { HttpError, rateLimit, sendMail } from "./auth";
 import { commit, guardMissing, pseudonym, staffActor } from "./audit";
 import type { Env } from "./db";
@@ -92,7 +92,7 @@ export async function signingStatus(env: Env, m: MeetingRow, tz: Tz, now: number
     asked: true, requestId: live.id, state, stateText, final: live.status === "FINAL" && !mismatch, mismatch, stale, threshold: live.threshold, askedCount: live.signer_count,
     counts: { signed: signedN, declined: declinedN, waiting: waitingN, paused: lockedN },
     signersCounted: stale ? 0 : signedN, // a signature on an older result never counts
-    deadline: new Date(live.deadline_at + offsetAt(tz, live.deadline_at) * 60_000).toISOString().slice(0, 16), deadlineAt: live.deadline_at,
+    deadline: new Date(live.deadline_at + offsetAt(tz, live.deadline_at) * 60_000).toISOString().slice(0, 16), deadlineText: usWhen(live.deadline_at, tz), deadlineAt: live.deadline_at,
     fingerprint: live.fingerprint, currentFingerprint: current,
     signers: invs.map((v) => {
       const r = byPerson.get(v.person);
@@ -116,7 +116,7 @@ const composeMail = (society: SocietyRow, m: MeetingRow, threshold: number, coun
     `The Organizer of ${society.name} asks for a confirmation of the result of meeting number ${m.number}, "${m.title}".`,
     `${threshold} of ${count} people are asked to sign. The Organizer can show the result before signing.`, "",
     `Personal link: ${link}`, `Six-digit code: ${code}`, "",
-    `Open the link, type the code and the email address this message came to, and choose to sign or to decline with a reason. The link works once, until ${usDay(deadline, "UTC")} (UTC).`,
+    `Open the link, type the code and the email address this message came to, and choose to sign or to decline with a reason. The link works once, until ${usWhen(deadline, tzOf(society))}.`,
     "Please do not forward this message: the link and the code are only for the person it was sent to. If it was not expected, it can be ignored.", "",
     MSG.signConfirmWords,
   ].join("\n"),
@@ -273,7 +273,7 @@ export async function showToSigner(env: Env, society: SocietyRow, meetingId: str
   const { id: _id, ...meeting } = cur.doc.meeting; // the meeting's own id is the address of the page; everything else is exactly what the fingerprint covers
   const at = (ms: number) => new Date(ms + offsetAt(tzOf(society), ms) * 60_000).toISOString().slice(0, 16);
   return {
-    body: { state: "open", text: MSG.signViewOpen, words: MSG.signConfirmWords, result: { kind: cur.doc.kind, version: cur.doc.version, meeting: { ...meeting, startsAtLocal: at(meeting.startsAt as number) }, decisions: cur.doc.decisions }, fingerprint: cur.fingerprint, deadline: at(rq.deadline_at) },
+    body: { state: "open", text: MSG.signViewOpen, words: MSG.signConfirmWords, result: { kind: cur.doc.kind, version: cur.doc.version, meeting: { ...meeting, startsAtLocal: at(meeting.startsAt as number) }, decisions: cur.doc.decisions }, fingerprint: cur.fingerprint, deadline: at(rq.deadline_at), deadlineText: usWhen(rq.deadline_at, tzOf(society)), startsAtText: usWhen(meeting.startsAt as number, tzOf(society)) },
     status: 200, headers: NO_STORE,
   };
 }

@@ -48,7 +48,7 @@
     if (!d.events.length) return el("p", { class: "muted" }, "There is no meeting or election open for proxies right now. When one is announced, it will appear here.");
     const ev = el("select", { id: "px-ev" }, d.events.map((e) => el("option", { value: e.kind + ":" + e.id }, `${KIND[e.kind]}: ${e.title}, ${when(e.startsAt)} (lodge by ${when(e.lodgeBy)})`)));
     const holder = el("input", { id: "px-holder", type: "email", autocomplete: "off", required: true, maxlength: "120", placeholder: "name@example.com" });
-    const role = el("input", { id: "px-role", type: "text", autocomplete: "off", maxlength: "40", placeholder: "for example neighbour, relative" });
+    const role = el("input", { id: "px-role", type: "text", autocomplete: "off", maxlength: "40", placeholder: "for example neighbor, relative" });
     // when the rules bar any role the person must answer: one of the barred roles (refused) or "none of these". No answer is chosen for them.
     const choice = r.bannedRoles.length ? el("select", { id: "px-rolechoice", required: true }, [["", "Choose..."], ...r.bannedRoles.map((x) => [x, "This person is a " + x]), ["none", "None of these: this person is not in any of these roles"]].map(([v, l]) => el("option", { value: v, selected: false }, l))) : null;
     const date = el("input", { id: "px-date", type: "date", required: true, value: d.today, max: d.today });
