@@ -440,7 +440,7 @@ describe("MT-7: words, headers and the page", () => {
     expect(js).not.toMatch(/type: "checkbox"/); expect(sg).not.toMatch(/[.]innerHTML|type: "checkbox"/);
   });
   test("the reader's and the signer's page are the signer page: the same address rule, the same headers, no resource of another site, and the token is taken out of the address", () => {
-    expect(readFileSync("public/_redirects", "utf8")).toMatch(/\/sign\/\*\s+\/sign\/index\.html\s+200/);
+    expect(readFileSync("public/_redirects", "utf8")).toMatch(/\/sign\/\*\s+\/sign\/\s+200/);
     const sg = readFileSync("public/assets/sign.js", "utf8");
     expect(sg).toContain('"minutes-read"'); expect(sg).toContain("history.replaceState"); expect(sg).not.toMatch(/https?:\/\//);
     expect(sg).toMatch(/minutes-signing/); expect(sg).toMatch(/minutes-read/);
