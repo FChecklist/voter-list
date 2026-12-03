@@ -47,7 +47,7 @@ describe("Cloudflare Email Service sender", () => {
     expect(seen).toHaveLength(1);
     expect(seen[0]!.url).toBe("https://api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/email/sending/send");
     expect(seen[0]!.auth).toBe("Bearer tok");
-    expect(seen[0]!.body).toEqual({ from: { address: "no-reply@townhall-records.com", name: "Townhall Records" }, to: ["a@sample.example"], subject: "Your code", text: "Your code is 123456" });
+    expect(seen[0]!.body).toEqual({ from: { address: "no-reply@townhall-records.com", name: "Townhall Records" }, to: ["a@sample.example"], subject: "Your code", text: "Your code is 123456\n\n१३९\n" }); // the 139 mark closes every email (0.27.1)
     expect(h.raw.query("SELECT status FROM mail_outbox").all()).toEqual([{ status: "sent" }]);
   });
 

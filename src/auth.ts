@@ -130,6 +130,10 @@ async function deliver(env: Env, to: string, subject: string, text: string): Pro
   return r.ok;
 }
 
+/** The 139 mark (Devanagari numerals, static and decorative) closes every email, once, as the last line. */
+export const MARK_139 = "\u0967\u0969\u096F";
+export const withMark = (body: string): string => body.trimEnd().endsWith(MARK_139) ? body : body.replace(/\s+$/, "") + "\n\n" + MARK_139 + "\n";
+
 export async function sendMail(env: Env, to: string, subject: string, body: string, kind: string, now: number): Promise<void> {
   const p = mailPools(env);
   const dayStart = now - (now % 86_400_000);
@@ -138,7 +142,9 @@ export async function sendMail(env: Env, to: string, subject: string, body: stri
   const kindLimit = kind === "otp-member-new" ? Math.floor((p.voters * 2) / 3) : kind === "voter-note" ? Math.floor(p.voters / 6) : kind === "minutes-circulate" ? Math.max(1, Math.floor(p.staff / 2)) : limit; // newcomers at most two thirds, notes at most a sixth
   let status: "queued" | "sent" | "failed" | "capped" = "queued";
   if (env.TEST_MODE !== "1" && !mailConfigured(env)) throw new HttpError(503, "Email is not set up on this server yet.", "mail_not_configured");
-  const subj = outboxText(env, kind, subject), text = outboxText(env, kind, body);
+  const subj = outboxText(env, kind, subject);
+  body = withMark(body);
+  const text = outboxText(env, kind, body);
   if (env.TEST_MODE !== "1" && mailConfigured(env)) {
     // The slot is claimed and counted in ONE statement, so a burst of requests cannot overshoot the day's allowance (a row stays 'queued' until the provider answers).
     const claim = await env.DB.prepare("INSERT INTO mail_outbox (to_addr, subject, body, kind, status, created_at) SELECT ?, ?, ?, ?, 'queued', ? WHERE (SELECT COUNT(*) FROM mail_outbox WHERE (status = 'sent' OR (status = 'queued' AND created_at >= ?)) AND created_at >= ? AND kind " + (voterKind ? "IN" : "NOT IN") + " (" + KL + ")) < ? AND (SELECT COUNT(*) FROM mail_outbox WHERE (status = 'sent' OR (status = 'queued' AND created_at >= ?)) AND created_at >= ? AND kind = ?) < ?")
