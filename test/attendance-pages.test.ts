@@ -46,7 +46,7 @@ describe("attendance pages: files", () => {
     }
     expect(read("public/attendance/index.html")).toContain("/assets/attendance.js");
     expect(read("public/attend/index.html")).toContain("/assets/attend.js");
-    expect(read("public/_redirects")).toContain("/attend/*  /attend/index.html  200");
+    expect(read("public/_redirects")).toContain("/attend/*  /attend/  200");
   });
   test("no innerHTML, eval or string timers in the new scripts", () => {
     for (const f of SCRIPTS) { const t = read(f); expect(/\.(innerHTML|outerHTML)\s*=|insertAdjacentHTML|document\.write|\beval\(|new Function\(/.test(t), f).toBe(false); expect(/set(Timeout|Interval)\(\s*["'`]/.test(t), f).toBe(false); }

@@ -254,7 +254,7 @@ describe("MT-8 follow-up: the signer page", () => {
   const textOf = (s: string) => s.replace(/<script[\s\S]*?<\/script>/g, " ").replace(/<[^>]*>/g, " ");
 
   test("the mailed link has a page behind it: the redirect rule sends /sign/<link>/<meeting> to the page, which exists; the link in the mail is that address", async () => {
-    expect(readFileSync("public/_redirects", "utf8")).toContain("/sign/*  /sign/index.html  200");
+    expect(readFileSync("public/_redirects", "utf8")).toContain("/sign/*  /sign/  200");
     expect(existsSync("public/sign/index.html")).toBe(true);
     const w = await world(); const m = await decidedMeeting(w); ok(await ask(w, m.mid), 201);
     const link = new URL(links(w)["ann@sample.example"]!.link);
