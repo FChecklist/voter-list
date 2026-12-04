@@ -2,9 +2,15 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
-## 0.27.1 - not deployed yet (IST)
+## 0.27.2 - 2026-12-03 (rebased 2026-12-04 IST; not deployed yet)
 
-Release date: 2026-12-03. Fix only.
+The commit field names `b41a4a9`, the parent of the commit that bumped the version.
+
+- Adds the १३९ mark to every page (and e-mail).
+
+## 0.27.1 - 2026-12-04 IST (live 2026-12-04)
+
+Built 2026-12-03, deployed 2026-12-04 (deploy 6e651eaa). Fix only.
 
 - **Links for voters, attendance and signers**: Voter, attendance and signer links open their own pages again on Cloudflare Pages: public/_redirects now rewrites /v/*, /attend/* and /sign/* to /v/, /attend/ and /sign/ (a rewrite to /x/index.html was not served by Pages, so those links showed the organizer page). Found in the UAT walk of 3 Dec 2026. No other change.
 
