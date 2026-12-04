@@ -2,13 +2,13 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
-## 0.27.2 - not deployed yet (IST)
+## 0.27.2 - 2026-12-04 IST (built 2026-12-03, rebased 2026-12-04; not deployed yet)
 
 The commit field names `b41a4a9`, the parent of the commit that bumped the version.
 
 - Adds the १३९ mark to every page (and e-mail).
 
-## 0.27.1 - not deployed yet (IST)
+## 0.27.1 - 2026-12-04 IST (live 2026-12-04)
 
 Release date: 2026-12-03. Fix only.
 

@@ -14,7 +14,7 @@
     {
       "version": "0.27.1",
       "commit": "9b16c48",
-      "releasedAt": null,
+      "releasedAt": "2026-12-04",
       "notes": "Voter, attendance and signer links open their own pages again on Cloudflare Pages: public/_redirects now rewrites /v/*, /attend/* and /sign/* to /v/, /attend/ and /sign/ (a rewrite to /x/index.html was not served by Pages, so those links showed the organizer page). Found in the UAT walk of 3 Dec 2026. No other change."
     },
     {
