@@ -9,6 +9,12 @@ const MARK = "\u0967\u0969\u096F";
 const norm = (p: string) => p.split("\\").join("/");
 const htmlPages = (dir: string): string[] => readdirSync(dir).flatMap((f) => { const p = join(dir, f); return statSync(p).isDirectory() ? htmlPages(p) : p.endsWith(".html") ? [norm(p)] : []; });
 const count = (s: string, needle: string) => s.split(needle).length - 1;
+/** True when an <a> that opens before the mark is still open at the mark (audit A of 8e0a89c: an ancestor link was not seen). */
+const insideLink = (html: string): boolean => {
+  const before = html.slice(0, html.indexOf(MARK)).toLowerCase();
+  const open = Math.max(before.lastIndexOf("<a "), before.lastIndexOf("<a>"), before.lastIndexOf("<a\n"), before.lastIndexOf("<a\t"));
+  return open >= 0 && before.lastIndexOf("</a>") < open;
+};
 
 describe("the 139 mark", () => {
   test("the constant is exactly U+0967 U+0969 U+096F", () => {
@@ -33,8 +39,17 @@ describe("the 139 mark", () => {
         expect(e[1], p).not.toBe("a");
       }
       expect(found, `${p}: the mark sits in its own element`).toBe(1);
+      expect(insideLink(html), `${p}: the mark is not inside a link`).toBe(false);
       expect(/\b139\b/.test(html.replace(/<style[\s\S]*?<\/style>/g, "")), `${p}: no Latin 139`).toBe(false);
     }
+  });
+
+  test("the link check rejects a mark wrapped in a link, and accepts one after a closed link", () => {
+    const span = `<span class="mark139" lang="hi" aria-hidden="true">${MARK}</span>`;
+    expect(insideLink(`<footer><a href="/x">${span}</a></footer>`)).toBe(true);
+    expect(insideLink(`<footer><A HREF="/x"><b>${span}</b></A></footer>`)).toBe(true);
+    expect(insideLink(`<footer><a href="/terms/">Terms</a> ${span}</footer>`)).toBe(false);
+    expect(insideLink(`<footer><abbr>x</abbr>${span}</footer>`)).toBe(false);
   });
 
   test("the mark is styled small and quiet (class mark139) in the shared stylesheet", () => {
