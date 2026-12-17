@@ -131,6 +131,7 @@ public/       index.html (Organizer and Hosts), v/index.html (voters), assets/ (
 scripts/      gen-dev-vars, gen-prod-keys, migrate, seed, build-pages
 test/         the suites above
 docs/         AUDIT-ROUND-*.md, GAPS-AND-PLAN.md, RESEARCH-NOTES.md, PROGRESS.md, SMOKE-TEST.md, RESULTS.md
+              TESTING-HISTORY.md (test and CI history, 18 Oct to 17 Dec 2026)
 ```
 
 ### Results (API only, dark)
