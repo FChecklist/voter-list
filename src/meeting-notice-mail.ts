@@ -1,0 +1,64 @@
+// E-mails a meeting notice that has been issued (project TOWNHALL, change 24 Dec 2026).
+// Why: issuing a notice only recorded who was entitled to it ("not_attempted"); nothing was ever sent.
+// The text comes from the stored notice (exactly what was issued), not from the meeting as it is today.
+import { commit, staffActor } from "./audit";
+import { HttpError, sendMail } from "./auth";
+import { meetingOf, needMeet, notErased } from "./meeting-core";
+import { buildRoll, type StaffCtx } from "./store";
+import { tzOf, whenWords } from "./tz";
+
+/** People per press: a Cloudflare request may only make about 50 outside calls. */
+export const NOTICE_BATCH = 20;
+
+const tablesExist = async (ctx: StaffCtx) =>
+  !!(await ctx.env.DB.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'mtg_notice_mail_claims'").first());
+
+export async function sendNoticeMail(ctx: StaffCtx, meetingId: string, origin: string) {
+  needMeet(ctx, "meetSetup"); notErased(ctx.society);
+  const m = await meetingOf(ctx.env, ctx.society.id, meetingId);
+  if (m.status !== "noticed" && m.status !== "cancelled") throw new HttpError(409, "There is no notice to email for this meeting now.", "no_notice");
+  const notice = await ctx.env.DB.prepare("SELECT kind, reason, snapshot_json FROM mtg_notices WHERE meeting_id = ? AND version = ?")
+    .bind(m.id, m.notice_version).first<{ kind: string; reason: string; snapshot_json: string }>();
+  if (!notice) throw new HttpError(409, "There is no notice to email for this meeting now.", "no_notice");
+  if (!(await tablesExist(ctx))) throw new HttpError(409, "Sending notices by email is not switched on for this server yet.", "not_ready");
+
+  const snap = JSON.parse(notice.snapshot_json) as { meeting: { title: string; startsAt: number; place: string; mode: string }; agenda: Array<{ n: number; title: string }> };
+  const tz = tzOf(ctx.society);
+  const when = whenWords(snap.meeting.startsAt, tz);
+  const head = notice.kind === "cancelled" ? "Meeting canceled" : notice.kind === "postponed" ? "New date for a meeting" : "Notice of a meeting";
+  const subject = `${head}: ${snap.meeting.title} (${ctx.society.name})`;
+  const body = [
+    `${head} of ${ctx.society.name}.`, "",
+    `Meeting: ${snap.meeting.title}`, `When: ${when}`, ...(snap.meeting.place ? [`Place: ${snap.meeting.place}`] : []),
+    ...(notice.reason ? ["", `Reason: ${notice.reason}`] : []),
+    ...(notice.kind === "cancelled" ? [] : ["", "Agenda:", ...snap.agenda.map((a) => `${a.n}. ${a.title}`)]),
+    ...(ctx.society.verify_slug ? ["", `The voter list page of the association: ${origin}/v/${ctx.society.verify_slug}`] : []),
+    "", "Townhall Records",
+  ].join("\n");
+
+  const waiting = (await ctx.env.DB.prepare("SELECT id, voter_id FROM mtg_notice_recipients WHERE meeting_id = ? AND version = ? AND status = 'not_attempted' AND id NOT IN (SELECT recipient_id FROM mtg_notice_mail_claims) ORDER BY id LIMIT ?")
+    .bind(m.id, m.notice_version, NOTICE_BATCH).all<{ id: number; voter_id: string }>()).results;
+  const emails = new Map((await buildRoll(ctx.env, ctx.society.id)).lines.map((l) => [l.voterId, l.row.email] as const));
+  const mark = (id: number, status: "sent" | "failed") => ctx.env.DB.prepare("UPDATE mtg_notice_recipients SET status = ?, at = ? WHERE id = ? AND status = 'not_attempted'").bind(status, ctx.now, id).run();
+
+  let sent = 0, failed = 0, capped = false;
+  for (const r of waiting) {
+    const claim = await ctx.env.DB.prepare("INSERT OR IGNORE INTO mtg_notice_mail_claims (recipient_id, at) VALUES (?, ?)").bind(r.id, ctx.now).run();
+    if ((claim.meta?.changes ?? 0) !== 1) continue; // another press has this person
+    const to = emails.get(r.voter_id);
+    if (!to) { await mark(r.id, "failed"); failed++; continue; } // no longer on the list, or no address now
+    try { await sendMail(ctx.env, to, subject, body, "meeting-notice", ctx.now); await mark(r.id, "sent"); sent++; }
+    catch (e) {
+      const code = (e as HttpError).code;
+      if (code === "mail_capped" || code === "mail_not_configured") { // nothing was sent: give the claim back so it can be sent later
+        await ctx.env.DB.prepare("DELETE FROM mtg_notice_mail_claims WHERE recipient_id = ?").bind(r.id).run();
+        if (code === "mail_not_configured") throw e;
+        capped = true; break;
+      }
+      await mark(r.id, "failed"); failed++;
+    }
+  }
+  const left = (await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM mtg_notice_recipients WHERE meeting_id = ? AND version = ? AND status = 'not_attempted'").bind(m.id, m.notice_version).first<{ n: number }>())?.n ?? 0;
+  if (sent || failed) await commit(ctx.env, ctx.society.id, [], "meeting.notice_emailed", await staffActor(ctx.env, ctx.email, ctx.role), { meeting: m.id, version: m.notice_version, sent, failed, waiting: left }, ctx.now);
+  return { version: m.notice_version, sent, failed, waiting: left, capped };
+}

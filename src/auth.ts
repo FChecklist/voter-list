@@ -80,7 +80,7 @@ export function mailPools(env: Env) {
   const staff = cap <= 1 ? cap : Math.min(Math.floor(cap / 2), num(env.MAIL_STAFF_RESERVE, 20)); // the staff reserve never takes more than half the day's allowance, so voters always keep a share
   return { cap, staff, voters: Math.max(0, cap - staff), perList: num(env.MAIL_LIST_CAP, 25) };
 }
-const VOTER_KINDS = ["otp-member", "otp-member-new", "voter-note", "otp-vote"];
+const VOTER_KINDS = ["otp-member", "otp-member-new", "voter-note", "otp-vote", "meeting-notice"];
 
 /** The Cloudflare Turnstile check (free). Not set up = no check. Set up = no code is sent, and nothing is counted, until it was passed. */
 export async function checkTurnstile(env: Env, token: string, ip: string): Promise<void> {
@@ -139,7 +139,7 @@ export async function sendMail(env: Env, to: string, subject: string, body: stri
   const dayStart = now - (now % 86_400_000);
   const voterKind = VOTER_KINDS.includes(kind), limit = voterKind ? p.voters : p.staff;
   const KL = VOTER_KINDS.map((k) => "'" + k + "'").join(",");
-  const kindLimit = kind === "otp-member-new" ? Math.floor((p.voters * 2) / 3) : kind === "voter-note" ? Math.floor(p.voters / 6) : kind === "minutes-circulate" ? Math.max(1, Math.floor(p.staff / 2)) : limit; // newcomers at most two thirds, notes at most a sixth
+  const kindLimit = kind === "otp-member-new" ? Math.floor((p.voters * 2) / 3) : kind === "voter-note" ? Math.floor(p.voters / 6) : kind === "meeting-notice" ? Math.floor(p.voters / 2) /* sign-in codes always keep half */ : kind === "minutes-circulate" ? Math.max(1, Math.floor(p.staff / 2)) : limit; // newcomers at most two thirds, notes at most a sixth
   let status: "queued" | "sent" | "failed" | "capped" = "queued";
   if (env.TEST_MODE !== "1" && !mailConfigured(env)) throw new HttpError(503, "Email is not set up on this server yet.", "mail_not_configured");
   const subj = outboxText(env, kind, subject);

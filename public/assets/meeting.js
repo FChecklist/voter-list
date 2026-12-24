@@ -251,20 +251,28 @@
   }
   const running = () => !!S.d && ["open", "adjourned"].includes(S.d.meeting.status);
 
+  // The emails go out in small groups; the button stays until nobody is left (the daily free email allowance may pause it).
+  function mailRow() {
+    const err = window.VL.err(), btn = el("button", { class: "btn brass", type: "button", id: "ntc-mail" }, "Send the notice by email");
+    btn.addEventListener("click", () => act("notice", err, btn, () => api("POST", `/api/lists/${S.sid}/meetings/${S.mid}/notice-email`, {}), "The notice emails were sent as far as today's allowance allows. The counts above show what is left."));
+    return [el("p", { class: "small muted" }, "Each press emails up to 20 people who have not been sent this notice."), err, el("div", { class: "row" }, btn)];
+  }
+
   function noticeBody() {
     const d = S.d, kids = [statusLine("notice")];
     const n = d.notices[d.notices.length - 1];
-    if (d.meeting.status === "cancelled") { kids.push(el("p", {}, n && n.kind === "cancelled" ? `The meeting was canceled. The notice of the cancellation (version ${n.version}) went to ${n.recipients} ${n.recipients === 1 ? "person" : "people"}.` : "The meeting was canceled before any notice was sent.")); return kids; }
+    if (d.meeting.status === "cancelled") { kids.push(el("p", {}, n && n.kind === "cancelled" ? `The meeting was canceled. The notice of the cancellation (version ${n.version}) names ${n.recipients} ${n.recipients === 1 ? "person" : "people"}. Emails sent: ${n.delivery.sent}, not sent yet: ${n.delivery.notAttempted}.` : "The meeting was canceled before any notice was sent.")); if (n && n.kind === "cancelled" && n.delivery.notAttempted && canSetup()) kids.push(...mailRow()); return kids; }
     if (d.meeting.status !== "draft") {
-      kids.push(el("p", {}, n ? `Notice version ${n.version}${n.kind === "postponed" ? " (the meeting was postponed to a new date)" : ""} was sent to ${n.recipients} ${n.recipients === 1 ? "person" : "people"}.` : "The notice was sent."));
+      kids.push(el("p", {}, n ? `Notice version ${n.version}${n.kind === "postponed" ? " (the meeting was postponed to a new date)" : ""} names ${n.recipients} ${n.recipients === 1 ? "person" : "people"}. Emails sent: ${n.delivery.sent}, failed: ${n.delivery.failed}, not sent yet: ${n.delivery.notAttempted}.` : "The notice was issued."));
+      if (n && n.delivery.notAttempted && canSetup()) kids.push(...mailRow());
       return kids;
     }
     kids.push(el("p", {}, `The agenda has ${d.agenda.length} ${d.agenda.length === 1 ? "item" : "items"}. The rule for this kind of meeting is ${d.rule.set ? "set" : "not set"}.`));
     if (!canSetup()) { kids.push(onlyOrganizer()); return kids; }
     if (S.ask && S.ask.kind === "notice") {
       kids.push(...confirmPanel("notice", "ntc", `Send the notice of ${meetingName()} now?`,
-        ["An email with the notice will go to everyone on the list who has an email address. The page does not show that number before sending.", "Once sent, it cannot be taken back on this page."], "Yes, send the notice",
-        (err, yes) => act("notice", err, yes, () => api("POST", `/api/lists/${S.sid}/meetings/${S.mid}/notice`, {}), "The notice was sent.")));
+        ["This issues the notice to everyone on the list who has an email address. After that, press the button that sends it by email.", "Once sent, it cannot be taken back on this page."], "Yes, issue the notice",
+        (err, yes) => act("notice", err, yes, () => api("POST", `/api/lists/${S.sid}/meetings/${S.mid}/notice`, {}), "The notice was issued. Now send it by email.")));
       return kids;
     }
     const err = window.VL.err(); const btn = el("button", { class: "btn brass", type: "button", id: "ntc-go" }, "Send the notice");

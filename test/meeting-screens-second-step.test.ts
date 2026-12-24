@@ -111,7 +111,7 @@ describe("MT-13: a saved change, focus, and the status region", () => {
     const w = await world(); const m = await draft(w);
     const p = await runMeeting(w.h, w.jar, { hash: hash(w, m) }); await open(p, "notice"); const region = live(p); expect(region).toBeTruthy();
     await p.press("ntc-go"); p.focusLog.length = 0; await p.press("ntc-yes");
-    expect(live(p)).toBe(region); expect(region.textContent).toBe("The notice was sent."); expect(region.attrs.role).toBe("status");
+    expect(live(p)).toBe(region); expect(region.textContent).toBe("The notice was issued. Now send it by email."); expect(region.attrs.role).toBe("status");
     expect(p.focusLog.at(-1)).toMatch(/^h-/);
   });
 
