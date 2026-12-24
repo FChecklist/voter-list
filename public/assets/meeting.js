@@ -254,7 +254,10 @@
   // The emails go out in small groups; the button stays until nobody is left (the daily free email allowance may pause it).
   function mailRow() {
     const err = window.VL.err(), btn = el("button", { class: "btn brass", type: "button", id: "ntc-mail" }, "Send the notice by email");
-    btn.addEventListener("click", () => act("notice", err, btn, () => api("POST", `/api/lists/${S.sid}/meetings/${S.mid}/notice-email`, {}), "Done. The counts above show how many were sent and how many are still waiting."));
+    btn.addEventListener("click", () => act("notice", err, btn, () => api("POST", `/api/lists/${S.sid}/meetings/${S.mid}/notice-email`, {}).then((r) => {
+      if (r.capped) throw new Error(`Sent ${r.sent}. The email allowance for today is used up; ${r.waiting} still waiting. Please press again tomorrow.`);
+      if (r.failed) throw new Error(`Sent ${r.sent}. ${r.failed} could not be sent; ${r.waiting} still waiting. Please press again later, and check those addresses.`);
+    }), "Done. The counts above show how many were sent and how many are still waiting."));
     return [el("p", { class: "small muted" }, "Each press emails up to 20 people who have not been sent this notice. The free daily email allowance is shared and limited, so a large list can take several days: check the notice period, and use the notice board too."), err, el("div", { class: "row" }, btn)];
   }
 

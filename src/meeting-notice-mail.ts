@@ -38,12 +38,12 @@ export async function sendNoticeMail(ctx: StaffCtx, meetingId: string, origin: s
     "", "Townhall Records",
   ].join("\n");
 
-  const waiting = (await ctx.env.DB.prepare("SELECT id, voter_id FROM mtg_notice_recipients WHERE meeting_id = ? AND version = ? AND status = 'not_attempted' AND id NOT IN (SELECT recipient_id FROM mtg_notice_mail_claims WHERE at > ?) ORDER BY id LIMIT ?")
+  const waiting = (await ctx.env.DB.prepare("SELECT r.id, r.voter_id FROM mtg_notice_recipients r LEFT JOIN mtg_notice_mail_claims c ON c.recipient_id = r.id WHERE r.meeting_id = ? AND r.version = ? AND r.status = 'not_attempted' AND (c.at IS NULL OR c.at <= ?) ORDER BY c.at IS NOT NULL, c.at DESC, r.id LIMIT ?")
     .bind(m.id, m.notice_version, ctx.now - STALE_CLAIM, NOTICE_BATCH).all<{ id: number; voter_id: string }>()).results;
   const emails = new Map((await buildRoll(ctx.env, ctx.society.id)).lines.map((l) => [l.voterId, l.row.email] as const));
   const mark = (id: number, status: "sent" | "failed") => ctx.env.DB.prepare("UPDATE mtg_notice_recipients SET status = ?, at = ? WHERE id = ? AND status = 'not_attempted'").bind(status, ctx.now, id).run();
 
-  const release = (id: number) => ctx.env.DB.prepare("UPDATE mtg_notice_mail_claims SET at = 0 WHERE recipient_id = ?").bind(id).run();
+  const release = (id: number) => ctx.env.DB.prepare("UPDATE mtg_notice_mail_claims SET at = ? WHERE recipient_id = ?").bind(-ctx.now, id).run(); // negative = given back; keeps when it was tried, so untried people go first
   let sent = 0, failed = 0, inARow = 0, capped = false;
   for (const r of waiting) {
     const claim = await ctx.env.DB.prepare("INSERT INTO mtg_notice_mail_claims (recipient_id, at) VALUES (?, ?) ON CONFLICT(recipient_id) DO UPDATE SET at = excluded.at WHERE mtg_notice_mail_claims.at <= ?")

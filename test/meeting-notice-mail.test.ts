@@ -4,9 +4,9 @@ import { readFileSync } from "node:fs";
 import { enrolVoter, makeHarness, newList, waiting } from "./harness";
 import type { Env } from "../src/db";
 
-async function world(opts: Partial<Env> = {}) {
+async function world(opts: Partial<Env> = {}, names = ["asha", "bharat", "chitra"]) {
   const h = await makeHarness({ MEETINGS_ENABLED: "1", ...opts }); const { jar, sid } = await newList(h);
-  for (const [i, n] of ["asha", "bharat", "chitra"].entries()) await enrolVoter(h, (h.raw.query("SELECT verify_slug AS s FROM societies").get() as { s: string }).s, `${n}@sample.example`, { unit: `A-${i + 1}`, name: `${n} Sample`, mobile: `900000040${i}` });
+  for (const [i, n] of names.entries()) await enrolVoter(h, (h.raw.query("SELECT verify_slug AS s FROM societies").get() as { s: string }).s, `${n}@sample.example`, { unit: `A-${i + 1}`, name: `${n} Sample`, mobile: `900000040${i}` });
   await h.call("POST", `/api/lists/${sid}/records/decide`, { items: await waiting(h, sid, jar), decision: "approve" }, jar);
   const base = `/api/lists/${sid}/meetings`;
   await h.call("PUT", `${base}/rules/annual`, { noticeDays: 1, quorumPercent: 50, clause: "Bylaw 12", adjournClause: "Meet again after seven days." }, jar);
@@ -52,6 +52,17 @@ describe("meeting notice by e-mail", () => {
       expect((await w.send()).json).toMatchObject({ sent: 0, failed: 3, waiting: 3 }); // provider down: all can be retried
       up = true;
       expect((await w.send()).json).toMatchObject({ sent: 1, capped: true, waiting: 2 }); // half of the voters' share of 4
+    } finally { globalThis.fetch = real; }
+  });
+  test("addresses the provider always refuses do not block the people after them", async () => {
+    const w = await world({}, ["asha", "bharat", "chitra", "dev"]);
+    w.h.raw.run("DELETE FROM mail_outbox");
+    Object.assign(w.h.env, { TEST_MODE: "0", RESEND_API_KEY: "test-key", MAIL_DAILY_CAP: "400" });
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (_u: unknown, o: { body: string }) => new Response("{}", { status: /asha|bharat|chitra/.test(o.body) ? 500 : 200 })) as unknown as typeof fetch;
+    try {
+      await w.send(); w.h.clock.now += 1000;
+      expect((await w.send()).json.waiting).toBe(3); // dev got it although the first three are refused
     } finally { globalThis.fetch = real; }
   });
   test("the migration only adds a table", () => {
