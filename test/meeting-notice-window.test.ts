@@ -260,7 +260,7 @@ describe("who was entitled to each notice, and what happened to the email", () =
     expect(v1.version).toBe(1); expect(v1.delivery).toEqual({ entitled: 3, sent: 0, failed: 0, notAttempted: 3 });
     expect(v1.recipients.map((x: any) => x.status)).toEqual(["not_attempted", "not_attempted", "not_attempted"]);
     expect(v1.recipients.map((x: any) => x.email).sort()).toEqual(["asha@sample.example", "bharat@sample.example", "chitra@sample.example"]);
-    expect(v1.recipients[0].statusText).toContain("does not send email");
+    expect(v1.recipients[0].statusText).toBe("Not sent yet");
     // a postponement is a new version with its own record, the first is untouched
     need(await w.h.call("POST", `${w.base}/${mid}/postpone`, { startsAt: "2026-11-26T18:00", reason: "Hall not free" }, w.jar), 201);
     const v2 = need(await w.h.call("GET", `${w.base}/${mid}/notice-recipients`, undefined, w.jar), 200);

@@ -16,7 +16,7 @@ async function world(opts: Partial<Env> = {}) {
   expect(issued.status).toBe(201);
   const send = () => h.call("POST", `${base}/${mid}/notice-email`, {}, jar);
   const mails = () => h.raw.query("SELECT to_addr, subject, body FROM mail_outbox WHERE kind = 'meeting-notice' AND status <> 'capped'").all() as Array<{ to_addr: string; subject: string; body: string }>;
-  return { h, send, mails };
+  return { h, send, mails, jar, sid };
 }
 
 describe("meeting notice by e-mail", () => {
@@ -35,6 +35,24 @@ describe("meeting notice by e-mail", () => {
     const r = await w.send();
     expect(r.status).toBe(409);
     expect(w.mails().length).toBe(0);
+  });
+  test("a list can still be erased after notices were emailed", async () => {
+    const w = await world({ RETENTION_DAYS: "30" });
+    expect((await w.send()).json.sent).toBe(3);
+    const r = await w.h.call("POST", `/api/lists/${w.sid}/erase`, { confirm: "ERASE" }, w.jar);
+    expect(r.status).toBe(200);
+  });
+  test("when the day's allowance is full, nobody is marked and a later press carries on", async () => {
+    const w = await world({ MAIL_DAILY_CAP: "4" });
+    w.h.raw.run("DELETE FROM mail_outbox"); // forget the sign-in mails of the set-up
+    Object.assign(w.h.env, { TEST_MODE: "0", RESEND_API_KEY: "test-key" }); // real mail path, with a stand-in for the provider
+    const real = globalThis.fetch; let up = false;
+    globalThis.fetch = (async () => new Response("{}", { status: up ? 200 : 500 })) as unknown as typeof fetch;
+    try {
+      expect((await w.send()).json).toMatchObject({ sent: 0, failed: 3, waiting: 3 }); // provider down: all can be retried
+      up = true;
+      expect((await w.send()).json).toMatchObject({ sent: 1, capped: true, waiting: 2 }); // half of the voters' share of 4
+    } finally { globalThis.fetch = real; }
   });
   test("the migration only adds a table", () => {
     const sql = readFileSync(new URL("../migrations/0033_meeting_notice_mail.sql", import.meta.url), "utf8");
