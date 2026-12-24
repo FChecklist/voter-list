@@ -3,6 +3,7 @@
 // before anything else is looked at: not even a missing sign-in is shown.
 //   Organizer and co-organizers:  /api/lists/:sid/meetings...   (staff sign-in, a Voter List only, like Results and Elections)
 //   Anyone with the list's link:  /api/v/:slug/meetings...      (only what the Organizer chose to show; nothing personal; kept out of search engines)
+import { sendNoticeMail } from "./meeting-notice-mail";
 import type { Env } from "./db";
 import type { MemberCtx } from "./elections";
 import { gate, notErased } from "./meeting-core";
@@ -56,6 +57,7 @@ export function mountMeetings(M: Mount): void {
   route("PATCH", "/api/lists/:sid/meetings/:mid/agenda/:iid", async (r) => { const c = await staff(r); return json(await meetings.editItem(c, mid(r), r.params.iid!, await r.body())); });
   route("DELETE", "/api/lists/:sid/meetings/:mid/agenda/:iid", async (r) => json(await meetings.removeItem(await staff(r), mid(r), r.params.iid!)));
   route("POST", "/api/lists/:sid/meetings/:mid/notice", async (r) => { const c = await staff(r); await r.body(); return json(await meetings.issueNotice(c, mid(r)), 201); });
+  route("POST", "/api/lists/:sid/meetings/:mid/notice-email", async (r) => { const c = await staff(r); await r.body(); return json(await sendNoticeMail(c, mid(r), r.url.origin)); });
   route("POST", "/api/lists/:sid/meetings/:mid/notice-board", async (r) => { const c = await staff(r); return json(await meetings.recordNoticeBoard(c, mid(r), await r.body()), 201); });
   route("GET", "/api/lists/:sid/meetings/:mid/notice-recipients", async (r) => json(await meetings.noticeRecipients(await staff(r), mid(r), r.url.searchParams.get("version") ?? undefined)));
   route("POST", "/api/lists/:sid/meetings/:mid/revise", async (r) => { const c = await staff(r); return json(await meetings.withdrawNotice(c, mid(r), await r.body())); });

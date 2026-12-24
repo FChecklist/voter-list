@@ -2,6 +2,10 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## Unreleased - meeting notices go out by email (24 Dec 2026, not deployed)
+
+Project TOWNHALL. The Meetings page said a notice "went to everyone", but no email was ever sent. A new "Send the notice by email" step (`POST /api/lists/:sid/meetings/:mid/notice-email`) sends each entitled person the issued notice once, 20 people per press, within the daily allowance (at most half of the voters' share, so sign-in codes keep the rest). Needs migration `0033_meeting_notice_mail.sql` (adds one table) on the live database before it works; until then it answers "not switched on" and sends nothing. With the default limit of 80 emails a day that is about 30 notices a day: raising `MAIL_DAILY_CAP` is an owner setting.
+
 ## 0.27.2 - 2026-12-03 (rebased 2026-12-04 IST; not deployed yet)
 
 The commit field names `b41a4a9`, the parent of the commit that bumped the version.

@@ -126,7 +126,7 @@ export { viewNotice };
 
 // ------------------------------------------------------------------------------------------------------------------ who was entitled to each notice, and the notice board
 export interface Delivery { entitled: number; sent: number; failed: number; notAttempted: number }
-const MAIL_WORDS: Record<string, string> = { sent: "Email sent", failed: "Email failed", not_attempted: "Not sent: Meetings does not send email yet" };
+const MAIL_WORDS: Record<string, string> = { sent: "Email sent", failed: "Email failed", not_attempted: "Not sent yet" };
 /** Counts only, for each notice version of a meeting. Safe for the public page: no name, no email address. */
 export async function deliveryOf(env: Env, meetingId: string): Promise<Map<number, Delivery>> {
   const rs = (await env.DB.prepare("SELECT version, status, COUNT(*) AS n FROM mtg_notice_recipients WHERE meeting_id = ? GROUP BY version, status").bind(meetingId).all<{ version: number; status: string; n: number }>()).results;
