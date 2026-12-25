@@ -1,10 +1,16 @@
 {
   "product": "voter-list",
-  "version": "0.27.2",
+  "version": "0.27.3",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "b41a4a9",
+  "commit": "ab49ad3",
   "changes": [
+    {
+      "version": "0.27.3",
+      "commit": "ab49ad3",
+      "releasedAt": null,
+      "notes": "Terms and Conditions updated (version terms-2026-12-25), with matching wording on the voter page."
+    },
     {
       "version": "0.27.2",
       "commit": "b41a4a9",
