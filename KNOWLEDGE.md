@@ -4,7 +4,7 @@ Short notes for anyone working on this product. Design and defaults are in `READ
 
 ## Version
 
-- Current version: **0.27.2** (not deployed yet; 0.27.2 adds the १३९ mark to every page and e-mail, built on commit `b41a4a9`; 0.27.1 live 2026-12-04, built on commit `9b16c48`, fix for voter, attendance and signer links on Pages).
+- Current version: **0.27.3** (not deployed yet; 0.27.3 updates the Terms wording, built on commit `ab49ad3`; 0.27.2 adds the १३९ mark to every page and e-mail, built on commit `b41a4a9`; 0.27.1 live 2026-12-04, built on commit `9b16c48`, fix for voter, attendance and signer links on Pages).
 - `public/version.json` holds the version, release time, commit and a list of past changes. The site serves it at `/version.json` (the file is in `public/`, which is what `bun run build:pages` copies to `dist/`).
 - `package.json` carries the same version number. Keep the two equal.
 - `CHANGELOG.md` has the notes in plain words, newest first, dated in IST.

@@ -34,7 +34,7 @@ describe("email address is compulsory for every voter", () => {
 describe("the Terms version", () => {
   test("the code and the Terms page name the same version", () => {
     const code = /TERMS_VERSION = "([^"]+)"/.exec(readFileSync("src/records.ts", "utf8"))?.[1];
-    const page = /version (draft-[\d-]+)/.exec(readFileSync("public/terms/index.html", "utf8"))?.[1];
+    const page = /Version (terms-[\d-]+)\./.exec(readFileSync("public/terms/index.html", "utf8"))?.[1];
     expect(code).toBeTruthy(); expect(page).toBe(code);
   });
 });

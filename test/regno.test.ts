@@ -80,7 +80,7 @@ describe("no tick box on the voter confirm step", () => {
     const js = readFileSync("public/assets/voter.js", "utf8");
     expect(js).not.toMatch(/type: "checkbox"|I agree|Please tick the box/);
     expect(js).toContain('href: "/terms/"');
-    expect(readFileSync("public/terms/index.html", "utf8")).toContain("draft");
+    expect(readFileSync("public/terms/index.html", "utf8")).toContain("Version terms-");
     for (const p of ["public/index.html", "public/v/index.html"]) expect(readFileSync(p, "utf8")).toContain('href="/terms/"');
   });
 });
