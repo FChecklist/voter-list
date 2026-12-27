@@ -8,6 +8,12 @@ The commit field names `3221342`, the parent of the commit that bumped the versi
 
 - After the payment window, a payment that cannot be confirmed now tells the payer one plain sentence.
 
+## 0.27.4 - 2026-12-27 (not deployed)
+
+Change ID CHG-TOWNHALL-20261227-001. The commit field names `525676f`, the parent of the commit that bumped the version.
+
+- Terms and Conditions (version terms-2026-12-27) name the Grievance Officer and link to the contact details.
+
 ## 0.27.3 - 2026-12-25 (not deployed yet)
 
 The commit field names `ab49ad3`, the parent of the commit that bumped the version.
