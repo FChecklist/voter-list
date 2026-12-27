@@ -2,9 +2,9 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
-## 0.27.4 - 2026-12-27 (not deployed yet)
+## 0.27.5 - 2026-12-27 (not deployed yet)
 
-The commit field names `345400b`, the parent of the commit that bumped the version.
+The commit field names `3221342`, the parent of the commit that bumped the version.
 
 - After the payment window, a payment that cannot be confirmed now tells the payer one plain sentence.
 
