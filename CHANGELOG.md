@@ -2,6 +2,10 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## Unreleased - 2026-12-28 (VTR-04; not deployed)
+
+The clean-up of old rows, including records a voter withdrew more than 30 days earlier, now runs on the first sign-in request of each day instead of about one request in twenty (`src/auth.ts`, `purgeDue`). There is still no scheduled job.
+
 ## 0.27.4 - 2026-12-27 (not deployed)
 
 Change ID CHG-TOWNHALL-20261227-001. The commit field names `525676f`, the parent of the commit that bumped the version.
