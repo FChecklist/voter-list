@@ -83,8 +83,8 @@ export async function createOrder(ctx: StaffCtx) {
   return view(o, reused, c ? frameUrl(c.url) : "");
 }
 
-/** VTR-01: the one thing a payer is told after the payment window when the payment cannot be confirmed (the owner's payment sentence; "which game" reads "which list" here). */
-export const PAY_CLAIM = "Your payment could not be confirmed. Please do not pay again. If money was taken, contact support and say which list.";
+/** VTR-01: the one thing a payer is told after the payment window when the payment cannot be confirmed (the owner's payment sentence; "The" because this product's wording rule bans "your", and "which game" reads "which list"). */
+export const PAY_CLAIM = "The payment could not be confirmed. Please do not pay again. If money was taken, contact support and say which list.";
 
 /** After the buyer has paid in the payment frame: ask the central service whether it was really paid, and only then mark the order paid. */
 export async function verifyOrder(ctx: StaffCtx, orderId: string, input: { razorpay_order_id?: unknown; razorpay_payment_id?: unknown; razorpay_signature?: unknown }) {
