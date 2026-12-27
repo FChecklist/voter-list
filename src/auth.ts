@@ -22,7 +22,13 @@ async function hits(env: Env, key: string, windowMs: number, now: number): Promi
   return (await env.DB.prepare("SELECT COUNT(*) AS n FROM rate_hits WHERE k = ? AND ts > ?").bind(key, now - windowMs).first<{ n: number }>())?.n ?? 0;
 }
 
-/** Old rows nobody needs again. Cheap and run now and then (about 1 sign-in request in 20), so the free database does not fill with dead rows. */
+export async function purgeDue(env: Env, now: number): Promise<boolean> {
+  // One statement, so only one request a day wins the job. There is no scheduled job; a day with no sign-in request has no purge.
+  const r = await env.DB.prepare("INSERT INTO rate_hits (k, ts) SELECT 'purge', ? WHERE NOT EXISTS (SELECT 1 FROM rate_hits WHERE k = 'purge' AND ts > ?)").bind(now, now - 86_400_000).run();
+  return !!r.meta?.changes;
+}
+
+/** Old rows nobody needs again. Run by the first sign-in request of each day (purgeDue) and by about 1 in 20 others, so the free database does not fill with dead rows. */
 export async function purgeStale(env: Env, now: number): Promise<void> {
   const day = 86_400_000;
   // A record the VOTER withdrew (their own choice, and still the latest thing that happened to it) is kept 30 days, in case they change their mind, then cleared for good.
@@ -169,7 +175,8 @@ export async function startCode(env: Env, rawEmail: string, purpose: "staff" | "
   if (!em.ok) throw new HttpError(400, "Please type a proper email address.", "bad_email");
   const email = em.value;
   if (env.TEST_MODE !== "1" && !mailConfigured(env)) throw new HttpError(503, "Email is not set up on this server yet.", "mail_not_configured"); // the same for everyone, so it tells nothing
-  if (randomInt(20) === 0) { try { await purgeStale(env, now); } catch { console.error("purgeStale failed"); } } // housekeeping must never turn a sign-in into an error; the log carries no personal data
+  const extra = randomInt(20) === 0;
+  try { if ((await purgeDue(env, now)) || extra) await purgeStale(env, now); } catch { console.error("purgeStale failed"); } // housekeeping must never turn a sign-in into an error; the log carries no personal data
   await rateLimit(env, `otp-ip:${ip}`, 60, 3_600_000, now);
   await rateLimit(env, `otp-email:${email}`, 4, 3_600_000, now, "Several codes were sent to this email address already. Please check the inbox (and the spam folder), or try again in an hour.");
   await rateLimit(env, `otp-email-day:${email}`, 8, 86_400_000, now, "This email address has had all its codes for today. Please try again tomorrow.");
