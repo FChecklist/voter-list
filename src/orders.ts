@@ -83,6 +83,9 @@ export async function createOrder(ctx: StaffCtx) {
   return view(o, reused, c ? frameUrl(c.url) : "");
 }
 
+/** VTR-01: the one thing a payer is told after the payment window when the payment cannot be confirmed (the owner's payment sentence; "The" because this product's wording rule bans "your", and "which game" reads "which list"). */
+export const PAY_CLAIM = "The payment could not be confirmed. Please do not pay again. If money was taken, contact support and say which list.";
+
 /** After the buyer has paid in the payment frame: ask the central service whether it was really paid, and only then mark the order paid. */
 export async function verifyOrder(ctx: StaffCtx, orderId: string, input: { razorpay_order_id?: unknown; razorpay_payment_id?: unknown; razorpay_signature?: unknown }) {
   need(ctx, "orders");
@@ -97,11 +100,11 @@ export async function verifyOrder(ctx: StaffCtx, orderId: string, input: { razor
   if (oid !== o.rzp_order_id) throw new HttpError(400, "That payment is for a different order.", "order_mismatch");
   if (!/^pay_\w{1,60}$/.test(pid) || !sig || sig.length > 200) throw new HttpError(400, "The payment details are incomplete.", "bad_payment");
   const r = await post(c, "/api/pay/verify", { site: c.site, razorpay_order_id: oid, razorpay_payment_id: pid, razorpay_signature: sig });
-  if (r.status === 0 || r.status >= 500) throw new HttpError(502, "The payment service could not be reached. If money was taken, it is safe: please press the button again in a little while.", "pay_service");
+  if (r.status === 0 || r.status >= 500) throw new HttpError(502, PAY_CLAIM, "pay_service");
   const d = r.d;
   // Every fact must match THIS order: paid, the same amount and currency, and our own order id as the payment reference.
   if (!r.ok || d.ok !== true || d.paid !== true || d.amount_minor !== o.amount_paise || d.currency !== "INR" || d.payment_ref !== o.id || d.razorpay_order_id !== o.rzp_order_id || d.razorpay_payment_id !== pid || d.product !== PRODUCT || d.plan !== PLAN || d.stream !== "sales")
-    throw new HttpError(402, "The payment could not be confirmed. Nothing has been marked as paid. If money was taken, please contact Townhall Records with the order number " + o.id + ".", "not_paid");
+    throw new HttpError(402, PAY_CLAIM, "not_paid");
   try {
     await commit(ctx.env, ctx.society.id, [ctx.env.DB.prepare("UPDATE orders SET status = 'paid', paid_at = ?, rzp_payment_id = ? WHERE id = ? AND status = 'created' AND test = 0 AND rzp_order_id = ?").bind(ctx.now, pid, o.id, oid), guardChanged(ctx.env, "That order is not waiting for payment.")], "order.paid", await staffActor(ctx.env, ctx.email, ctx.role), { order: o.id, amountPaise: o.amount_paise, test: 0 }, ctx.now);
   } catch (e) {

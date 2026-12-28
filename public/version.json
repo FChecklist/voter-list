@@ -1,10 +1,16 @@
 {
   "product": "voter-list",
-  "version": "0.27.4",
+  "version": "0.27.5",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "525676f",
+  "commit": "3221342",
   "changes": [
+    {
+      "version": "0.27.5",
+      "commit": "3221342",
+      "releasedAt": null,
+      "notes": "After the payment window, a payment that cannot be confirmed now tells the payer one plain sentence."
+    },
     {
       "version": "0.27.4",
       "commit": "525676f",

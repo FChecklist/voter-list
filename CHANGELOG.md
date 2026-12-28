@@ -6,6 +6,12 @@ Newest first. Dates are in IST. Every deployed change gets a new version here, i
 
 The clean-up of old rows, including records a voter withdrew more than 30 days earlier, now runs on the first sign-in request of each day as well as on about one request in twenty (`src/auth.ts`, `purgeDue`). There is still no scheduled job.
 
+## 0.27.5 - 2026-12-27 (not deployed yet)
+
+The commit field names `3221342`, the parent of the commit that bumped the version.
+
+- After the payment window, a payment that cannot be confirmed now tells the payer one plain sentence.
+
 ## 0.27.4 - 2026-12-27 (not deployed)
 
 Change ID CHG-TOWNHALL-20261227-001. The commit field names `525676f`, the parent of the commit that bumped the version.
