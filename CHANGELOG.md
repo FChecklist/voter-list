@@ -2,6 +2,10 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## Unreleased - 2026-12-28 (owner payment test; not deployed)
+
+- CHG-TOWNHALL-20261228-PAYTEST: a temporary owner-only page at `/paytest/` with a Rs 1 and a US$ 1 test each for the Voter List, meeting attendance and election attendance, through Moneypenny and IT Services. It does nothing unless `PAYTEST_ENABLED` is `1`; only the signed-in `PAYTEST_OWNER_EMAIL` may run it. Settings (names only): `PAYTEST_ENABLED`, `PAYTEST_OWNER_EMAIL`, `MNP_URL`, `MNP_KEY`, `MNP_SECRET`. No price, order or list of the product changes.
+
 ## 0.27.7 - 2026-12-28 (not deployed)
 
 Change ID CHG-TOWNHALL-20261228-008. The commit field names `7aeeb01`, the parent of the squash commit on main that bumps the version.

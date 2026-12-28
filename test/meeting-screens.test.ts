@@ -168,7 +168,7 @@ describe("MT-13: the page files", () => {
     expect(existsSync("public/meeting/index.html")).toBe(true);
     const headers = readFileSync("public/_headers", "utf8"); expect(headers.split("\n")[0]).toBe("/*"); // one rule for every address, /meeting/ included
     expect(headers).toContain("script-src 'self' https://challenges.cloudflare.com"); expect(headers).toContain("frame-ancestors 'none'");
-    expect(readFileSync("public/_redirects", "utf8")).not.toContain("/meeting"); expect(JSON.parse(readFileSync("public/_routes.json", "utf8")).include).toEqual(["/api/*"]);
+    expect(readFileSync("public/_redirects", "utf8")).not.toContain("/meeting"); expect(JSON.parse(readFileSync("public/_routes.json", "utf8")).include).toEqual(["/api/*", "/paytest", "/paytest/*"]); // the two /paytest entries are the owner's temporary payment test
     for (const s of HTML.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) expect(existsSync("public" + s[1]), s[1]).toBe(true);
     expect(HTML).toContain('src="/assets/meeting.js"'); expect(/<script(?![^>]*\bsrc=)/i.test(HTML)).toBe(false); expect(/\son[a-z]+\s*=/i.test(HTML)).toBe(false);
     expect(HTML).toContain('name="robots" content="noindex,nofollow"'); expect(HTML).toContain('name="referrer" content="no-referrer"');
