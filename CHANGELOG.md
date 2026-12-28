@@ -2,7 +2,13 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
-## 0.27.6 - 2026-12-28 (not deployed)
+## 0.27.7 - 2026-12-28 (not deployed)
+
+Change ID CHG-TOWNHALL-20261228-008. The commit field names `7aeeb01`, the parent of the squash commit on main that bumps the version.
+
+- Terms and Conditions (version terms-2026-12-28-2) gain a Payments heading with the sentence "A wrong or double charge is refunded in full."
+
+## 0.27.6 - 2026-12-28 (live)
 
 A member may have a number from another country: written with + (or 00) and the country code, 8 to 15 digits, it is accepted on lists set to India or the United States too. Pages, messages and Terms (terms-2026-12-28) say "mobile number" (owner order of 28 Dec 2026, which replaces the earlier wording rule for this word only). Numbers written without a country code are checked as before. 
 
