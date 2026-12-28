@@ -69,12 +69,32 @@ describe("H2 and M4: strangers cannot lock the list's own people out, and drafts
   });
 });
 
-describe("M5: the standing host signs in for 12 hours, others for 7 days", () => {
+describe("M5: the standing host signs in for 12 hours, others until they sign out", () => {
   test("session lengths", async () => {
     const h = await makeHarness();
     await h.staff("host@townhall-records.com"); await h.staff("organizer@sample.example");
     const rows = h.raw.query("SELECT email, expires_at - created_at AS ttl FROM sessions WHERE kind = 'staff'").all() as { email: string; ttl: number }[];
     expect(rows.find((r) => r.email === "host@townhall-records.com")!.ttl).toBe(12 * 3_600_000);
-    expect(rows.find((r) => r.email === "organizer@sample.example")!.ttl).toBe(7 * 86_400_000);
+    expect(rows.find((r) => r.email === "organizer@sample.example")!.ttl).toBe(400 * 86_400_000);
+  });
+  test("each visit starts the 400 days again, on the server and in the cookie; Sign out ends it", async () => {
+    const h = await makeHarness(); const { jar, slug } = await newList(h); const voter = await h.member(slug, "a@sample.example"); const token = jar.vl!;
+    expect((await h.call("GET", "/api/me", undefined, jar)).headers.get("set-cookie")).toBeNull(); // renewed at most once a day
+    h.clock.now += 399 * 86_400_000;
+    for (const [path, who] of [["/api/me", jar], [`/api/v/${slug}/me`, voter]] as const) {
+      const r = await h.call("GET", path, undefined, who);
+      expect(r.status).toBe(200); expect(r.headers.get("set-cookie")).toContain(`Max-Age=${400 * 86_400}`);
+    }
+    h.clock.now += 399 * 86_400_000;
+    expect((await h.call("GET", "/api/me", undefined, jar)).status).toBe(200);
+    expect((await h.call("POST", "/api/auth/logout", {}, jar)).headers.get("set-cookie")).toStartWith("vl=; ");
+    expect((await h.call("GET", "/api/me", undefined, { vl: token })).status).toBe(401);
+  });
+  test("the standing host's 12 hours are never moved on", async () => {
+    const h = await makeHarness(); const jar = await h.staff("host@townhall-records.com");
+    h.clock.now += 11 * 3_600_000;
+    expect((await h.call("GET", "/api/me", undefined, jar)).headers.get("set-cookie")).toBeNull();
+    h.clock.now += 2 * 3_600_000;
+    expect((await h.call("GET", "/api/me", undefined, jar)).status).toBe(401);
   });
 });

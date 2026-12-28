@@ -8,8 +8,9 @@ import { HttpError } from "./errors";
 export { HttpError };
 
 export const OTP_TTL_MS = 10 * 60_000;
-export const STAFF_SESSION_MS = 7 * 86_400_000;
-export const MEMBER_SESSION_MS = 8 * 3_600_000;
+// A sign-in lasts until "Sign out". 400 days is the longest a browser keeps a cookie, so each visit starts the 400 days again (renewSession).
+export const STAFF_SESSION_MS = 400 * 86_400_000;
+export const MEMBER_SESSION_MS = 400 * 86_400_000;
 const MAX_ATTEMPTS_TOTAL = 20; // wrong tries allowed against one code, from anywhere (a million codes: 20 guesses is a 1 in 50,000 chance)
 const MAX_ATTEMPTS_PER_IP = 5; // ... of which one address may use only 5, so a stranger cannot burn the person's tries alone
 
@@ -253,6 +254,14 @@ export async function sessionFrom(env: Env, token: string | null, now: number): 
   const r = await env.DB.prepare("SELECT kind, email, society_id, expires_at FROM sessions WHERE id = ?").bind(await sha256Hex(env.PEPPER + "|" + token)).first<{ kind: "staff" | "member"; email: string; society_id: string | null; expires_at: number }>();
   if (!r || r.expires_at <= now) return null;
   return { kind: r.kind, email: r.email.toLowerCase(), societyId: r.society_id };
+}
+/** Moves a live sign-in's end date on (at most once a day) and says whether it did, so the cookie can be sent again. The standing host's 12-hour sign-in is never moved. */
+export async function renewSession(env: Env, token: string | null, now: number): Promise<boolean> {
+  if (!token || !/^[0-9a-f]{64}$/.test(token)) return false;
+  const standing = (env.PERMANENT_HOST_EMAIL ?? "host@townhall-records.com").trim().toLowerCase();
+  const r = await env.DB.prepare("UPDATE sessions SET expires_at = ? WHERE id = ? AND expires_at > ? AND expires_at < ? AND NOT (kind = 'staff' AND lower(email) = ?)")
+    .bind(now + STAFF_SESSION_MS, await sha256Hex(env.PEPPER + "|" + token), now, now + STAFF_SESSION_MS - 86_400_000, standing).run();
+  return !!r.meta?.changes;
 }
 export async function endSession(env: Env, token: string | null, now: number = Date.now()): Promise<void> {
   if (!token || !/^[0-9a-f]{64}$/.test(token)) return;
