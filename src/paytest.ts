@@ -193,7 +193,7 @@ const PAGE = `<!doctype html>
 <script src="/paytest/app.js" defer></script></head><body>
 <span class="mark139" lang="hi" aria-hidden="true">१३९</span>
 <h1>Payment test (owner only)</h1>
-<p>A real payment of Rs 1 or US$ 1 through the live payment services. <a href="/">Sign in to the console</a> with the owner's e-mail first. Keep this tab open until step 7 shows.</p>
+<p>A real payment of Rs 1 or US$ 1 through the live payment services. <a href="/">Sign in to the console</a> with the owner's email first. Keep this tab open until step 7 shows.</p>
 ${rows}
 <p><strong id="which"></strong></p>
 <ol id="steps"></ol>

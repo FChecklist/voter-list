@@ -47,6 +47,7 @@ function allowed(file: string, text: string): boolean {
   if (text === "Society ID") return true;                                      // the stored document type (a CHECK in the database); pages show it as "Association ID" through VL.docLabel
   if (file === "src/synthetic.ts") return true;                                // invented sample rows for the seed script and tests, never shown to a visitor
   if (file === "src/orders.ts") return true;                                   // the payment slot is off and untouched by this change
+  if (file === "src/paytest.ts") return true;                                  // the owner-only payment test page (off unless switched on): it must name the Rs 1 it charges
   if (/^(src\/text\.ts|src\/attendance\.ts)$/.test(file) && /India/.test(text)) return true; // the India branch for lists that really are in India
   return false;
 }
