@@ -98,7 +98,7 @@
     const i = S.info, err = window.VL.err();
     const unit = el("input", { id: "un", type: "text", autocomplete: "off", required: true, maxlength: "40", value: r ? r.unit : "", placeholder: "A-101" });
     const name = el("input", { id: "nm", type: "text", autocomplete: "name", required: true, maxlength: "100", value: r ? r.name : "" });
-    const mobile = el("input", { id: "mb", type: "tel", autocomplete: "tel-national", inputmode: "tel", required: true, maxlength: "20", value: r ? r.mobile : "" });
+    const mobile = el("input", { id: "mb", type: "tel", autocomplete: "tel", inputmode: "tel", required: true, maxlength: "20", value: r ? r.mobile : "" });
     const proxy = el("input", { id: "pf", type: "text", autocomplete: "off", maxlength: "100", value: r ? r.proxyFor : "" });
     const proxyRow = el("div", {}, el("label", { for: "pf" }, "Name of the owner you act for"), proxy);
     const caps = i.rule.capacities; let chosen = r && r.capacity ? r.capacity : caps.length === 1 ? caps[0] : "";
@@ -114,7 +114,7 @@
     el("fieldset", { style: "border:0;padding:0;margin:0" }, el("legend", { class: "big", style: "font-weight:600" }, "I am the"), el("div", { class: "choices" }, radios)),
     proxyRow,
     el("div", { class: "fieldrow" }, el("div", {}, el("label", { for: "un" }, "Unit or house number"), unit, lockUnit ? el("p", { class: "tiny muted" }, "The unit cannot be changed once approved. Please ask the list team.") : null), el("div", {}, el("label", { for: "nm" }, "Full name, as in the deed or association record"), name)),
-    el("div", { class: "fieldrow" }, el("div", {}, el("label", { for: "mb" }, "Phone number"), mobile), el("div", {}, el("label", {}, "Email address"), el("p", { class: "mono", style: "margin:8px 0" }, S.me.email))),
+    el("div", { class: "fieldrow" }, el("div", {}, el("label", { for: "mb" }, "Mobile number"), mobile), el("div", {}, el("label", {}, "Email address"), el("p", { class: "mono", style: "margin:8px 0" }, S.me.email))),
     err, el("div", { class: "row" }, btn));
   }
 
@@ -154,7 +154,7 @@
       needsLetter || needsDoc ? docsBody() : null,
       el("form", { on: { submit: async (e) => { e.preventDefault(); err.clear();
         await window.VL.busy(btn, async () => { btn.textContent = "Sending…"; try { await api("POST", A(`/records/${r.id}/confirm`), {}); await loadMe(); S.open = null; S.justMoved = true; draw(); toast("Sent to the list team."); } catch (x) { err.show(x.message); } }); } } },
-      el("p", { class: "note" }, "By pressing the button below, the details are used to build this association's voter list, under the ", el("a", { href: "/terms/", target: "_blank", rel: "noopener" }, "Terms and Conditions"), ". The list team, its co-organizers and the Townhall Records co-organizer who helps associations check records can see them. The public list shows the unit ID, the role, a partly hidden name, phone number and email address, who may vote and attend, and, if the Organizer chooses, the reason a person may not vote. The record can be withdrawn until the list is final."),
+      el("p", { class: "note" }, "By pressing the button below, the details are used to build this association's voter list, under the ", el("a", { href: "/terms/", target: "_blank", rel: "noopener" }, "Terms and Conditions"), ". The list team, its co-organizers and the Townhall Records co-organizer who helps associations check records can see them. The public list shows the unit ID, the role, a partly hidden name, mobile number and email address, who may vote and attend, and, if the Organizer chooses, the reason a person may not vote. The record can be withdrawn until the list is final."),
       el("details", { class: "small", style: "margin:8px 0" }, el("summary", {}, "How the details are looked after"),
         el("ul", {}, el("li", {}, "Used for this association's voter list and its attendance, proxies, meetings, elections and results in this service."), el("li", {}, "Kept safely with the list, for as long as the association keeps its voter records. A signed fingerprint of each final list stays, so that nobody can change it later."),
           el("li", {}, "The voter may ask to see or correct the details, and may withdraw the record until the list is final. The contact is the Organizer: the person who shared this link. Every correction is written to a signed trail. Documents added to a withdrawn record are deleted at once; forms in the proxy register are not. The record is deleted at a clean-up no sooner than 30 days later."),
@@ -162,7 +162,7 @@
       err, el("div", { class: "row" }, btn)),
       el("p", { class: "tiny muted" }, "What happens next: the list team checks the record. You can see the answer in Step 6.")];
   }
-  const summary = (r) => el("dl", { class: "kv" }, el("dt", {}, "Unit or house"), el("dd", {}, r.unit), el("dt", {}, "Name"), el("dd", {}, r.name), el("dt", {}, "Role"), el("dd", {}, window.VL.cap(r.capacity) + (r.proxyFor ? ` for ${r.proxyFor}` : "")), el("dt", {}, "Phone"), el("dd", {}, r.mobileText || r.mobile), el("dt", {}, "Email address"), el("dd", {}, r.email));
+  const summary = (r) => el("dl", { class: "kv" }, el("dt", {}, "Unit or house"), el("dd", {}, r.unit), el("dt", {}, "Name"), el("dd", {}, r.name), el("dt", {}, "Role"), el("dd", {}, window.VL.cap(r.capacity) + (r.proxyFor ? ` for ${r.proxyFor}` : "")), el("dt", {}, "Mobile number"), el("dd", {}, r.mobileText || r.mobile), el("dt", {}, "Email address"), el("dd", {}, r.email));
 
   // ---- step 4
   function detailsBody() {
@@ -227,9 +227,9 @@
     const q = el("input", { id: "q", type: "search", placeholder: "Search by unit number, e.g. A-101", value: S.pub.q, "aria-label": "Search by unit number" });
     let t; q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(async () => { await loadPub(q.value.trim()); const pos = q.selectionStart; draw("list"); const n = document.getElementById("q"); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 350); });
     return [el("p", { class: "note " + (p.provisional ? "warn" : "ok") }, p.provisional ? `Provisional list ${p.seq}, published ${window.VL.fmtDate(p.publishedAt)}. It may still change.` : `Final list${p.event ? " for " + p.event : ""}, frozen at the cutoff of ${window.VL.localTime(p.cutoffLocal)}. It cannot change.`),
-      el("p", { class: "small muted" }, `${(p.provisional && !S.pub.q ? S.pub.total : p.people)} ${(p.provisional && !S.pub.q ? S.pub.total : p.people) === 1 ? "person" : "people"}${p.provisional ? "" : ` in ${p.units} ${p.units === 1 ? "unit" : "units"}`}. Fingerprint `, el("span", { class: "mono" }, p.fingerprintShort), ". Names, phone numbers and email addresses are masked."),
+      el("p", { class: "small muted" }, `${(p.provisional && !S.pub.q ? S.pub.total : p.people)} ${(p.provisional && !S.pub.q ? S.pub.total : p.people) === 1 ? "person" : "people"}${p.provisional ? "" : ` in ${p.units} ${p.units === 1 ? "unit" : "units"}`}. Fingerprint `, el("span", { class: "mono" }, p.fingerprintShort), ". Names, mobile numbers and email addresses are masked."),
       q,
-      S.pub.rows.length ? window.VL.table(S.pub.rows.some((x) => x.reason) ? ["Unit", "Name", "Role", "May vote", "Why not", "Phone", "Email address"] : ["Unit", "Name", "Role", "May vote", "Phone", "Email address"], S.pub.rows.map((x) => el("tr", {}, el("td", {}, x.unit), el("td", {}, x.name), el("td", {}, x.capacity + (x.forOwner ? " for " + x.forOwner : "")), el("td", {}, x.mayVote ? "Yes" : "No"), S.pub.rows.some((y) => y.reason) ? el("td", {}, x.reason || "") : null, el("td", { class: "mono" }, x.mobile), el("td", { class: "mono" }, x.email)))) : el("p", { class: "muted" }, S.pub.q ? "No one is listed for that unit." : "No one is listed."),
+      S.pub.rows.length ? window.VL.table(S.pub.rows.some((x) => x.reason) ? ["Unit", "Name", "Role", "May vote", "Why not", "Mobile", "Email address"] : ["Unit", "Name", "Role", "May vote", "Mobile", "Email address"], S.pub.rows.map((x) => el("tr", {}, el("td", {}, x.unit), el("td", {}, x.name), el("td", {}, x.capacity + (x.forOwner ? " for " + x.forOwner : "")), el("td", {}, x.mayVote ? "Yes" : "No"), S.pub.rows.some((y) => y.reason) ? el("td", {}, x.reason || "") : null, el("td", { class: "mono" }, x.mobile), el("td", { class: "mono" }, x.email)))) : el("p", { class: "muted" }, S.pub.q ? "No one is listed for that unit." : "No one is listed."),
       S.pub.rows.length < S.pub.total ? el("div", { class: "row" }, el("button", { class: "btn ghost", type: "button", on: { click: async () => { await loadPub(undefined, true); draw("list"); } } }, `Show more (${S.pub.total - S.pub.rows.length} left)`)) : null,
       el("div", { class: "row" }, el("a", { class: "btn ghost small", href: A("/list.pdf") }, "Download PDF"), el("a", { class: "btn ghost small", href: A("/list.csv") }, "Download CSV"),
         !p.provisional ? el("button", { class: "btn ghost small", type: "button", on: { click: () => showProof() } }, "Check the proof") : null),

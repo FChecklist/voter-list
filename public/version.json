@@ -1,13 +1,19 @@
 {
   "product": "voter-list",
-  "version": "0.27.5",
+  "version": "0.27.6",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "3221342",
+  "commit": "6845631",
   "changes": [
     {
+      "version": "0.27.6",
+      "commit": "6845631",
+      "releasedAt": null,
+      "notes": "A phone number from any country is accepted when written with + and the country code."
+    },
+    {
       "version": "0.27.5",
-      "commit": "3221342",
+      "commit": "0622a7b",
       "releasedAt": null,
       "notes": "After the payment window, a payment that cannot be confirmed now tells the payer one plain sentence."
     },

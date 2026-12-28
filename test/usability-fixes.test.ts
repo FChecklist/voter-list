@@ -117,6 +117,6 @@ describe("the most text a scan reads is bounded (a 12 MB request used to reach s
     expect(() => noContactDetails("a".repeat(20_000), "the reason")).not.toThrow();
     expect(() => noContactDetails("a".repeat(20_001), "the reason")).toThrow("Please keep the reason under 20,000 letters.");
     expect(() => noContactDetails("1".repeat(12_000_000), "the reason")).toThrow("under 20,000 letters");
-    expect(() => noContactDetails("call 9876543210 " + "a ".repeat(5000), "the reason")).toThrow("Please do not write phone numbers or email addresses in the reason.");
+    expect(() => noContactDetails("call 9876543210 " + "a ".repeat(5000), "the reason")).toThrow("Please do not write mobile numbers or email addresses in the reason.");
   });
 });

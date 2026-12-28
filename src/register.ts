@@ -20,9 +20,9 @@ export const fmtIso = (iso: string) => { const [y, m, d] = iso.split("-").map(Nu
 
 
 export function registerCsv(meta: RegisterMeta, lines: RegisterLine[], full: boolean): string {
-  const head = [["Register of voters", meta.society, meta.versionLabel, full ? "FULL DETAILS: for the association's own use" : "Names, phones and email addresses are shown in a short form to keep them private"], ["Fingerprint", meta.fingerprint], []];
+  const head = [["Register of voters", meta.society, meta.versionLabel, full ? "FULL DETAILS: for the association's own use" : "Names, mobile numbers and email addresses are shown in a short form to keep them private"], ["Fingerprint", meta.fingerprint], []];
   const rows = lines.map((l, i) => [i + 1, l.unit, l.name, l.capacity, l.mobile, l.email, l.voter ? "Yes" : "No", l.voter ? fmtMilli(l.weightMilli) : "", l.voter ? (l.canVote ? "Yes" : "No") : "", l.voter ? (l.canAttend ? "Yes" : "No") : "", l.reason, l.note]);
-  return toCsv([...head, ["No", "Unit / House / Member ID", "Name", "Capacity", "Phone", "Email", "Authorized to vote", "Weight (of the unit)", "May vote", "May attend", "Reason (if not allowed to vote)", "Note"], ...rows]);
+  return toCsv([...head, ["No", "Unit / House / Member ID", "Name", "Capacity", "Mobile number", "Email", "Authorized to vote", "Weight (of the unit)", "May vote", "May attend", "Reason (if not allowed to vote)", "Note"], ...rows]);
 }
 
 export function registerPdf(meta: RegisterMeta, lines: RegisterLine[], totals: { units: number; voters: number; canVote: number; weightMilli: number }, full: boolean): Uint8Array {
@@ -36,11 +36,11 @@ export function registerPdf(meta: RegisterMeta, lines: RegisterLine[], totals: {
   doc.text(`Who may vote: ${ruleOf(meta.ruleCode).name}.  Weightage: ${meta.weightMode === "equal" ? "equal, 1 for each unit" : "unequal, each unit its own weight"}.${meta.duesCutoff ? "  Dues cleared on or before " + fmtIso(meta.duesCutoff) + "." : ""}`, { size: 9 });
   doc.text(`Units ${totals.units}  |  units that may vote ${totals.canVote}  |  total weight of the units that may vote ${fmtMilli(totals.weightMilli)} (Wt is the unit's weight, shown for each person authorized to vote)`, { size: 9 });
   doc.text(`Fingerprint: ${meta.fingerprint}`, { size: 7 });
-  if (!full) doc.text("Names, phone numbers and email addresses are shown in a short form to keep them private. The full list is held by the association.", { size: 8 });
+  if (!full) doc.text("Names, mobile numbers and email addresses are shown in a short form to keep them private. The full list is held by the association.", { size: 8 });
   doc.space(4);
   const hasReason = lines.some((l) => l.reason);
   const W = hasReason ? [20, 44, 86, 50, 62, 90, 22, 22, 100] : [24, 62, 118, 52, 74, 112, 28, 26];
-  doc.row(hasReason ? ["No", "Unit", "Name", "Capacity", "Phone", "Email", "Wt", "Vote", "Reason"] : ["No", "Unit", "Name", "Capacity", "Phone", "Email", "Wt", "Vote"], W, { font: "F2", size: 8 }); doc.line();
+  doc.row(hasReason ? ["No", "Unit", "Name", "Capacity", "Mobile", "Email", "Wt", "Vote", "Reason"] : ["No", "Unit", "Name", "Capacity", "Mobile", "Email", "Wt", "Vote"], W, { font: "F2", size: 8 }); doc.line();
   lines.forEach((l, i) => doc.row([String(i + 1), l.unit, l.name + (l.voter ? "" : " (not voting)"), l.capacity, l.mobile, l.email, l.voter ? fmtMilli(l.weightMilli) : "", l.voter ? (l.canVote ? "Yes" : "No") : "", ...(hasReason ? [l.reason] : [])], W, { size: 8 }));
   doc.space(10);
   doc.text("Prepared with Townhall Records. The signed record of every change to this list can be checked by anyone the association shares it with.", { size: 7.5 });

@@ -262,7 +262,7 @@ export async function importRecords(ctx: StaffCtx, input: ImportInput) {
   const rights = rightsCheck(parsed, RIGHT_FIELDS.filter((f: RightField) => f !== "voter" || ctx.role === "organizer"));
   for (const r of parsed.rows) {
     if (!r.unitKey) { skipped.noUnit++; continue; }
-    if (looksPrivate(r.unit) || r.unit.length > 40 || !/^[A-Za-z0-9][A-Za-z0-9 \-\/.,#()]*$/.test(r.unit) || (r.unit.match(/[A-Za-z]{3,}/g) ?? []).length > 2) { skipped.badUnit++; continue; } // a phone number, email address or odd text in the Flat column (a shifted sheet): never brought in
+    if (looksPrivate(r.unit) || r.unit.length > 40 || !/^[A-Za-z0-9][A-Za-z0-9 \-\/.,#()]*$/.test(r.unit) || (r.unit.match(/[A-Za-z]{3,}/g) ?? []).length > 2) { skipped.badUnit++; continue; } // a mobile number, email address or odd text in the Flat column (a shifted sheet): never brought in
     const em = cleanEmail(r.email); if (!em.ok) { skipped.noEmail++; continue; }
     if (!r.name.trim()) { skipped.noName++; continue; }
     if (r.capacity && !allowed.has(r.capacity)) { skipped.notAllowed++; continue; }

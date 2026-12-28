@@ -151,7 +151,7 @@ describe("audit round 8 fixes", () => {
     const hi = hiLoad();
     const mk = (s: string, re: RegExp) => { const p = hi.patterns.find(([r]: [RegExp]) => r.test(s)); expect(p).toBeTruthy(); expect(s).toMatch(re); };
     for (const s of ["Final list for annual meeting 2026, frozen at the cutoff of 12 Nov 2026, 10:00. It cannot change.", "16 people in 14 units. Fingerprint", "1 person. Fingerprint", "Provisional list 2, published 12 Nov. It may still change.", "Final list 3 for AGM, frozen 12 Nov 2026"]) mk(s, /./);
-    for (const s of ["No", "Yes", "Cancel", "Reason:", "What happens next.", ". Names, phone numbers and email addresses are masked.", "Phone", "Email address"]) expect(has(hi, s)).toBe(true);
+    for (const s of ["No", "Yes", "Cancel", "Reason:", "What happens next.", ". Names, mobile numbers and email addresses are masked.", "Mobile", "Email address"]) expect(has(hi, s)).toBe(true);
     const skip = new Set(["Test mode: the code is", "Ra**** Sh****", "Change:", "Sale Deed or Share Certificate", "Allotment or Possession Letter", "Rent Agreement", "Society ID", "Registration Paper"]); // the five stored document types are database values, never shown as written (VL.docLabel shows their US names, which do have Hindi lines) // the last is a prefix of an aria-label, translated by a pattern
     const miss: string[] = [];
     for (const f of ["voter.js", "ui.js", "steps.js"]) for (const m of readFileSync("public/assets/" + f, "utf8").matchAll(/"((?:[^"\\\n]|\\.)*)"/g)) {

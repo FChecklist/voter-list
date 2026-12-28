@@ -58,11 +58,11 @@ export function checkOwned(society: SocietyRow, input: RecordInput, cur?: VoterR
   const unit = unitDisplay(String(unitRaw)); const uk = unitKey(unit);
   if (!uk || unit.length > 40) throw new HttpError(400, "Please type the Unit / House / Member ID (up to 40 characters).");
   if (!/^[A-Za-z0-9][A-Za-z0-9 \-\/.,#()]*$/.test(unit) || (unit.match(/[A-Za-z]{3,}/g) ?? []).length > 2) throw new HttpError(400, "Please type only the unit or house number, such as A-101 or Tower 2, 304.", "bad_unit");
-  if (looksPrivate(unit) && !(cur && uk === cur.unit_key)) throw new HttpError(400, "That ID looks like a phone number or an email address. Please check it and type the unit, house or member ID instead.");
+  if (looksPrivate(unit) && !(cur && uk === cur.unit_key)) throw new HttpError(400, "That ID looks like a mobile number or an email address. Please check it and type the unit, house or member ID instead.");
   const nm = cleanName(input.name !== undefined ? String(input.name) : cur?.name ?? "").value;
   if (nm.length < 2 || nm.length > 120) throw new HttpError(400, "Please type the full name (2 to 120 letters).");
   const mb = cleanMobile(input.mobile !== undefined ? String(input.mobile) : cur?.mobile ?? "", society.country);
-  if (!mb.ok) throw new HttpError(400, "Please type a proper phone number.");
+  if (!mb.ok) throw new HttpError(400, "Please type a proper mobile number.");
   const capRaw = input.capacity !== undefined ? String(input.capacity) : cur?.capacity ?? "";
   const cap = parseCapacity(capRaw);
   if (!cap) throw new HttpError(400, "Please choose how you are connected to this home.");
@@ -174,7 +174,7 @@ export async function editRecord(c: VoterCtx, id: string, input: RecordInput) {
 }
 
 /** The version of the Terms and Conditions page (public/terms/index.html) in force; written to the signed trail on every confirm. */
-export const TERMS_VERSION = "terms-2026-12-27";
+export const TERMS_VERSION = "terms-2026-12-28";
 
 export async function confirmRecord(c: VoterCtx, id: string) {
   open(c);

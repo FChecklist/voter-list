@@ -21,6 +21,12 @@ describe("text cleaning", () => {
     expect(cleanMobile("1234567890")).toMatchObject({ ok: false, value: "1234567890" });
     expect(cleanMobile("98765")).toMatchObject({ ok: false });
     expect(cleanMobile("abc")).toMatchObject({ ok: false });
+    // 0.27.6: another country's number, written with its code, is accepted and reads the same way again
+    expect(cleanMobile("+44 7911 123456")).toMatchObject({ value: "+447911123456", ok: true });
+    expect(cleanMobile("+447911123456").mended).toBe(false);
+    expect(cleanMobile("00971 50 123 4567", "United States").value).toBe("+971501234567");
+    expect(cleanMobile("+91 12345 67890")).toMatchObject({ ok: false });
+    expect(cleanMobile("+44 123")).toMatchObject({ ok: false });
     expect(cleanMobile("")).toMatchObject({ ok: false, problem: "missing" });
     expect(cleanMobile("+971 50 123 4567", "United Arab Emirates")).toMatchObject({ ok: true, value: "971501234567" });
   });

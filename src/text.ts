@@ -66,23 +66,34 @@ export const stripPadding = (s: string): string => { let e = s.length; while (e 
 
 export interface Cleaned<T> { value: T; ok: boolean; mended: boolean; problem?: string }
 
-/** India: ten digits starting 6-9 (a +91 / 91 / 0 prefix is removed). United States: a +1 / 1 prefix is removed, then exactly 10 digits are needed (area code first). Elsewhere: 7 to 15 digits, kept as digits. */
+/**
+ * India: ten digits starting 6-9 (a +91 / 91 / 0 prefix is removed). United States: a +1 / 1 prefix is removed, then exactly 10 digits are needed (area code first).
+ * Elsewhere: 7 to 15 digits, kept as digits.
+ * Voter list 0.27.6 (28 Dec 2026): a member of either kind of list may have a number from another country. Written with + (or 00) and that
+ * country's code, 8 to 15 digits are accepted and kept with the +, so it is read the same way the next time.
+ */
 export function cleanMobile(s: string, country = "India"): Cleaned<string> {
   const raw = squeeze(undoSpreadsheetNumber(squeeze(s)));
   if (!raw) return { value: "", ok: false, mended: false, problem: "missing" };
   let d = raw.replace(/[\s().\-]/g, "");
   if (!/^\+?\d+$/.test(d)) return { value: raw, ok: false, mended: false, problem: "not a number" };
+  const coded = /^(\+|00)/.test(d);
   d = d.replace(/^\+/, "").replace(/^00/, "");
+  const home = country === "India" ? "91" : country === "United States" ? "1" : "";
+  if (coded && home && !d.startsWith(home)) {
+    const ok = /^[1-9]\d{7,14}$/.test(d);
+    return { value: ok ? `+${d}` : raw, ok, mended: ok && `+${d}` !== raw, problem: ok ? undefined : "after the + and the country code, a mobile number has 8 to 15 digits in all" };
+  }
   if (country === "India") {
     if (d.length === 12 && d.startsWith("91")) d = d.slice(2);
     else if (d.length === 11 && d.startsWith("0")) d = d.slice(1);
     const ok = /^[6-9]\d{9}$/.test(d);
-    return { value: ok ? d : raw, ok, mended: ok && d !== raw, problem: ok ? undefined : "an Indian phone number has ten digits and starts with 6, 7, 8 or 9" };
+    return { value: ok ? d : raw, ok, mended: ok && d !== raw, problem: ok ? undefined : "write a 10-digit mobile number starting with 6, 7, 8 or 9, or + and the country code for a number from another country" };
   }
   if (country === "United States" && d.length === 11 && d.startsWith("1")) d = d.slice(1); // a +1 / 1 prefix is removed: a US number is its ten digits, area code first
-  if (country === "United States") { const ok = /^\d{10}$/.test(d); return { value: ok ? d : raw, ok, mended: ok && d !== raw, problem: ok ? undefined : "a US phone number has 10 digits, with the area code first, for example (415) 555-0134" }; }
+  if (country === "United States") { const ok = /^\d{10}$/.test(d); return { value: ok ? d : raw, ok, mended: ok && d !== raw, problem: ok ? undefined : "write a 10-digit mobile number with the area code first, for example (415) 555-0134, or + and the country code for a number from another country" }; }
   const ok = d.length >= 7 && d.length <= 15;
-  return { value: ok ? d : raw, ok, mended: ok && d !== raw, problem: ok ? undefined : "a phone number has 7 to 15 digits" };
+  return { value: ok ? d : raw, ok, mended: ok && d !== raw, problem: ok ? undefined : "a mobile number has 7 to 15 digits" };
 }
 
 /** How a phone number is shown to people: a US number as (415) 555-0134; anything else as it is stored. */

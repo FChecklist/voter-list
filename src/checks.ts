@@ -71,8 +71,8 @@ export function runChecks(rows: ListRow[], s: Settings): CheckReport {
     if (!r.unitKey) { add({ code: "E_EMPTY_UNIT", severity: "error", unit: "", rowIds: [r.id], message: `Row ${r.rowNo}${r.name ? " (" + shortName(r.name) + ")" : ""} has no Unit / House / Member ID.`, hint: "Type the ID, or delete the row." }); continue; }
     if (!r.name.trim()) add({ code: "E_NAME_MISSING", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the name is missing.` });
     const m = cleanMobile(r.mobile, s.country);
-    if (!r.mobile.trim()) add({ code: "E_MOBILE_MISSING", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the phone number is missing.` });
-    else if (!m.ok) add({ code: "E_MOBILE_BAD", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the phone number does not look right.`, hint: m.problem });
+    if (!r.mobile.trim()) add({ code: "E_MOBILE_MISSING", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the mobile number is missing.` });
+    else if (!m.ok) add({ code: "E_MOBILE_BAD", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the mobile number does not look right.`, hint: m.problem });
     const e = cleanEmail(r.email);
     if (!r.email.trim()) add({ code: "E_EMAIL_MISSING", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the email address is missing.` });
     else if (!e.ok) add({ code: "E_EMAIL_BAD", severity: "error", unit: r.unit, rowIds: [r.id], message: `${here}: the email address does not look right.`, hint: e.problem });
@@ -141,7 +141,7 @@ export function runChecks(rows: ListRow[], s: Settings): CheckReport {
   // ---- across units (warnings)
   const mobileUnits = new Map<string, Set<string>>();
   for (const u of units) for (const p of u.voters) if (cleanMobile(p.row.mobile, s.country).ok) { const k = p.row.mobile; const a = mobileUnits.get(k) ?? new Set<string>(); a.add(u.unit); mobileUnits.set(k, a); }
-  for (const [mob, us] of mobileUnits) if (us.size > 1) add({ code: "W_SAME_MOBILE", severity: "warning", unit: [...us][0]!, rowIds: units.filter((u) => us.has(u.unit)).flatMap((u) => u.voters.filter((p) => p.row.mobile === mob).map((p) => p.row.id)), message: `The phone number ending ${maskPhone(mob).slice(-4)} is the voter for ${us.size} units (${[...us].slice(0, 6).join(", ")}): one person would hold ${us.size} votes.`, hint: "Please confirm this is right." });
+  for (const [mob, us] of mobileUnits) if (us.size > 1) add({ code: "W_SAME_MOBILE", severity: "warning", unit: [...us][0]!, rowIds: units.filter((u) => us.has(u.unit)).flatMap((u) => u.voters.filter((p) => p.row.mobile === mob).map((p) => p.row.id)), message: `The mobile number ending ${maskPhone(mob).slice(-4)} is the voter for ${us.size} units (${[...us].slice(0, 6).join(", ")}): one person would hold ${us.size} votes.`, hint: "Please confirm this is right." });
   const nameUnits = new Map<string, Set<string>>();
   for (const u of units) for (const p of u.voters) if (p.row.name.trim()) { const k = nameKey(p.row.name); const a = nameUnits.get(k) ?? new Set<string>(); a.add(u.unit); nameUnits.set(k, a); }
   for (const [nk, us] of nameUnits) if (us.size > 1) add({ code: "W_DUP_NAME", severity: "warning", unit: [...us][0]!, rowIds: units.filter((u) => us.has(u.unit)).flatMap((u) => u.voters.filter((p) => nameKey(p.row.name) === nk).map((p) => p.row.id)), message: `The same voter name appears for ${us.size} units (${[...us].slice(0, 6).join(", ")}). Different people can share a name; please glance at it.` });

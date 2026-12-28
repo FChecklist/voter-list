@@ -35,7 +35,7 @@ export const MODE_WORDS = { in_person: "In person", online: "Online", offline: "
 export const ROSTER_WHY = {
   noEmail: "No email address, or the email address is not valid. The email address is how a person is verified.",
   noUnit: "No Unit / House / Member ID.",
-  badUnit: "The Unit / House / Member ID looks wrong (for example a phone number or an email address).",
+  badUnit: "The Unit / House / Member ID looks wrong (for example a mobile number or an email address).",
   noName: "No name, or the name is too long.",
   duplicate: "The same ID and email address appear earlier.",
 } as const;
@@ -76,7 +76,7 @@ export const rightsRefusal = (c: { fields: string[]; headings: Array<{ field: st
   return parts.length ? `${parts.join(" ")} Nothing was uploaded.` : null;
 };
 /** The message src/lists.ts builds when a title, a place or a list name holds a phone number or an email address (`noContactDetails`), for the three words the attendance code gives it. */
-export const NO_CONTACT: readonly string[] = ["the title", "the place", "the name"].map((what) => `Please do not write phone numbers or email addresses in ${what}.`);
+export const NO_CONTACT: readonly string[] = ["the title", "the place", "the name"].map((what) => `Please do not write mobile numbers or email addresses in ${what}.`);
 
 /** Messages from the shared sign-in and request code (auth, handler, store, audit) that these pages also show. The handler builds the last two itself (a failure on our side, and a fixed record). */
 const SHARED = [
