@@ -1,14 +1,20 @@
 {
   "product": "voter-list",
-  "version": "0.27.6",
+  "version": "0.27.7",
   "releasedAt": null,
   "releasedAtIST": "not deployed yet",
-  "commit": "6845631",
+  "commit": "7aeeb01",
   "changes": [
+    {
+      "version": "0.27.7",
+      "commit": "7aeeb01",
+      "releasedAt": null,
+      "notes": "Terms and Conditions (version terms-2026-12-28-2) add: A wrong or double charge is refunded in full."
+    },
     {
       "version": "0.27.6",
       "commit": "6845631",
-      "releasedAt": null,
+      "releasedAt": "2026-12-28",
       "notes": "A phone number from any country is accepted when written with + and the country code."
     },
     {

@@ -174,7 +174,7 @@ export async function editRecord(c: VoterCtx, id: string, input: RecordInput) {
 }
 
 /** The version of the Terms and Conditions page (public/terms/index.html) in force; written to the signed trail on every confirm. */
-export const TERMS_VERSION = "terms-2026-12-28";
+export const TERMS_VERSION = "terms-2026-12-28-2";
 
 export async function confirmRecord(c: VoterCtx, id: string) {
   open(c);
