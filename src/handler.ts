@@ -1,7 +1,7 @@
 // The HTTP API. One function, handle(request, env, now), used by the Cloudflare Pages Function, the dev server and the tests.
 // Words: a "list" is a voter list (a row of `societies`); a "record" is one person's enrolment for one flat or house.
 import { auditAll, auditEntries, auditHead, pseudonym, verifyAudit, verifySegment } from "./audit";
-import { checkTurnstile, endSession, HttpError, sessionFrom, startCode, verifyCode, MEMBER_SESSION_MS, STAFF_SESSION_MS, type Session } from "./auth";
+import { checkTurnstile, endSession, HttpError, renewSession, sessionFrom, startCode, verifyCode, MEMBER_SESSION_MS, STAFF_SESSION_MS, type Session } from "./auth";
 import type { Env } from "./db";
 import * as attendance from "./attendance";
 import { serviceConfig, statusOf } from "./attendance-service";
@@ -257,6 +257,18 @@ route("GET", "/api/lists/:sid/audit/export.json", async (r) => {
   return file(body, "application/json", "audit-trail.json");
 });
 
+/** Every visit with a live sign-in sends its cookie again for another 400 days. Never on an answer a shared cache may keep, and never over a sign-in or sign-out in the same answer. */
+async function keepSignedIn(req: Request, env: Env, now: number, res: Response): Promise<Response> {
+  if (/\bpublic\b/.test(res.headers.get("cache-control") ?? "")) return res;
+  const jar = cookies(req);
+  for (const name of ["vl", "vlm"]) {
+    const token = jar[name];
+    if (!token || (res.headers.get("set-cookie") ?? "").includes(`${name}=`)) continue;
+    try { if (await renewSession(env, token, now)) res.headers.append("set-cookie", setCookie(env, name, token, STAFF_SESSION_MS / 1000)); } catch { /* the answer matters more than the renewal; the next visit tries again */ }
+  }
+  return res;
+}
+
 // ------------------------------------------------------------------------------------------------------------------ the entry point
 export async function handle(req: Request, env: Env, now: number = Date.now()): Promise<Response> {
   const url = new URL(req.url);
@@ -286,7 +298,7 @@ export async function handle(req: Request, env: Env, now: number = Date.now()): 
         if (!text.trim()) return (cached = {});
         try { const j = JSON.parse(text); if (!j || typeof j !== "object" || Array.isArray(j)) throw 0; return (cached = j as Record<string, unknown>); } catch { throw new HttpError(400, "The request could not be read.", "bad_json"); }
       };
-      return await rt.h({ req, env, now, url, params, ip: req.headers.get("cf-connecting-ip") ?? "local", body });
+      return await keepSignedIn(req, env, now, await rt.h({ req, env, now, url, params, ip: req.headers.get("cf-connecting-ip") ?? "local", body }));
     }
     throw new HttpError(404, "Not found.", "not_found");
   } catch (e) {

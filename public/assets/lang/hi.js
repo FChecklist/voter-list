@@ -145,7 +145,7 @@
     "Send me a code": "मुझे कोड भेजिए",
     "We will email you a 6-digit code. There is no password to remember.": "हम आपको 6 अंकों का कोड ई-मेल करेंगे। कोई पासवर्ड याद रखने की ज़रूरत नहीं।",
     "The email address": "ई-मेल आईडी",
-    "What happens next: you enter the code here, and stay signed in for 8 hours on this device.": "आगे क्या होगा: आप कोड यहाँ डालेंगे और इस उपकरण पर 8 घंटे तक साइन इन रहेंगे।",
+    "What happens next: you enter the code here, and stay signed in on this device until you sign out.": "आगे क्या होगा: आप कोड यहाँ डालेंगे और साइन आउट करने तक इस उपकरण पर साइन इन रहेंगे।",
     "A 6-digit code is on its way to": "6 अंकों का कोड भेजा जा रहा है:",
     ". It works for 10 minutes. Nothing after a few minutes? Please check Spam, or try again later (a busy day can delay codes). If you cannot see it, please look in Spam or Promotions.": "। यह 10 मिनट तक चलेगा। कुछ मिनट में न आए तो कृपया स्पैम या प्रमोशन देख लीजिए, या थोड़ी देर बाद फिर कोशिश कीजिए (व्यस्त दिन में कोड देर से आ सकता है)।",
     "The code": "कोड",

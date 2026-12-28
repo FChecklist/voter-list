@@ -78,7 +78,7 @@
       return [el("p", { class: "muted" }, "We will email you a 6-digit code. There is no password to remember."),
         el("form", { on: { submit: async (e) => { e.preventDefault(); err.clear(); S.email = email.value.trim(); await window.VL.busy(btn, async () => { btn.textContent = "Sending…"; try { await api("POST", A("/start"), { email: S.email, turnstileToken: cap.token() }); S.codeSent = true; S.codeFor = S.email; S.justMoved = false; draw("signin"); devHint(); } catch (x) { err.show(x.message); cap.reset(); } }); } } },
           el("label", { for: "em" }, "Email address"), email, cap.node, err, el("div", { class: "row" }, btn)),
-        el("p", { class: "tiny muted" }, "What happens next: you enter the code here, and stay signed in for 8 hours on this device.")];
+        el("p", { class: "tiny muted" }, "What happens next: you enter the code here, and stay signed in on this device until you sign out.")];
     }
     const code = el("input", { id: "cd", class: "codebox", type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "14", required: true, "aria-describedby": "cdh", placeholder: "000000" });
     const btn = el("button", { class: "btn brass big", type: "submit" }, "Continue");
