@@ -65,7 +65,7 @@ export const RES = {
   badTieRule: "Please choose how a tie is settled: lot, chair or revote.",
   badTieWinners: (post: string, open: number) => `For "${post}", please name exactly ${open} of the tied candidates as the winners of the tie.`,
   noTie: (post: string) => `"${post}" has no tie, so no winners of a tie can be named.`,
-  contact: (where: string) => `Please do not write phone numbers or email addresses in ${where}.`,
+  contact: (where: string) => `Please do not write mobile numbers or email addresses in ${where}.`,
   noFinalList: "The final voter list must be frozen before a result can be made. Please freeze the list first.",
   noSuchList: "That final voter list was not found in this list.",
   noSuchAttendance: "That attendance session was not found in this list.",

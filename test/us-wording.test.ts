@@ -35,13 +35,13 @@ export function withoutExpressions(t: string): string {
 export const textsOf = (src: string): string[] => stringLiterals(src, true);
 
 /** India-only words and currencies. A word that is only an internal name (a table, a key, a stored kind value) is allowed below with a reason. */
-const INDIA = /(\bRs\b\.?\s*\d|\bRs\.|₹|\bINR\b|\blakhs?\b|\bcrores?\b|\bRWA\b|\bAOA\b|\baadhaar\b|\bwards?\b|\bsocieties\b|\bsociety\b|\bbye-?laws?\b|\bflats?\b|\bmobiles?\b|\ben-IN\b|\brupees?\b|\bGST\b|\bPIN ?code\b|\bregistrar\b)/i;
+const INDIA = /(\bRs\b\.?\s*\d|\bRs\.|₹|\bINR\b|\blakhs?\b|\bcrores?\b|\bRWA\b|\bAOA\b|\baadhaar\b|\bwards?\b|\bsocieties\b|\bsociety\b|\bbye-?laws?\b|\bflats?\b|\ben-IN\b|\brupees?\b|\bGST\b|\bPIN ?code\b|\bregistrar\b)/i;
 const SQL = /\b(SELECT|INSERT INTO|UPDATE|DELETE FROM|CREATE|ALTER)\b/;
 
 /** Allowed leftovers, each with a reason. A bare lowercase word is a key or a stored value, never a sentence a person reads. */
 function allowed(file: string, text: string): boolean {
   if (SQL.test(text)) return true;                                             // SQL names the real table societies / society_id
-  if (/^[A-Za-z_]+$/.test(text) && !/^(Mobile|Flat|Flats)$/.test(text)) return true; // keys, stored values, header aliases
+  if (/^[A-Za-z_]+$/.test(text) && !/^(Flat|Flats)$/.test(text)) return true; // keys, stored values, header aliases
   if (/societ|society/.test(text) && /\$\{[^}]*society/.test(text) && !INDIA.test(text.replace(/\$\{[^}]*\}/g, " "))) return true; // ${society.name} is code, not words
   if (file === "src/lists.ts" && /^(RWA|AOA|Co-operative society|India)$/.test(text)) return true; // stored kind values (a CHECK in migration 0001) and the country list
   if (text === "Society ID") return true;                                      // the stored document type (a CHECK in the database); pages show it as "Association ID" through VL.docLabel
@@ -124,7 +124,7 @@ describe("US dollars only: no price in rupees, and no price figure invented", ()
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // 0.27.0 (audit B of PR 33): words, dates, phone numbers and time zones that a US visitor meets.
-const BANNED = /(\bsociet(y|ies)\b|\bflats?\b|\breturning officers?\b|\be-mail\b|\bAnnual General Meeting\b|\benrol(ment)?\b|\bcut-off\b|\borganis(e|ed|ing)\b|\bauthoris(e|ed)\b|\bmobile numbers?\b|\bcancell(ed|ing)\b|\bneighbours?\b|\b(colour|favour|honour|behaviour|centre|licence|programme|whilst|cheque|judgement)s?\b)/i; // round 2: British spellings (US: canceled, neighbor, color ...)
+const BANNED = /(\bsociet(y|ies)\b|\bflats?\b|\breturning officers?\b|\be-mail\b|\bAnnual General Meeting\b|\benrol(ment)?\b|\bcut-off\b|\borganis(e|ed|ing)\b|\bauthoris(e|ed)\b|\bcancell(ed|ing)\b|\bneighbours?\b|\b(colour|favour|honour|behaviour|centre|licence|programme|whilst|cheque|judgement)s?\b)/i; // round 2: British spellings (US: canceled, neighbor, color ...)
 const BANNED_RE = BANNED;
 
 function allowedBanned(file: string, text: string): boolean {
@@ -141,7 +141,7 @@ function allowedBanned(file: string, text: string): boolean {
 
 describe("US wording 0.27.0: the words audit B found", () => {
   const files = [...walk("src"), ...walk("public/assets")].filter((f) => /\.(js|ts)$/.test(f) && f.replace(/\\/g, "/") !== HINDI);
-  test("no visitor-facing sentence says society, flat, returning officer, e-mail, Annual General Meeting, enrol, cut-off, organise, authorise or mobile number", () => {
+  test("no visitor-facing sentence says society, flat, returning officer, e-mail, Annual General Meeting, enrol, cut-off, organise, or authorise", () => {
     const bad: string[] = [];
     for (const f of files) for (const t of textsOf(read(f))) { const visible = withoutExpressions(t); if (BANNED_RE.test(visible) && !allowedBanned(f.replace(/\\/g, "/"), t)) bad.push(`${f}: ${t.slice(0, 100)}`); }
     expect(bad).toEqual([]);

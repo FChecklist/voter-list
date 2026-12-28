@@ -82,7 +82,7 @@
     const switcher = S.me.lists.length > 1 ? el("div", { class: "row" }, el("label", { for: "sw", class: "tiny" }, "Lists"), el("select", { id: "sw", on: { change: async (e) => { S.sid = e.target.value; location.hash = "#/" + S.sid; S.open = null; await reload(); } } }, S.me.lists.map((l) => el("option", { value: l.id, selected: l.id === S.sid }, l.name)))) : null;
     const newBtn = ov.role === "organizer" || true ? el("button", { class: "btn ghost small", type: "button", on: { click: () => { S.creating = true; S.ov = null; draw(); } } }, "Start another list") : null;
     const frozenNote = ov.list.phase === "frozen" ? el("p", { class: "note ok" }, "This list is frozen. Its records are fixed. Step 7 has the final list and the way to reopen it for a new meeting.") : null;
-    const page = el("div", { class: "page" }, el("div", { class: "hero" }, el("h1", {}, ov.list.name), el("p", { class: "muted" }, "You are signed in as ", el("b", {}, roleWord()), ov.masked ? ". Names, phones and email addresses are masked for you until you open a record." : "."), switcher, el("div", { class: "row" }, newBtn)),
+    const page = el("div", { class: "page" }, el("div", { class: "hero" }, el("h1", {}, ov.list.name), el("p", { class: "muted" }, "You are signed in as ", el("b", {}, roleWord()), ov.masked ? ". Names, mobile numbers and email addresses are masked for you until you open a record." : "."), switcher, el("div", { class: "row" }, newBtn)),
       frozenNote, window.VL.stepbar(steps, OR.go), window.VL.stepcards(steps, OR.go), ...OR.extras());
     root.replaceChildren(page);
     if (focusKey) window.VL.focusStep(focusKey);
@@ -157,7 +157,7 @@
       ov.list.phase === "open" ? up : null];
   };
   function uploadBox() {
-    const err = window.VL.err(); const out = el("div"); const ta = el("textarea", { id: "up", placeholder: "Or paste rows here: Unit, Name, Role, Phone, Email", style: "min-height:90px" }); const file = el("input", { id: "uf", type: "file", accept: ".csv,.xlsx" });
+    const err = window.VL.err(); const out = el("div"); const ta = el("textarea", { id: "up", placeholder: "Or paste rows here: Unit, Name, Role, Mobile number, Email", style: "min-height:90px" }); const file = el("input", { id: "uf", type: "file", accept: ".csv,.xlsx" });
     const send = async (dry) => {
       err.clear(); const f = file.files[0]; let body;
       try {
@@ -165,7 +165,7 @@
         else if (ta.value.trim()) body = { format: "paste", text: ta.value }; else { err.show("Please choose a file or paste some rows."); return; }
         const x = await api("POST", `/api/lists/${S.sid}/records/import`, { ...body, dryRun: dry });
         if (dry) {
-          window.VL.fill(out, el("div", { class: "note" }, el("b", {}, `${x.willAdd} people will be invited`), `, out of ${x.read} rows read.`, " Skipped: ", Object.entries(x.skipped).filter(([, n]) => n).map(([k, n]) => `${n} ${({ duplicate: "already there", noEmail: "without a usable email address", noUnit: "without a unit", notAllowed: "with a role this list does not allow", noName: "without a name", badUnit: "with a unit or member ID that could not be used (too long, odd characters, or a phone number or email address)" })[k]}`).join(", ") || "none", "."),
+          window.VL.fill(out, el("div", { class: "note" }, el("b", {}, `${x.willAdd} people will be invited`), `, out of ${x.read} rows read.`, " Skipped: ", Object.entries(x.skipped).filter(([, n]) => n).map(([k, n]) => `${n} ${({ duplicate: "already there", noEmail: "without a usable email address", noUnit: "without a unit", notAllowed: "with a role this list does not allow", noName: "without a name", badUnit: "with a unit or member ID that could not be used (too long, odd characters, or a mobile number or email address)" })[k]}`).join(", ") || "none", "."),
             x.problems.length ? el("ul", { class: "small" }, x.problems.slice(0, 8).map((p) => el("li", {}, typeof p === "string" ? p : p.message || JSON.stringify(p)))) : null,
             x.rights && x.rights.wouldRefuse ? el("p", { class: "note bad" }, x.rights.wouldRefuse) : null,
             x.willAdd && !(x.rights && x.rights.wouldRefuse) ? el("div", { class: "row" }, el("button", { class: "btn brass", type: "button", on: { click: () => send(false) } }, `Invite ${x.willAdd} people`)) : null);

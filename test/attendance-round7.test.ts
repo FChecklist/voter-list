@@ -338,7 +338,7 @@ describe("4. Hindi for the texts the server builds", () => {
     const bad = [(await post({ title: "Call 9876543210" })).json.error, (await post({ place: "Ring 9876543210" })).json.error];
     const jar = await s.h.staff("solo@sample.example");
     bad.push((await s.h.call("POST", "/api/attendance/rosters", { title: "List 9876543210", format: "paste", text: "x" }, jar)).json.error);
-    expect(bad).toEqual(["the title", "the place", "the name"].map((w) => `Please do not write phone numbers or email addresses in ${w}.`));
+    expect(bad).toEqual(["the title", "the place", "the name"].map((w) => `Please do not write mobile numbers or email addresses in ${w}.`));
     for (const m of bad) { expect(EM.SERVER_TEXTS, m).toContain(m); expect(hasHindi(m), m).toBe(true); }
   });
 

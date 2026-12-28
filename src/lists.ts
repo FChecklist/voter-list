@@ -21,7 +21,7 @@ export const permanentHostEmail = (env: Env): string => (env.PERMANENT_HOST_EMAI
 export const MAX_SCANNED_CHARS = 20_000;
 export function noContactDetails(text: string, what: string) {
   if (text.length > MAX_SCANNED_CHARS) throw new HttpError(400, `Please keep ${what} under ${MAX_SCANNED_CHARS.toLocaleString("en-US")} letters.`, "bad_text");
-  if (scanPublic(text).length) throw new HttpError(400, `Please do not write phone numbers or email addresses in ${what}.`);
+  if (scanPublic(text).length) throw new HttpError(400, `Please do not write mobile numbers or email addresses in ${what}.`);
 }
 
 export interface ListInput { name: string; kind: string; kindOther?: string; country?: string; state?: string; regNo?: string; regOffice?: string; byeLawsNote?: string; ruleCode?: number; ruleClause?: string; weightMode?: string; reasonPublic?: string; duesEnabled?: boolean; duesCutoff?: string | null; tzOffsetMin?: number; tzName?: string | null; docsRequired?: boolean; cutoff?: string | null }
@@ -149,7 +149,7 @@ export async function listTeam(ctx: StaffCtx) {
 export async function inviteHost(ctx: StaffCtx, input: { email: string; mobile?: string }) {
   need(ctx, "team");
   const em = cleanEmail(input.email); if (!em.ok) throw new HttpError(400, "Please type a proper email address for the new co-organizer.");
-  const mob = input.mobile ? cleanMobile(input.mobile, ctx.society.country) : null; if (mob && !mob.ok) throw new HttpError(400, "That phone number does not look right.");
+  const mob = input.mobile ? cleanMobile(input.mobile, ctx.society.country) : null; if (mob && !mob.ok) throw new HttpError(400, "That mobile number does not look right.");
   await rateLimit(ctx.env, `invite:${ctx.society.id}`, 20, 3_600_000, ctx.now);
   await rateLimit(ctx.env, `invite-acct:${ctx.email}`, 15, 86_400_000, ctx.now); // one account cannot use up the day's staff mail
   await rateLimit(ctx.env, `invite-to:${em.value}`, 3, 86_400_000, ctx.now); // one inbox is never filled with invitations

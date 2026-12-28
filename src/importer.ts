@@ -7,7 +7,7 @@ import { reasonFromSheet } from "./reasons";
 import { dateExample, cleanEmail, cleanMobile, cleanName, parseCapacity, parseDate, parseWeight, parseYesNo, squeeze, unitDisplay, unitKey } from "./text";
 
 export type Field = "unit" | "name" | "capacity" | "mobile" | "email" | "voter" | "weight" | "attend" | "vote" | "dues" | "reason";
-export const FIELD_LABEL: Record<Field, string> = { unit: "Unit / House / Member ID", name: "Name", capacity: "Capacity", mobile: "Phone", email: "Email", voter: "Authorized to vote", weight: "Weight", attend: "Allowed to attend", vote: "Allowed to vote", dues: "Dues paid on", reason: "Reason (if not allowed to vote)" };
+export const FIELD_LABEL: Record<Field, string> = { unit: "Unit / House / Member ID", name: "Name", capacity: "Capacity", mobile: "Mobile number", email: "Email", voter: "Authorized to vote", weight: "Weight", attend: "Allowed to attend", vote: "Allowed to vote", dues: "Dues paid on", reason: "Reason (if not allowed to vote)" };
 
 /** Rows that were marked "authorized" only because they are alone in the sheet (not because the sheet said Yes). */
 export const autoMarked = new WeakSet<object>();
@@ -186,7 +186,7 @@ export function normalizeRows(raw: RawRow[], hm: HeaderMap, opt: NormalizeOption
     unit_tidy: "IDs written in a tidier form (spaces and letter case)", unit_variants: "units that were written two ways and now read one way",
     name_case: "names written in capitals or in small letters now start with capital letters", name_tidy: "names tidied (stray spaces and marks)",
     capacity_blank: "blank capacities left blank (the Checks ask you to choose; one click can fill them all)", capacity_blank_nocol: "rows with no Capacity column left blank (the Checks ask you to choose; one click can fill them all)",
-    capacity_words: "capacities written another way (such as 'owner' or 'tenant')", mobile_format: "phone numbers written in a tidier form (no +91 or +1, spaces or dashes)",
+    capacity_words: "capacities written another way (such as 'owner' or 'tenant')", mobile_format: "mobile numbers written in a tidier form (no +91 or +1, spaces or dashes)",
     email_format: "email addresses written in small letters and tidied", date_format: "dates read and written one way",
     reason_marks: "people with a reason written but no No in the Yes / No columns: marked not allowed to vote, with that reason",
     voter_single: "units with one person: that person marked as authorized to vote (the Organizer's upload; the Organizer decides this)", weight_inherit: "co-owner lines given the same weight as their unit",

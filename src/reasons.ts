@@ -61,7 +61,7 @@ export function chooseReason(code: unknown, note: unknown): { code: string; note
   if (!REASON_CODES.includes(c)) return "Please choose a reason from the list.";
   const n = typeof note === "string" ? note.replace(/\s+/g, " ").trim().slice(0, NOTE_MAX) : "";
   if (c === "other" && n.length < 3) return "Please write the reason in a few words.";
-  if (hasContact(n)) return "This looks like a phone number, an email address or a link. Please leave those out of the reason (write long numbers with words between them).";
+  if (hasContact(n)) return "This looks like a mobile number, an email address or a link. Please leave those out of the reason (write long numbers with words between them).";
   return { code: c, note: n };
 }
 

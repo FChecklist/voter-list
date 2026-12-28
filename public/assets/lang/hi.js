@@ -52,7 +52,7 @@
     "Please copy it by hand:": "कृपया इसे हाथ से कॉपी कीजिए:",
     "Enrollment and changes are open until": "इस समय तक नाम दर्ज कराया और जानकारी बदली जा सकती है:",
     "Many people are saving at the same moment. Nothing was lost; please try again in a few seconds.": "बहुत से लोग एक ही समय सहेज रहे हैं। कुछ भी खोया नहीं है; कृपया कुछ सेकंड बाद फिर कोशिश कीजिए।",
-    ". Names, phone numbers and email addresses are masked.": "। नाम, मोबाइल नंबर और ई-मेल आईडी ढके हुए हैं।",
+    ". Names, mobile numbers and email addresses are masked.": "। नाम, मोबाइल नंबर और ई-मेल आईडी ढके हुए हैं।",
     "A tip for busy days: people you upload or add here are already known to the list, so their codes never wait. New people who find the link themselves share 25 codes a day.": "व्यस्त दिनों के लिए एक सुझाव: जिन्हें आप यहाँ अपलोड या जोड़ते हैं वे सूची में पहले से जाने-पहचाने होते हैं, इसलिए उनके कोड को इंतज़ार नहीं करना पड़ता। लिंक खुद ढूँढकर आने वाले नए लोग एक दिन में 25 कोड साझा करते हैं।",
     "Table: scroll sideways to see every column": "तालिका: सभी कॉलम देखने के लिए बगल में खिसकाइए",
     "Please check the details and press Confirm and send.": "कृपया जानकारी जाँचिए और 'पुष्टि करें और भेजें' दबाइए।",
@@ -63,7 +63,7 @@
     "I am the": "मैं हूँ",
     "Please type the Unit / House / Member ID (up to 40 characters).": "कृपया फ़्लैट / मकान / सदस्य क्रमांक लिखिए (अधिकतम 40 अक्षर)।",
     "Please type only the unit or house number, such as A-101 or Tower 2, 304.": "कृपया केवल फ़्लैट या मकान नंबर लिखिए, जैसे A-101 या टावर 2, 304।",
-    "That ID looks like a phone number or an email address. Please check it and type the unit, house or member ID instead.": "यह क्रमांक फ़ोन नंबर या ई-मेल आईडी जैसा दिखता है। कृपया इसे जाँचिए और फ़्लैट, मकान या सदस्य आईडी लिखिए।",
+    "That ID looks like a mobile number or an email address. Please check it and type the unit, house or member ID instead.": "यह क्रमांक मोबाइल नंबर या ई-मेल आईडी जैसा दिखता है। कृपया इसे जाँचिए और फ़्लैट, मकान या सदस्य आईडी लिखिए।",
     "A proxy needs the name of the owner they act for.": "प्रतिनिधि को उस मालिक का नाम देना होगा जिसकी ओर से वे काम करते हैं।",
     "This list has reached its size limit of 6000 records. Please ask the Organizer.": "इस सूची में 6000 रिकॉर्ड की सीमा पूरी हो चुकी है। कृपया आयोजक से कहिए।",
     "You already have a record for this home.": "इस घर के लिए रिकॉर्ड पहले से है।",
@@ -174,7 +174,7 @@
     "You are a member of the association": "आप सोसाइटी के सदस्य हैं",
     "Please say true or false.": "कृपया सही या ग़लत बताइए।",
     "Approved": "स्वीकृत",
-    "This looks like a phone number, an email address or a link. Please leave those out of the reason (write long numbers with words between them).": "यह फ़ोन नंबर, ई-मेल आईडी या लिंक जैसा लगता है। कृपया इन्हें कारण में न लिखिए (लंबे अंक शब्दों के बीच में लिखिए)।",
+    "This looks like a mobile number, an email address or a link. Please leave those out of the reason (write long numbers with words between them).": "यह मोबाइल नंबर, ई-मेल आईडी या लिंक जैसा लगता है। कृपया इन्हें कारण में न लिखिए (लंबे अंक शब्दों के बीच में लिखिए)।",
     "Choose a reason...": "कोई कारण चुनिए...",
     "The Organizer has decided about the vote for this unit, so the unit cannot be changed here. Please ask the Organizer.": "इस फ़्लैट के लिए वोट का फ़ैसला आयोजक ने किया है, इसलिए यहाँ फ़्लैट नहीं बदला जा सकता। कृपया आयोजक से कहिए।",
     "As the list stands now, you are allowed to vote.": "सूची की मौजूदा स्थिति के अनुसार, आप वोट देने के लिए अधिकृत हैं।",
@@ -197,10 +197,10 @@
     "Another reason (I will write it below)": "कोई और कारण (मैं नीचे लिखूँगा)",
     "Why is this person not allowed to vote?": "यह व्यक्ति वोट क्यों नहीं दे सकता?",
     "A few words of explanation (needed for 'Another reason', optional for the others)": "कुछ शब्दों में समझाइए ('कोई और कारण' के लिए ज़रूरी, बाकी के लिए वैकल्पिक)",
-    "Please do not write phone numbers or email addresses.": "कृपया फ़ोन नंबर या ई-मेल आईडी न लिखिए।",
+    "Please do not write mobile numbers or email addresses.": "कृपया मोबाइल नंबर या ई-मेल आईडी न लिखिए।",
     "Please write the reason in a few words.": "कृपया कारण कुछ शब्दों में लिखिए।",
     "Please choose a reason from the list.": "कृपया सूची में से कोई कारण चुनिए।",
-    "Please leave out email addresses, links and phone numbers from the reason.": "कृपया कारण में ई-मेल आईडी, लिंक और फ़ोन नंबर न लिखिए।",
+    "Please leave out email addresses, links and mobile numbers from the reason.": "कृपया कारण में ई-मेल आईडी, लिंक और मोबाइल नंबर न लिखिए।",
     "The Organizer gave the reason this person may not vote, so only the Organizer can change it.": "इस व्यक्ति के वोट न दे पाने का कारण आयोजक ने दिया है, इसलिए केवल आयोजक ही इसे बदल सकता है।",
     "This person is allowed to vote, so there is no reason to give.": "यह व्यक्ति वोट दे सकता है, इसलिए कारण देने की ज़रूरत नहीं।",
     "Please choose what the public list may say about people who are not allowed to vote.": "कृपया चुनिए कि जो लोग वोट नहीं दे सकते, उनके बारे में सार्वजनिक सूची क्या बता सकती है।",
@@ -215,8 +215,8 @@
     "Unit": "फ़्लैट",
     "Name": "नाम",
     "Role": "भूमिका",
-    "Phone": "मोबाइल",
-    "Phone number": "मोबाइल नंबर",
+    "Mobile": "मोबाइल",
+    "Mobile number": "मोबाइल नंबर",
     "Email address": "ई-मेल आईडी",
     "May vote": "मतदान कर सकते हैं",
     "Name of the owner you act for": "जिस मालिक की ओर से आप काम करते हैं, उनका नाम",
@@ -321,7 +321,7 @@
 
     // server messages a voter may meet
     "Please choose how you are connected to this home.": "कृपया बताइए कि आप इस घर से कैसे जुड़े हैं।",
-    "Please type a proper phone number.": "कृपया सही मोबाइल नंबर लिखिए।",
+    "Please type a proper mobile number.": "कृपया सही मोबाइल नंबर लिखिए।",
     "Please type the full name (2 to 120 letters).": "कृपया पूरा नाम लिखिए (2 से 120 अक्षर)।",
     "A record for that home already exists.": "इस घर के लिए रिकॉर्ड पहले से है।",
     "You already have a record for this home. It is shown below; please open it.": "इस घर के लिए रिकॉर्ड पहले से है। वह नीचे दिखाया गया है; कृपया उसे खोलिए।",
@@ -432,7 +432,7 @@
     "will be left out.": "छोड़ दिए जाएँगे।",
     "No email address, or the email address is not valid. The email address is how a person is verified.": "ई-मेल आईडी नहीं है, या मान्य नहीं है। ई-मेल आईडी से ही व्यक्ति की पहचान होती है।",
     "No Unit / House / Member ID.": "फ़्लैट / मकान / सदस्य आईडी नहीं है।",
-    "The Unit / House / Member ID looks wrong (for example a phone number or an email address).": "फ़्लैट / मकान / सदस्य आईडी गलत लगती है (जैसे फ़ोन नंबर या ई-मेल आईडी)।",
+    "The Unit / House / Member ID looks wrong (for example a mobile number or an email address).": "फ़्लैट / मकान / सदस्य आईडी गलत लगती है (जैसे मोबाइल नंबर या ई-मेल आईडी)।",
     "No name, or the name is too long.": "नाम नहीं है, या नाम बहुत लंबा है।",
     "The same ID and email address appear earlier.": "यही आईडी और ई-मेल आईडी पहले आ चुकी हैं।",
 
@@ -449,9 +449,9 @@
     //   6. "Someone else changed this at the same moment. Please look again and try once more."
     //   7. "Something went wrong on our side. Nothing was lost; please try again."
     //   8. "That record is fixed and cannot be changed."
-    //   9. "Please do not write phone numbers or email addresses in the title."
-    //   10. "Please do not write phone numbers or email addresses in the place."
-    //   11. "Please do not write phone numbers or email addresses in the name."
+    //   9. "Please do not write mobile numbers or email addresses in the title."
+    //   10. "Please do not write mobile numbers or email addresses in the place."
+    //   11. "Please do not write mobile numbers or email addresses in the name."
     //   12. "We could not find the heading row. The first column should be called 'Unit / House / Member ID' (or 'ID'). Please use the template."
     //   13. "The Excel file is empty."
     //   14. "There is nothing to read. Please choose a file or paste the list."
@@ -570,6 +570,6 @@
     [/^(\d+) rows?$/, (n) => n + " पंक्तियाँ"],
     // Added in version 0.3.3 (needs a native Hindi reader, see the list above): the sessions table count, and the place, title and name messages
     [/^(\d+) of (\d+)$/, (a, b) => b + " में से " + a],
-    [/^Please do not write phone numbers or email addresses in the (title|place|name)\.$/, (w) => "कृपया " + ({ title: "शीर्षक", place: "स्थान", name: "नाम" })[w] + " में फ़ोन नंबर या ई-मेल आईडी न लिखिए।"],
+    [/^Please do not write mobile numbers or email addresses in the (title|place|name)\.$/, (w) => "कृपया " + ({ title: "शीर्षक", place: "स्थान", name: "नाम" })[w] + " में मोबाइल नंबर या ई-मेल आईडी न लिखिए।"],
   ],
 };

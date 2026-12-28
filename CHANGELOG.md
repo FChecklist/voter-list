@@ -2,15 +2,19 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
-## Unreleased - 2026-12-28 (VTR-04; not deployed)
+## 0.27.6 - 2026-12-28 (not deployed)
 
-The clean-up of old rows, including records a voter withdrew more than 30 days earlier, now runs on the first sign-in request of each day as well as on about one request in twenty (`src/auth.ts`, `purgeDue`). There is still no scheduled job.
+A member may have a number from another country: written with + (or 00) and the country code, 8 to 15 digits, it is accepted on lists set to India or the United States too. Pages, messages and Terms (terms-2026-12-28) say "mobile number" (owner order of 28 Dec 2026, which replaces the earlier wording rule for this word only). Numbers written without a country code are checked as before. 
 
 ## 0.27.5 - 2026-12-27 (not deployed yet)
 
-The commit field names `3221342`, the parent of the commit that bumped the version.
+The commit field names `0622a7b`, the parent of the squash commit on main that bumped the version.
 
 - After the payment window, a payment that cannot be confirmed now tells the payer one plain sentence.
+
+## Unreleased - 2026-12-28 (VTR-04; not deployed)
+
+The clean-up of old rows, including records a voter withdrew more than 30 days earlier, now runs on the first sign-in request of each day as well as on about one request in twenty (`src/auth.ts`, `purgeDue`). There is still no scheduled job.
 
 ## 0.27.4 - 2026-12-27 (not deployed)
 
