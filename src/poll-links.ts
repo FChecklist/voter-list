@@ -81,6 +81,21 @@ export async function sendAgendaLinks(ctx: StaffCtx, meetingId: string, origin: 
   }));
 }
 
+/** Tells a voter added to an election, with the same personal attendance link the others get. A mail that cannot go now is sent with the next "Email attendance links". */
+export async function mailAdded(ctx: StaffCtx, p: { title: string; opens_at: number; closes_at: number; attendance_session_id: string }, unitKey: string, email: string, origin: string): Promise<boolean> {
+  const { env, society, now } = ctx;
+  const s = await sessionOf(env, society.id, p.attendance_session_id);
+  const line = (await eligibleLines(env, society.id)).find((l) => l.row.unitKey === unitKey && l.row.email.trim().toLowerCase() === email);
+  if (!line) return false;
+  const token = randomHex(16);
+  try {
+    await sendMail(env, email, `Added as a voter: ${p.title}`,
+      `${society.name}\n${p.title}\n\nThe Organizer has added this email address as a voter. Voting is from ${when(p.opens_at, society)} to ${when(p.closes_at, society)}. The voting link is emailed when voting opens, to those marked present.\n\nAttendance: ${s.title}, ${when(s.starts_at, society)}${s.place ? `, ${s.place}` : ""}\nThe Organizer or the team marks attendance. Show them this personal link, or give them the ID in it:\n${origin}/ballot/#a=${token}\n\nTownhall Records`, "attendance-link", now, society.id);
+  } catch { return false; }
+  await env.DB.prepare("INSERT INTO pl_links (link_hash, society_id, kind, ref_id, voter_id, email, sent_at) VALUES (?, ?, 'attendance', ?, ?, ?, ?) ON CONFLICT(kind, ref_id, voter_id) DO UPDATE SET link_hash = excluded.link_hash, sent_at = excluded.sent_at").bind(await linkHash(token), society.id, s.id, line.voterId, email, now).run();
+  return true;
+}
+
 interface LinkRow { society_id: string; ref_id: string; voter_id: string; email: string }
 async function linkOf(env: Env, kind: "attendance" | "agenda", token: unknown): Promise<{ link: LinkRow; society: SocietyRow }> {
   const t = String(token ?? "");

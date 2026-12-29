@@ -9,7 +9,7 @@ const linkOf = (w: World, email: string) => {
 };
 const PLAN = [{ title: "President", seats: 1, run: [0, 1] }];
 
-async function world() {
+async function world(open = true) {
   const b = await base({ voters: 6, env: { LEGACY_VOTING: "" } });
   const w = await draft(b, { posts: PLAN });
   await toFinal(w, PLAN);
@@ -18,14 +18,36 @@ async function world() {
   const aid = need(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions`, { title: "Election day", startsAt: "2026-11-20T10:00", place: "Hall", mode: "offline" }, w.jar), 201).session.id;
   for (const r of w.h.raw.query("SELECT id FROM voters WHERE status = 'approved'").all() as Array<{ id: string }>) need(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions/${aid}/mark`, { voterId: r.id }, w.jar), 200);
   const pid = need(await w.h.call("POST", `/api/lists/${w.sid}/polls`, { kind: "election", refId: w.eid, opensAt: "2026-11-20T09:00", closesAt: "2026-11-21T18:00", attendanceSessionId: aid }, w.jar), 201).id as string;
+  if (!open) return { w, pid, aid };
   need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/code`, {}, w.jar), 200);
   need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/open`, { code: w.h.code(w.organizer) }, w.jar), 200);
   need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/links`, {}, w.jar), 200);
   need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/links`, {}, w.jar), 200);
-  return { w, pid };
+  return { w, pid, aid };
 }
 
 describe("an election by the emailed link", () => {
+  test("a voter added to the list after the notice can be added to the election until voting opens, is emailed, and votes", async () => {
+    const { w, pid, aid } = await world(false);
+    const add = (body: unknown) => w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/voters`, body, w.jar);
+    expect((await add({ email: "late@sample.example" })).json.code).toBe("not_on_list");
+    need(await w.h.call("POST", `/api/lists/${w.sid}/reopen`, { reason: "A new owner", confirm: "REOPEN" }, w.jar), 200);
+    need(await w.h.call("POST", `/api/lists/${w.sid}/records`, { unit: "B-9", name: "Late Owner", mobile: "9000000999", capacity: "Owner", email: "late@sample.example" }, w.jar), 201);
+    need(await w.h.call("POST", `/api/lists/${w.sid}/publish/frozen`, { eventName: "Committee election", eventType: "election", confirm: "FREEZE", closeNow: true, ackWarnings: true, ackPending: true }, w.jar), 201);
+    const r = need(await add({ email: "late@sample.example" }), 201);
+    expect(r.mailed).toBe(true); expect(r.homes.map((h: any) => h.unit)).toContain("B-9");
+    expect((await add({ email: "late@sample.example" })).json.code).toBe("exists");
+    const body = (w.h.raw.query("SELECT body FROM mail_outbox WHERE to_addr = 'late@sample.example' ORDER BY id DESC").get() as { body: string }).body;
+    expect(body).toContain("added this email address as a voter"); expect(body).toMatch(/#a=[0-9a-f]{32}/);
+    expect((w.h.raw.query("SELECT COUNT(*) AS n FROM activity_log WHERE action LIKE 'Voter added to the election%'").get() as { n: number }).n).toBe(1);
+    const late = (w.h.raw.query("SELECT id FROM voters WHERE email = 'late@sample.example'").get() as { id: string }).id;
+    need(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions/${aid}/mark`, { voterId: late }, w.jar), 200);
+    need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/code`, {}, w.jar), 200);
+    expect(need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/open`, { code: w.h.code(w.organizer) }, w.jar), 200).waiting).toBe(7);
+    for (let i = 0; i < 2; i++) need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/links`, {}, w.jar), 200);
+    need(await w.h.call("POST", "/api/ballot/submit", { v: linkOf(w, "late@sample.example"), answers: { [w.posts[0]!.id]: [cand(w, 0)] }, confirm: "FINAL" }), 201);
+    expect((await add({ email: emailOf(0) })).json.code).toBe("opened");
+  });
   test("candidates are chosen by the rules, one final submit for a flat, and the software publishes who is elected", async () => {
     const { w, pid } = await world();
     const post = w.posts[0]!.id;

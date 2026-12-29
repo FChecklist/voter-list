@@ -23,7 +23,7 @@ Project TOWNHALL. Change CHG-TOWNHALL-20261229-SECRETVOTING (29 Dec 2026). **Not
 
 ## What the Organizer decides, before voting opens
 
-Who is a voter (approve, add, remove, authorize on the voter list), the weight of each home (on the list, or for one vote on `/poll/`), proxies (who votes for which home), who votes (first marked present unless chosen otherwise, a named voter, a proxy, or nobody) and who is present (mark, or take the mark off). Each change is logged.
+Who is a voter (approve, add, remove, authorize on the voter list; for an election, a voter added after its notice is published on a new final list and then added on `/poll/`, and is emailed), the weight of each home (on the list, or for one vote on `/poll/`), proxies (who votes for which home), who votes (first marked present unless chosen otherwise, a named voter, a proxy, or nobody) and who is present (mark, or take the mark off). Each change is logged.
 
 What the software does when the Organizer has not decided: a home with one person has that person authorized; a home with no weight counts 1; the voting rule and dues check the Organizer chose leave people out; among several authorized voters the first marked present votes; a meeting needs the quorum the Organizer set.
 

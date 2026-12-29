@@ -37,6 +37,11 @@
       const set = (weightValue) => { const x = who.i.value; return api("PUT", url, { unit: h.unit, choice: x.startsWith("voter:") ? "voter" : x, email: x.startsWith("voter:") ? x.slice(6) : mail.i.value, name: name.i.value, weight: weightValue }).then(() => { edited.delete(h.unit); live.textContent = "Saved for home " + h.unit + "."; }); };
       box.append(el("fieldset", { class: "card" }, el("legend", null, "Home " + h.unit), people, data.mayChange ? [who.row, name.row, mail.row, weight.row, act("Save for this home", () => set(edited.has(h.unit) ? weight.i.value : "")), h.ownWeight ? act("Use the list weight", () => set("list").then(load)) : null] : null));
     }
+    if (data.mayChange && poll.kind === "election") {
+      const email = field("Email address of the voter to add", "email"), home = field("Home (needed if the address is on more than one)", "text");
+      box.append(el("h3", null, "Add a voter to this election"), el("p", null, "For a voter added after the notice: first add them to the voter list and publish the final list again."), email.row, home.row,
+        act("Add and email", () => api("POST", base + "/polls/" + poll.id + "/voters", { email: email.i.value, unit: home.i.value }).then(async (r) => { await load(); live.textContent = r.mailed ? "Added, and emailed." : "Added. The email could not go now; send it with Email attendance links."; })));
+    }
     return box;
   }
   async function load() {

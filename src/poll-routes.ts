@@ -40,6 +40,10 @@ export function mountPolls(m: PollMount) {
   route("POST", `${L}/polls/:pid/open`, async (r) => { const c = await staff(r); return json(await polls.openPoll(c, r.params.pid!, await r.body())); });
   route("POST", `${L}/polls/:pid/links`, async (r) => { const c = await staff(r); return json(await polls.sendLinks(c, r.params.pid!, await r.body(), r.url.origin)); });
   route("POST", `${L}/attendance/sessions/:aid/unmark`, async (r) => { const c = await staff(r); const b = await r.body(); return json(await unmark(c, r.params.aid!, b.voterId, b.reason)); });
+  route("POST", `${L}/polls/:pid/voters`, async (r) => {
+    const c = await staff(r); const x = await polls.addVoter(c, r.params.pid!, await r.body());
+    return json({ added: true, mailed: await links.mailAdded(c, x.poll, x.unitKey, x.email, r.url.origin), ...(await polls.listHomes(c, x.poll.id)) }, 201);
+  });
   route("GET", `${L}/polls/:pid/homes`, async (r) => json(await polls.listHomes(await staff(r), r.params.pid!)));
   route("PUT", `${L}/polls/:pid/homes`, async (r) => { const c = await staff(r); return json(await polls.setHome(c, r.params.pid!, await r.body())); });
   route("POST", `${L}/attendance/sessions/:aid/links`, async (r) => { const c = await staff(r); await r.body(); return json(await links.sendAttendanceLinks(c, r.params.aid!, r.url.origin)); });

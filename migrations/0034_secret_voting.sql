@@ -83,6 +83,21 @@ BEGIN SELECT RAISE(ABORT, 'guard_failed:Voting has been opened. It cannot be cha
 CREATE TRIGGER trg_pl_choices_open_u BEFORE UPDATE ON pl_choices WHEN (SELECT state FROM pl_polls WHERE id = OLD.poll_id) <> 'set'
 BEGIN SELECT RAISE(ABORT, 'guard_failed:Voting has been opened. It cannot be changed.::end'); END;
 
+-- voters the Organizer added to an election after its notice (the owner's rule: possible until voting is opened). Each is a line of a later final voter list, kept as it was when added.
+CREATE TABLE pl_added (
+  poll_id      TEXT NOT NULL REFERENCES pl_polls(id),
+  flat_key     TEXT NOT NULL,
+  unit         TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  email        TEXT NOT NULL COLLATE NOCASE CHECK (email LIKE '%_@_%._%'),
+  weight_milli INTEGER NOT NULL CHECK (weight_milli > 0),
+  added_by     TEXT NOT NULL,
+  added_at     INTEGER NOT NULL,
+  PRIMARY KEY (poll_id, flat_key, email)
+);
+CREATE TRIGGER trg_pl_added_open BEFORE INSERT ON pl_added WHEN (SELECT state FROM pl_polls WHERE id = NEW.poll_id) <> 'set'
+BEGIN SELECT RAISE(ABORT, 'guard_failed:Voting has been opened. It cannot be changed.::end'); END;
+
 CREATE TABLE pl_voted (
   poll_id  TEXT NOT NULL REFERENCES pl_polls(id),
   flat_key TEXT NOT NULL,
