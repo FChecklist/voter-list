@@ -497,8 +497,8 @@ describe("the free plan", () => {
 describe("a very large attendance", () => {
   test("opening is not refused because the sum of the mark times is larger than a JavaScript number holds exactly", async () => {
     const w = await world({ present: ["asha", "bharat", "chitra"] });
-    // one mark time beyond 2^53, so the sum of the times cannot be held exactly in a JavaScript number
-    w.h.raw.exec(`INSERT INTO att_marks (session_id, society_id, voter_id, method, marked_by, marked_at) VALUES ('${w.aid}', '${w.sid}', '${w.v.dev}', 'organizer', 'x', 9000000000000001)`);
+    // the largest exact whole number: with the other mark times added, the sum is beyond what JavaScript holds exactly
+    w.h.raw.exec(`INSERT INTO att_marks (session_id, society_id, voter_id, method, marked_by, marked_at) VALUES ('${w.aid}', '${w.sid}', '${w.v.dev}', 'organizer', 'x', 9007199254740991)`);
     need(await open(w), 200);
   });
 });
