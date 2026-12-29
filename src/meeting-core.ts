@@ -208,9 +208,9 @@ export async function quorumOf(env: Env, society: SocietyRow, m: MeetingRow, rul
     const v = await readCounts(env, m.attendance_session_id, now);
     if (!v.ok) return dress({ ruleSet: true, percent: p, linked: true, eligible: 0, present: 0, required: 0, met: false, words: v.text }, undefined, 0, true);
     if (basis === "weight") return dress({ ruleSet: true, percent: p, linked: true, eligible: 0, present: 0, required: 0, met: false, words: MSG.weightNeedsLocal }, undefined, v.value.counts.present, true);
-    // that service gives a number of people, not of homes: where some home has more than one person who may attend, a home could count twice, so a percent quorum is then not worked out
-    const who = p > 0 && !society.erased_at ? await attendance.eligibleLines(env, society.id) : [];
-    if (who.length > new Set(who.map((l) => l.row.unitKey)).size) return dress({ ruleSet: true, percent: p, linked: true, eligible: 0, present: 0, required: 0, met: false, words: MSG.homesNeedLocal }, undefined, v.value.counts.present, true);
+    // that service counts people on its own list and says nothing about homes, so no percent quorum is worked out from it (a home counts once).
+    // The earlier count of people stays reachable only for the tests of that service on a developer machine, like the earlier ways of voting (voting-rule.ts).
+    if (p > 0 && !(env.TEST_MODE === "1" && env.LEGACY_VOTING === "1")) return dress({ ruleSet: true, percent: p, linked: true, eligible: 0, present: 0, required: 0, met: false, words: MSG.homesNeedLocal }, undefined, v.value.counts.present, true);
     c = v.value.counts; heads = c.present;
   } else {
     const k = (await attendance.publicSession(env, society, m.attendance_session_id)).body.session.counts; // the answer is { body: { list, session }, personal } since attendance 0.3.3

@@ -289,7 +289,7 @@ In plain words: minutes are drafted (as before), **circulated** to the members, 
 ## Limits and choices (accepted, written down)
 
 - "Days of notice" are 24-hour days unless the rule has a day type (since 0.15.0). A notice sent exactly on the line is allowed.
-- Quorum counts homes, each once, unless the Organizer typed a weight basis (MT-3); the answer still names this basis `head` and its unit `people`. The separate Attendance service gives only a number of people: with it, a percent quorum is not worked out when some home has more than one person who may attend. The required number is the percent of the total, rounded up in whole numbers, and at least 1.
+- Quorum counts homes, each once, unless the Organizer typed a weight basis (MT-3); the answer still names this basis `head` and its unit `people`. The separate Attendance service gives only a number of people, so with it no percent quorum is worked out, by heads or by weight. The required number is the percent of the total, rounded up in whole numbers, and at least 1.
 - The vote cannot be larger than the homes present minus the homes with a declared interest, when an Attendance session is linked.
 - The meeting cannot be opened before the time in the notice, and not without a chair and a secretary.
 - At most 100 agenda items and 200 actions for a meeting, and 5 named counters for a result.
