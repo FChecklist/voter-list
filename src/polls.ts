@@ -242,7 +242,11 @@ export async function addVoter(ctx: StaffCtx, pid: string, input: { email?: unkn
   if (p.kind !== "election") throw new HttpError(409, "A meeting votes on the newest final voter list, so nobody needs adding here.", "not_election");
   if (p.state === "open") throw new HttpError(409, MSG.opened, "opened");
   if (!(await sourceStands(ctx.env, p))) throw new HttpError(409, "This election was canceled, so no voter can be added.", "canceled");
-  if ((await ctx.env.DB.prepare("SELECT status FROM att_sessions WHERE id = ? AND society_id = ?").bind(p.attendance_session_id, ctx.society.id).first<{ status: string }>())?.status === "closed") throw new HttpError(409, "The attendance session of this election is closed, so the new voter could not be marked present. Choose an open session and save the voting times again first.", "session_closed");
+  if ((await ctx.env.DB.prepare("SELECT status FROM att_sessions WHERE id = ? AND society_id = ?").bind(p.attendance_session_id, ctx.society.id).first<{ status: string }>())?.status === "closed") {
+    // an election linked to a session keeps that session, so only an unlinked one can be moved to an open session
+    const linked = !!(await ctx.env.DB.prepare("SELECT 1 AS x FROM el_elections WHERE id = ? AND attendance_session_id IS NOT NULL").bind(p.ref_id).first());
+    throw new HttpError(409, `The attendance session of this election is closed, so a new voter could not be marked present.${linked ? " No voter can be added." : " Choose an open session and save the voting times again first."}`, "session_closed");
+  }
   const em = cleanEmail(String(input.email ?? "")); if (!em.ok) throw new HttpError(400, "Please type the email address of the person who votes.", "email_required");
   const own = await listOf(ctx.env, ctx.society.id, p.kind, p.ref_id), latest = await latestList(ctx.env, ctx.society.id);
   if (!own || !latest) throw new HttpError(409, MSG.noFinalList, "no_final_list");
