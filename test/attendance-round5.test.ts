@@ -74,7 +74,7 @@ describe("round 5", () => {
   });
 
   test("6. the mark button and its screen have no your / yours / my / mine in visible text", async () => {
-    const pub = { list: "Hall list", sessions: [{ id: "att_1", title: "Meeting", place: "Hall", mode: "online", modeText: "Online", status: "open", startsAt: 1 }] };
+    const pub = { list: "Hall list", sessions: [{ id: "att_1", title: "Meeting", place: "Hall", mode: "online", selfMark: true, modeText: "Online", status: "open", startsAt: 1 }] };
     const pg = runPage("public/assets/attend.js", async (_m, p) => { if (p.endsWith("/attend/me")) return { email: "a@b.com", rows: [{ voterId: "v1", unit: "A-1" }] }; return pub; });
     await tick();
     const t = pg.text();

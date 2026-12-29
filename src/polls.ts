@@ -303,6 +303,7 @@ export async function openPoll(ctx: StaffCtx, pid: string, input: { code?: unkno
   const listWeighted = pub.weighted;
   // the choices as read now: if one is changed at the same moment, the opening is refused and asked again
   const stamp = await env.DB.prepare("SELECT COUNT(*) AS n, IFNULL(MAX(set_at), 0) AS t, IFNULL(SUM(IFNULL(weight_milli, 0) + length(kind) + length(email)), 0) AS s FROM pl_choices WHERE poll_id = ?").bind(p.id).first<{ n: number; t: number; s: number }>();
+  const marks = await env.DB.prepare("SELECT COUNT(*) AS n, IFNULL(SUM(marked_at), 0) AS t FROM att_marks WHERE session_id = ?").bind(p.attendance_session_id).first<{ n: number; t: number }>();
   const { voters: present, choices, missing } = await presentVoters(env, society.id, p.id, p.attendance_session_id, await eligibleLines(env, pub.id), listWeighted);
   // weighted when the list says so, or when the Organizer gave some home a weight of its own
   const weighted = listWeighted || [...(await choicesOf(env, p.id)).values()].some((c) => c.weight_milli !== null && c.weight_milli !== 1000);
@@ -313,6 +314,7 @@ export async function openPoll(ctx: StaffCtx, pid: string, input: { code?: unkno
     ...(p.kind === "election" ? [guardMissing(env, MSG.alreadyVoted, "SELECT 1 FROM el_voted WHERE election_id = ?", p.ref_id)] : []),
     env.DB.prepare("DELETE FROM pl_codes WHERE poll_id = ?").bind(p.id),
     guardExists(env, "A choice for a home was changed at the same moment. Please open voting again.", "SELECT 1 WHERE (SELECT COUNT(*) || ':' || IFNULL(MAX(set_at), 0) || ':' || IFNULL(SUM(IFNULL(weight_milli, 0) + length(kind) + length(email)), 0) FROM pl_choices WHERE poll_id = ?) = ?", p.id, `${stamp!.n}:${stamp!.t}:${stamp!.s}`),
+    guardExists(env, "Attendance was changed at the same moment. Please open voting again.", "SELECT 1 WHERE (SELECT COUNT(*) || ':' || IFNULL(SUM(marked_at), 0) FROM att_marks WHERE session_id = ?) = ?", p.attendance_session_id, `${marks!.n}:${marks!.t}`),
     ...addVoters(env, p.id, present, ctx.now),
     ...told.stmts,
     env.DB.prepare("UPDATE pl_polls SET state = 'open', title = ?, pub_id = ?, source_version = ?, weight_mode = ?, questions_json = ?, opened_at = ?, opened_by = ? WHERE id = ? AND state = 'set'")

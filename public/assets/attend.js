@@ -35,7 +35,7 @@
     const go = () => draw();
     const steps = [
       { key: "signin", short: "Sign in", title: "Step 1. Sign in", state: signedIn ? "done" : "now", summary: signedIn ? S.me.email : "", open: false, body: signinBody },
-      { key: "sessions", short: "Sessions", title: "Step 2. Mark present", state: signedIn ? "now" : "locked", open: false, lockedNote: "Opens after sign in", body: sessionsBody },
+      { key: "sessions", short: "Sessions", title: S.pub.sessions.some((x) => x.selfMark) ? "Step 2. Mark present" : "Step 2. Sessions", state: signedIn ? "now" : "locked", open: false, lockedNote: "Opens after sign in", body: sessionsBody },
     ];
     root.replaceChildren(el("div", { class: "page" }, el("div", { class: "hero" }, el("h1", {}, "Attendance"), el("p", { class: "muted" }, S.pub.list)), window.VL.stepbar(steps, go), window.VL.stepcards(steps, go)));
   }

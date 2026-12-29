@@ -362,6 +362,7 @@
     "Step 1. Choose the list": "चरण 1. सूची चुनिए",
     "Step 2. Sessions": "चरण 2. सत्र",
     "Step 3. Mark present, close and download": "चरण 3. उपस्थित दर्ज करें, बंद करें और डाउनलोड करें",
+    "Step 2. Sessions": "चरण 2. सत्र",
     "Step 2. Mark present": "चरण 2. उपस्थित दर्ज करें",
     "Sessions": "सत्र",
     "Mark": "दर्ज करें",

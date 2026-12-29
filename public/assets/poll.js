@@ -33,7 +33,7 @@
       const name = field("Proxy name", "text", h.choice === "proxy" ? h.chosenName : ""), mail = field("Proxy email", "email", h.choice === "proxy" ? h.chosen : ""), weight = field(h.ownWeight ? "Weight (set for this vote)" : "Weight", "number", String(h.weight));
       weight.i.addEventListener("input", () => edited.add(h.unit));
       const people = h.voters.map((v) => el("p", { class: "row" }, el("span", null, v.name + ": " + (v.present ? "present" : "not marked")),
-        v.present ? act("Take the mark off", () => api("POST", att + "/unmark", { voterId: v.voterId, reason: "Corrected by the Organizer" }).then(load)) : act("Mark present", () => api("POST", att + "/mark", { voterId: v.voterId }).then(load))));
+        v.present ? data.mayChange && act("Take the mark off", () => api("POST", att + "/unmark", { voterId: v.voterId, reason: "Corrected by the Organizer" }).then(load)) : act("Mark present", () => api("POST", att + "/mark", { voterId: v.voterId }).then(load))));
       const set = (weightValue) => { const x = who.i.value; return api("PUT", url, { unit: h.unit, choice: x.startsWith("voter:") ? "voter" : x, email: x.startsWith("voter:") ? x.slice(6) : mail.i.value, name: name.i.value, weight: weightValue }).then(() => { edited.delete(h.unit); live.textContent = "Saved for home " + h.unit + "."; }); };
       box.append(el("fieldset", { class: "card" }, el("legend", null, "Home " + h.unit), people, data.mayChange ? [who.row, name.row, mail.row, weight.row, act("Save for this home", () => set(edited.has(h.unit) ? weight.i.value : "")), h.ownWeight ? act("Use the list weight", () => set("list").then(load)) : null] : null));
     }
