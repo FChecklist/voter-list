@@ -282,7 +282,7 @@ export async function sendLinks(ctx: StaffCtx, pid: string, input: { unit?: unkn
   const have = new Set((await ctx.env.DB.prepare("SELECT flat_key FROM pl_voters WHERE poll_id = ?").bind(p.id).all<{ flat_key: string }>()).results.map((r) => r.flat_key));
   const fresh = present.filter((l) => !have.has(l.unit_key));
   if (fresh.length) {
-    const told = await choiceRecords(ctx, p.pub_id!, choices.filter((c) => fresh.some((l) => l.email.trim().toLowerCase() === c.email)));
+    const told = await choiceRecords(ctx, p.pub_id!, choices.filter((c) => fresh.some((l) => l.unit === c.unit && l.email.trim().toLowerCase() === c.email)));
     await commit(ctx.env, ctx.society.id, [...addVoters(ctx.env, p.id, fresh, p.weight_mode === "unequal", ctx.now), ...told.stmts], "poll.voters_added", await staffActor(ctx.env, ctx.email, ctx.role), { poll: p.id, added: fresh.length, ...told.trail }, ctx.now);
   }
   let flat: string | undefined;
