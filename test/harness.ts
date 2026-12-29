@@ -11,7 +11,7 @@ export interface R { status: number; json: any; headers: Headers; bytes: Uint8Ar
 export async function makeHarness(opts: Partial<Env> = {}): Promise<Harness> {
   const d = makeD1(":memory:");
   const key = await generateSigningKey();
-  const env: Env = { DB: d.db, SIGNING_KEY: key.privateKeyPkcs8, PEPPER: "test-pepper", TEST_MODE: "1", ...opts };
+  const env: Env = { DB: d.db, SIGNING_KEY: key.privateKeyPkcs8, PEPPER: "test-pepper", TEST_MODE: "1", LEGACY_VOTING: "1", ...opts };
   const clock = { now: Date.UTC(2026, 10, 11, 6, 0, 0) }; // 11 Nov 2026, 11:30 IST
   let ipN = 0;
   const call: Harness["call"] = async (method, path, body, jar, headers = {}) => {

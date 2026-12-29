@@ -35,7 +35,7 @@ describe("1. the public session list of a Voter List link", () => {
       const r = await s.h.call("GET", url); expect(r.status).toBe(200);
       for (const word of ["Annual meeting", "Club house"]) expect(r.text, url).not.toContain(word);
       const one = r.json.sessions ? r.json.sessions[0] : r.json.session;
-      expect(one).toMatchObject({ id, startsAt: "2026-12-05T18:00", mode: "online", modeText: "Online", status: "open", counts: { eligible: 4, present: 0 } });
+      expect(one).toMatchObject({ id, startsAt: "2026-12-05T18:00", mode: "online", selfMark: true, modeText: "Online", status: "open", counts: { eligible: 4, present: 0 } });
       expect(one).not.toHaveProperty("title"); expect(one).not.toHaveProperty("place");
       expect(String(r.headers.get("vary")).toLowerCase(), url).toContain("cookie"); // the answer can differ by who asks, so no cache may mix them up
     }
@@ -582,7 +582,7 @@ describe("6. a failed first load shows a kind error with a retry, not a stuck Lo
   test("the voter page explains the one-person rule to an email address that is on more than one unit, and not to one that is on a single unit", async () => {
     const api = (rows: object[]) => async (_m: string, p: string) => {
       if (p.endsWith("/attend/me")) return { email: "a@b.com", rows };
-      return { list: "Hall list", sessions: [{ id: "att_1", title: "Meeting", place: "Hall", mode: "online", modeText: "Online", status: "open", startsAt: "2026-12-05T18:00" }] };
+      return { list: "Hall list", sessions: [{ id: "att_1", title: "Meeting", place: "Hall", mode: "online", selfMark: true, modeText: "Online", status: "open", startsAt: "2026-12-05T18:00" }] };
     };
     const two = runPage("public/assets/attend.js", api([{ voterId: "v1", unit: "A-1" }, { voterId: "v2", unit: "B-2" }])); await tick();
     expect(two.text()).toContain(MANY_FLATS_LINE);

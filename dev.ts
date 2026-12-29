@@ -12,7 +12,7 @@ if (!vars.SIGNING_KEY || !vars.PEPPER) { console.error("No .dev.vars yet. Run:  
 const file = process.env.VL_DB ?? ".local/voter-list.sqlite";
 mkdirSync(dirname(file), { recursive: true });
 const { db, raw } = makeD1(file);
-const env: Env = { DB: db, SIGNING_KEY: vars.SIGNING_KEY, PEPPER: vars.PEPPER, TEST_MODE: "1", PRICE_INR: vars.PRICE_INR };
+const env: Env = { DB: db, SIGNING_KEY: vars.SIGNING_KEY, PEPPER: vars.PEPPER, TEST_MODE: "1", PRICE_INR: vars.PRICE_INR, MEETINGS_ENABLED: vars.MEETINGS_ENABLED, ELECTIONS_ENABLED: vars.ELECTIONS_ENABLED };
 const port = Number(process.env.PORT ?? 8787);
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png", ".ico": "image/x-icon" };
 

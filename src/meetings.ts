@@ -27,7 +27,7 @@ const DAY_TYPE_WORDS = { none: "Whole 24-hour days from the moment the notice is
 const viewRule = (r: RuleRow) => ({
   type: r.meeting_type, typeText: TYPE_WORDS[r.meeting_type], set: true, noticeDays: r.notice_days, noticeDaysMax: r.notice_days_max, dayType: r.day_type, dayTypeText: r.day_type === null ? DAY_TYPE_WORDS.none : DAY_TYPE_WORDS[r.day_type], quorumPercent: r.quorum_percent, clause: r.clause, adjournClause: r.adjourn_clause, renoticeDays: r.renotice_days ?? null, reconveneDays: r.reconvene_days ?? null, setAt: r.set_at,
   ...(r.quorum_basis !== undefined ? { quorumBasis: r.quorum_basis, repeatQuorumPercent: r.repeat_quorum_percent ?? null, fallbackMinPersons: r.fallback_min_persons ?? null, failureAction: r.failure_action ?? null, proceedWithoutQuorum: r.proceed_without_quorum === null || r.proceed_without_quorum === undefined ? null : r.proceed_without_quorum === 1 } : {}),
-  quorumText: r.quorum_percent === 0 ? MSG.quorumNone : `${r.quorum_percent} percent of the people who may attend`,
+  quorumText: r.quorum_percent === 0 ? MSG.quorumNone : `${r.quorum_percent} percent of the homes that may attend`,
 });
 export const viewRuleOrNone = (r: RuleRow | null, type: string) => (r ? viewRule(r) : { type, typeText: TYPE_WORDS[type as keyof typeof TYPE_WORDS] ?? type, set: false });
 

@@ -130,7 +130,7 @@
 
   function sessionsBody() {
     const l = list(); const out = [];
-    if (l) out.push(el("p", { class: "small" }, "Voters sign in and mark present at this link: ", el("a", { href: l.link, target: "_blank", rel: "noopener" }, location.origin + l.link), " ", el("button", { class: "btn ghost small", type: "button", on: { click: () => window.VL.copy(location.origin + l.link) } }, "Copy the link")));
+    if (l) out.push(el("p", { class: "small" }, "The Organizer or a co-organizer marks who is present. Voters see the sessions at this link: ", el("a", { href: l.link, target: "_blank", rel: "noopener" }, location.origin + l.link), " ", el("button", { class: "btn ghost small", type: "button", on: { click: () => window.VL.copy(location.origin + l.link) } }, "Copy the link")));
     if (isOrg()) out.push(newSession());
     else out.push(el("p", { class: "note" }, "Only the Organizer makes or closes a session. A co-organizer can mark people present."));
     if (!S.sessions.length) out.push(el("p", { class: "muted" }, "There is no session yet."));
@@ -150,7 +150,7 @@
     return el("form", { on: { submit: async (e) => { e.preventDefault(); err.clear(); await window.VL.busy(btn, async () => { try { await api("POST", base(), { title: title.value, startsAt: at.value, place: place.value, mode: mode.value }); toast("Session created."); await loadSessions(); } catch (x) { err.show(x.message); } }); } } },
       el("h3", {}, "New session"), el("label", { for: "st" }, "Title"), title, el("label", { for: "sa" }, "Date and time"), at, el("label", { for: "sp" }, "Place"), place,
       el("label", { for: "sm" }, "How people are checked"), mode,
-      el("p", { class: "tiny muted" }, "In an online session, voters mark themselves present after they sign in. In an in person or offline session, the Organizer or a co-organizer marks them."), err, el("div", { class: "row" }, btn));
+      el("p", { class: "tiny muted" }, "The Organizer or a co-organizer marks who is present, in every kind of session."), err, el("div", { class: "row" }, btn));
   }
 
   function markBody() {
@@ -168,6 +168,7 @@
     out.push(el("p", { class: "tiny muted" }, "Mark only a person who is present in the room or on paper."), el("p", { class: "tiny muted" }, "By pressing Mark present, the entry is recorded under the ", terms(), "."));
     const row = el("div", { class: "row" }, el("a", { class: "btn ghost", href: `/api/lists/${S.sid}/attendance/sessions/${s.id}/sheet.csv` }, "Download the sheet (CSV)"));
     if (isOrg() && open) row.append(el("button", { class: "btn", type: "button", on: { click: () => closeIt(s) } }, "Close the session"));
+    if (isOrg()) row.append(el("a", { class: "btn ghost", href: `/api/lists/${S.sid}/activity.csv` }, "Download the activity log"));
     out.push(row);
     return out;
   }

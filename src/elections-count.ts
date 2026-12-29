@@ -3,6 +3,7 @@
 //   * Before the count is stored, the register, the ballots, the receipts and the signed trail are checked against each other ("reconciliation").
 //   * A recount is a new count that keeps the old one. The result can be declared only when the count reconciles, every challenge has an answer,
 //     the challenge time is over, and a fresh count of the same ballots gives the same fingerprint as the stored count.
+import { refuseLegacyVoting } from "./voting-rule";
 import { tzOf, usWhen } from "./tz";
 import { HttpError, rateLimit } from "./auth";
 import { auditHead, commit, guardChanged, guardExists, pseudonym, pubUnit } from "./audit";
@@ -169,6 +170,7 @@ const teamOnly = (a: Actor) => { if (a.role !== "returning_officer" && a.role !=
 /** The inspector of elections or a counting agent counts the votes (first count) or counts again with a written reason (recount). */
 export async function runCount(env: Env, now: number, society: SocietyRow, actor: Actor, eid: string, input: { paper?: unknown; reason?: unknown }) {
   gate(env); teamOnly(actor);
+  refuseLegacyVoting(env);
   const e = await getElection(env, society.id, eid, now);
   assertNotCancelled(e);
   if (e.status === "declared") throw new HttpError(409, EL.declared, "declared");

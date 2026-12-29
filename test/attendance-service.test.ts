@@ -143,6 +143,13 @@ describe("Meetings on the service: the quorum comes from a verified signed file"
     for (const c of w.f.calls) { expect(c.method).toBe("GET"); expect(c.url.startsWith(`${URL_}/api/v/${LINK}/attendance/${SID}/counts.json`)).toBe(true); expect([c.auth, c.att, c.cookie, c.body]).toEqual([null, null, null, null]); } // no key, no cookie, no person
     expect(w.f.calls.length).toBeGreaterThan(2);
   });
+  test("the service counts people, not homes, so no percent quorum is worked out from it", async () => {
+    const w = await meetingWorld(); w.f.sessions[REF] = open({ eligible: 4, present: 4 });
+    const mid = await linked(w);
+    w.h.env.LEGACY_VOTING = "";
+    expect(await w.quorum(mid)).toMatchObject({ met: false, present: 0 });
+    expect((await w.quorum(mid)).words).toContain("each home cannot be counted once");
+  });
   test("a rule of 0 percent still shows the figures; a rule of 100 percent needs everyone", async () => {
     const w = await meetingWorld(); w.f.sessions[REF] = open({ eligible: 4, present: 4 });
     expect(await w.quorum(await linked(w, 100))).toMatchObject({ required: 4, met: true });

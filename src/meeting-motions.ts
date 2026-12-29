@@ -1,5 +1,6 @@
 // Motions of a meeting: moved by one person and seconded by another, voted by a stated method, decided only with a quorum and a named counter,
 // amended by linked motions, withdrawn in the open, and never deleted. The vote counts and who counted are part of the result; the quorum as it stood is kept with it.
+import { refuseLegacyVoting } from "./voting-rule";
 import { HttpError } from "./auth";
 import { commit, guardChanged, guardExists, guardMissing, pseudonym, staffActor } from "./audit";
 import { uid } from "./db";
@@ -176,6 +177,7 @@ const counted = (v: unknown): number => whole(v, 0, 1_000_000, MSG.badCount);
  * and with the motion's amendments already decided. The quorum as it stood is kept with the result. A result is final.
  */
 export async function recordResult(ctx: StaffCtx, meetingId: string, motionId: string, raw: unknown) {
+  refuseLegacyVoting(ctx.env);
   needMeet(ctx, "meetRun"); notErased(ctx.society);
   const input = asInput(raw);
   const m = await meetingOf(ctx.env, ctx.society.id, meetingId);
@@ -197,7 +199,9 @@ export async function recordResult(ctx: StaffCtx, meetingId: string, motionId: s
   const q = await quorumOf(ctx.env, ctx.society, m, rule, ctx.now);
   const without = mayGoOn(q); // only when the Organizer wrote, expressly, that business may go on without a quorum; the result then says so
   if (!q.met && !without) throw refuseNoQuorum(q);
-  const interests = (await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM mtg_interests WHERE motion_id = ?").bind(x.id).first<{ n: number }>())?.n ?? 0;
+  // counted in homes, like the people present: two interested people of one home are one home
+  const onRoll = await rollOf(ctx);
+  const interests = new Set((await ctx.env.DB.prepare("SELECT voter_id FROM mtg_interests WHERE motion_id = ?").bind(x.id).all<{ voter_id: string }>()).results.map((r) => onRoll.get(r.voter_id)?.row.unitKey ?? r.voter_id)).size;
   if (q.linked && forCount + againstCount + abstainCount > Math.max(0, (q.heads ?? q.present) - interests)) throw new HttpError(400, MSG.tooManyVotes, "too_many_votes");
   const outcome = passes(x.majority, forCount, againstCount) ? "passed" : "not_passed";
   const pid = await pseudonym(ctx.env, ctx.email);

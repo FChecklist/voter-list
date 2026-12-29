@@ -1,0 +1,12 @@
+# Prepared, not deployed. Deploy (owner's order only): put the live database id below, then run `wrangler deploy` in this folder.
+name = "voter-list-ballot-purge"
+main = "worker.ts"
+compatibility_date = "2026-10-01"
+
+[triggers]
+crons = ["* * * * *"]   # every minute, so a copy is deleted within a minute of its 24 hours
+
+[[d1_databases]]
+binding = "DB"
+database_name = "voter-list"
+database_id = "REPLACE_WITH_D1_ID"

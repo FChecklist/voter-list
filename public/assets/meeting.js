@@ -245,7 +245,7 @@
     const cl = text("q-clause", { maxlength: "200", value: r.set ? r.clause : "" }), ac = text("q-adj", { maxlength: "300", value: r.set ? r.adjournClause : "" });
     const btn = el("button", { class: "btn brass", type: "submit", id: "q-go" }, r.set ? "Save the rule again" : "Save the rule");
     kids.push(el("form", { novalidate: true, on: { submit: (e) => { e.preventDefault(); act("rules", err, btn, () => api("PUT", `/api/lists/${S.sid}/meetings/rules/${d.meeting.type}`, { noticeDays: intOrUndef(nd.value), quorumPercent: intOrUndef(qp.value), clause: cl.value.trim(), adjournClause: ac.value.trim() }), "The rule was saved.", /^q-/); } } },
-      field("q-days", "Days of notice", nd, "Type the number the bylaws give for this kind of meeting."), field("q-pct", "Quorum, in percent of the people who may attend", qp, "Type 0 only if the bylaws ask for no quorum."),
+      field("q-days", "Days of notice", nd, "Type the number the bylaws give for this kind of meeting."), field("q-pct", "Quorum, in percent of the homes that may attend", qp, "Type 0 only if the bylaws ask for no quorum."),
       field("q-clause", "Bylaw clause (optional)", cl), field("q-adj", "What the bylaws say when there is no quorum (optional)", ac), err, el("div", { class: "row" }, btn)));
     return kids;
   }
@@ -278,6 +278,7 @@
     kids.push(el("p", {}, d.meeting.attendanceSessionId ? "An attendance session is linked to this meeting." : "No attendance session is linked to this meeting yet."),
       el("p", {}, el("a", { class: "btn ghost", id: "att-link", href: `/attendance/#/${S.sid}` }, "Open the Attendance screen")));
     if (d.quorum) kids.push(el("p", { id: "quorum-words" }, d.quorum.words));
+    kids.push(el("p", {}, el("a", { class: "btn ghost", id: "vote-link", href: `/poll/#list=${S.sid}&kind=meeting&ref=${S.mid}` }, "Secret voting by emailed link")));
     const err = window.VL.err();
     const again = el("button", { class: "btn ghost", type: "button", id: "att-again" }, "Check the quorum again");
     again.addEventListener("click", () => window.VL.busy(again, async () => { try { await reload("The quorum was checked again."); } catch (e) { err.show(e.message); } }));

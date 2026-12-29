@@ -1,6 +1,9 @@
 // Attendance Management (first chunk): a session for a list, one mark per voter per session, and a public count with no personal data.
 // The list is either a Voter List, or a list made from an uploaded Excel sheet (purpose 'attendance_upload'). Both are `societies` rows with `voters`,
 // so masking, roles and the signed audit trail are exactly those of the Voter List.
+import { logActivity } from "./activity";
+import { selfMarkAllowed } from "./voting-rule";
+import { noteFirstMark } from "./first-voter";
 import { isZoneName, offsetAt, tzOf, usWhen, type Tz } from "./tz";
 import { ERR, badCountry, COUNTRY_TZ, MODE_WORDS, ROSTER_WHY, UPLOAD_ERRORS, rightsRefusal } from "./error-messages";
 import { HttpError, rateLimit, signupOpen, isListedOrganizer } from "./auth";
@@ -26,8 +29,9 @@ const viewSession = (s: SessionRow, tz: Tz, eligible: number, present: number, w
   id: s.id, ...(withText ? { title: s.title } : {}), startsAt: msToLocal(s.starts_at, tz), ...(withText ? { place: s.place } : {}), mode: s.mode, modeText: MODE_WORDS[s.mode], status: s.status, closedAt: s.closed_at, counts: { eligible, present },
 });
 
+const selfView = <T extends object>(env: Env, v: T): T => (selfMarkAllowed(env) ? { ...v, selfMark: true } : v); // only the old tests of self marking see the button
 /** Everyone who may attend: on the list now (approved) and allowed to attend. Only these can be marked. */
-async function eligibleLines(env: Env, societyId: string) {
+export async function eligibleLines(env: Env, societyId: string) {
   return (await buildRoll(env, societyId)).lines.filter((l) => l.row.canAttend);
 }
 async function counts(env: Env, society: SocietyRow, sessionId: string, known?: number) {
@@ -144,6 +148,7 @@ async function mark(env: Env, society: SocietyRow, s: SessionRow, voterId: strin
     if (method === "email" && ((e instanceof HttpError && e.message === ERR.onePerEmail) || /UNIQUE constraint failed:.*att_marks.*marked_by|ux_att_marks_one_self_mark/i.test(text))) throw new HttpError(409, ERR.onePerEmail, "one_per_email");
     throw e;
   }
+  await noteFirstMark(env, society, now, s.id, { unitKey: line.row.unitKey, unit: line.row.unit, email: line.row.email }, idOf(actorEmail));
   return { ok: true, present: true, unit: line.row.unit, method };
 }
 
@@ -156,6 +161,7 @@ export async function markByTeam(ctx: StaffCtx, sessionId: string, voterId: unkn
 
 /** A voter who signed in with the code sent to their email address marks themselves, only in an online session. */
 export async function markSelf(env: Env, now: number, society: SocietyRow, email: string, sessionId: string, voterId?: unknown) {
+  if (!selfMarkAllowed(env)) throw new HttpError(403, ERR.teamMarks, "team_marks");
   notErased(society);
   const s = await sessionOf(env, society.id, sessionId);
   if (s.mode !== "online") throw new HttpError(403, ERR.notOnline, "not_online");
@@ -168,6 +174,28 @@ export async function markSelf(env: Env, now: number, society: SocietyRow, email
   if (!line) throw new HttpError(400, ERR.whichOne, "which_one");
   const r = await mark(env, society, s, line.voterId, "email", email, "voter", now);
   return { ...r, counts: await counts(env, society, sessionId) };
+}
+
+/** The Organizer takes a mark off again, before voting is opened. Who did it, when and why stays in the log and the signed trail. */
+export async function unmark(ctx: StaffCtx, sessionId: string, voterId: unknown, rawReason: unknown) {
+  if (ctx.env.MEETINGS_ENABLED !== "1" && ctx.env.ELECTIONS_ENABLED !== "1") throw new HttpError(404, ERR.notFound, "not_found");
+  if (ctx.role !== "organizer") throw new HttpError(403, ERR.organizerOnly, "forbidden");
+  notErased(ctx.society);
+  const s = await sessionOf(ctx.env, ctx.society.id, sessionId);
+  if (s.status !== "open") throw new HttpError(409, ERR.closed, "closed");
+  const reason = String(rawReason ?? "").trim().slice(0, 200); if (reason.length < 3) throw new HttpError(400, ERR.markReason, "reason");
+  if (await ctx.env.DB.prepare("SELECT 1 AS x FROM pl_polls WHERE society_id = ? AND attendance_session_id = ? AND state = 'open'").bind(ctx.society.id, s.id).first()) throw new HttpError(409, ERR.markVoted, "opened");
+  const vid = String(voterId ?? "").slice(0, 60);
+  const v = await ctx.env.DB.prepare("SELECT v.email, v.unit FROM att_marks m JOIN voters v ON v.society_id = m.society_id AND v.id = m.voter_id WHERE m.session_id = ? AND m.voter_id = ? AND m.society_id = ?").bind(s.id, vid, ctx.society.id).first<{ email: string; unit: string }>();
+  if (!v) throw new HttpError(404, ERR.notMarked, "not_found");
+  await commit(ctx.env, ctx.society.id, [
+    guardMissing(ctx.env, ERR.markVoted, "SELECT 1 FROM pl_polls WHERE society_id = ? AND attendance_session_id = ? AND state = 'open'", ctx.society.id, s.id), // voting opened at the same moment
+    ctx.env.DB.prepare("INSERT OR IGNORE INTO att_purge (society_id, voter_id) VALUES (?, ?)").bind(ctx.society.id, vid), // the marker that lets the database take one mark off, set and cleared in this same batch
+    ctx.env.DB.prepare("DELETE FROM att_marks WHERE session_id = ? AND voter_id = ? AND society_id = ?").bind(s.id, vid, ctx.society.id),
+    ctx.env.DB.prepare("DELETE FROM att_purge WHERE society_id = ? AND voter_id = ?").bind(ctx.society.id, vid),
+  ], "attendance.unmarked", await staffActor(ctx.env, ctx.email, ctx.role), { session: s.id, voter: await pseudonym(ctx.env, idOf(v.email) + "|" + vid), reasonGiven: 1 }, ctx.now);
+  await logActivity(ctx.env, { ts: ctx.now, societyId: ctx.society.id, email: ctx.email, ip: ctx.env.requestIp, action: `Attendance mark taken off by ${ctx.email}: ${v.email}, home ${v.unit}. Reason: ${reason}` });
+  return { ok: true, present: false };
 }
 
 export async function closeSession(ctx: StaffCtx, sessionId: string) {
@@ -193,7 +221,7 @@ export async function publicSessions(env: Env, society: SocietyRow, viewer: stri
   const rs = await env.DB.prepare("SELECT * FROM att_sessions WHERE society_id = ? ORDER BY starts_at DESC, id LIMIT 100").bind(society.id).all<SessionRow>();
   const lines = society.erased_at ? [] : await eligibleLines(env, society.id);
   const personal = onTheList(lines, viewer);
-  const out = []; for (const s of rs.results) { const c = await counts(env, society, s.id, lines.length); out.push(viewSession(s, tzOf(society), c.eligible, c.present, personal)); }
+  const out = []; for (const s of rs.results) { const c = await counts(env, society, s.id, lines.length); out.push(selfView(env, selfView(env, viewSession(s, tzOf(society), c.eligible, c.present, personal)))); }
   return { body: { list: society.name, sessions: out }, personal };
 }
 export async function publicSession(env: Env, society: SocietyRow, id: string, viewer: string | null = null) {
@@ -201,7 +229,7 @@ export async function publicSession(env: Env, society: SocietyRow, id: string, v
   const lines = society.erased_at ? [] : await eligibleLines(env, society.id);
   const personal = onTheList(lines, viewer);
   const c = await counts(env, society, id, lines.length);
-  return { body: { list: society.name, session: viewSession(s, tzOf(society), c.eligible, c.present, personal) }, personal };
+  return { body: { list: society.name, session: selfView(env, viewSession(s, tzOf(society), c.eligible, c.present, personal)) }, personal };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ Excel upload for an organizer with no Voter List
