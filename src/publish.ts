@@ -14,7 +14,7 @@ import { buildRoll, enrolOpen, need, seesFull, settingsOf, type RollLine, type S
 import { fmtMilli } from "./checks";
 import { central } from "./orders";
 import { registerCsv, registerPdf, type RegisterLine, type RegisterMeta } from "./register";
-import { capLabel, formatPhone, squeeze, unitKey } from "./text";
+import { capLabel, cleanEmail, formatPhone, squeeze, unitKey } from "./text";
 import { canonical } from "./vendor/canonical";
 import { publicKeyFromPrivate, sha256Hex, verifyMessage } from "./vendor/crypto";
 import { signingMessage, entryHash } from "./vendor/log";
@@ -113,6 +113,7 @@ export async function publishDraft(ctx: StaffCtx) {
   if (society.phase !== "open") throw new HttpError(409, "The list is already frozen. Its final version is the one people see.", "frozen");
   const { roll, report, snaps } = await rollReport(env, society);
   if (!snaps.length) throw new HttpError(409, "No one is on the list yet. Approve at least one record first.", "empty");
+  if (snaps.some((s) => !cleanEmail(s.email).ok)) throw new HttpError(409, "Every voter needs an email address before the list is published. Step 5 shows who is missing one.", "email_required");
   const id = uid("pub");
   const fp = await pubFingerprint("draft", null, "", society, snaps);
   const stmts = pubStatements(env, society, id, "draft", { eventName: "", eventType: "", cutoffAt: null, fp, by: ctx.email, now: ctx.now, notIncluded: roll.notIncluded }, snaps, report);

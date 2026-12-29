@@ -30,6 +30,7 @@ export async function eraseList(ctx: StaffCtx, input: { confirm?: string }) {
   if (String(input.confirm ?? "").trim().toUpperCase() !== "ERASE") throw new HttpError(400, "Please type ERASE to confirm. This cannot be undone.", "confirm");
   const db = ctx.env.DB, sid = ctx.society.id;
   const n = (await db.prepare("SELECT COUNT(*) AS n FROM voters WHERE society_id = ?").bind(sid).first<{ n: number }>())?.n ?? 0;
+  const pollTables = !!(await db.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'pl_polls'").first());
   const proxyTables = await proxyTablesExist(ctx.env);
   const voteTables = await voteTablesExist(ctx.env);
   const adjournTables = await adjournTablesExist(ctx.env);
@@ -39,6 +40,12 @@ export async function eraseList(ctx: StaffCtx, input: { confirm?: string }) {
   await commit(ctx.env, sid, [
     db.prepare("UPDATE societies SET erased_at = ?, phase = 'frozen' WHERE id = ? AND erased_at IS NULL").bind(ctx.now, sid), guardChanged(ctx.env, "This list was already erased."),
     db.prepare("DELETE FROM voter_docs WHERE society_id = ?").bind(sid),
+    // secret voting by link (migration 0034), children first, then the activity log (its lines hold email IDs and IP addresses)
+    ...(pollTables ? [
+      ...["pl_ballots", "pl_voted", "pl_voters", "pl_codes"].map((t) => db.prepare(`DELETE FROM ${t} WHERE poll_id IN (SELECT id FROM pl_polls WHERE society_id = ?)`).bind(sid)),
+      ...["pl_polls", "pl_pdfs", "pl_links", "activity_log"].map((t) => db.prepare(`DELETE FROM ${t} WHERE society_id = ?`).bind(sid)),
+      db.prepare("DELETE FROM mail_outbox WHERE kind IN ('ballot-link','ballot-done','attendance-link','agenda-link') AND to_addr IN (SELECT email FROM voters WHERE society_id = ?)").bind(sid),
+    ] : []),
     // the proxy register (forms, history, then the proxies); its append-only triggers allow this only because erased_at is set above, in this same batch. The rules hold no personal data and stay.
     // Before migration 0020 is applied these tables do not exist, and erasing must still work.
     ...(proxyTables ? ["proxy_docs", "proxy_events", "proxies"].map((t) => db.prepare(`DELETE FROM ${t} WHERE society_id = ?`).bind(sid)) : []),

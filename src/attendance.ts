@@ -27,7 +27,7 @@ const viewSession = (s: SessionRow, tz: Tz, eligible: number, present: number, w
 });
 
 /** Everyone who may attend: on the list now (approved) and allowed to attend. Only these can be marked. */
-async function eligibleLines(env: Env, societyId: string) {
+export async function eligibleLines(env: Env, societyId: string) {
   return (await buildRoll(env, societyId)).lines.filter((l) => l.row.canAttend);
 }
 async function counts(env: Env, society: SocietyRow, sessionId: string, known?: number) {

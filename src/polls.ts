@@ -1,0 +1,328 @@
+// TOWNHALL secret voting by emailed link (CHG-TOWNHALL-20261229-SECRETVOTING, 29 Dec 2026). The Organizer's side.
+//   * The Organizer sets voting from (date and time) to (date and time), then opens it by hand with a code emailed to them. There is no other time limit, and no extension.
+//   * Only a flat or house that is on the final voter list, may vote, and is marked present gets a link: one for each flat, to its one authorised voter.
+//   * The list of who was allowed to vote is published. The software adds up the sealed ballots after voting ends; nothing is added up before.
+// Dark with the product it belongs to: a meeting's vote needs MEETINGS_ENABLED, an election's needs ELECTIONS_ENABLED.
+import { HttpError, rateLimit, sendMail } from "./auth";
+import { commit, guardExists, guardMissing, pseudonym, pubUnit, staffActor } from "./audit";
+import { presentPeople } from "./attendance";
+import { canonical } from "./vendor/canonical";
+import { aesDecrypt, deriveKey32, hmacHex, randomHex, randomInt, sha256Hex, timingSafeEqual } from "./vendor/crypto";
+import { assertNotCancelled, electionsOn, getElection, nominationsOf, postsOf, weightGroupsOk } from "./elections";
+import { presentInSession } from "./elections-links";
+import { itemsOf, meetingOf, meetingsOn, quorumOf, ruleOf } from "./meeting-core";
+import { passes } from "./meeting-motions";
+import { localToMs, msToLocal } from "./lists";
+import { pubName } from "./publish";
+import { tzOf } from "./tz";
+import type { Env } from "./db";
+import type { SocietyRow, StaffCtx } from "./store";
+
+export type PollKind = "meeting" | "election";
+export const YNA = ["yes", "no", "abstain"] as const;
+export const NOTA = "NOTA";
+/** Below this many ballots no figure is published: a total of one or two votes would show how someone voted. */
+export const MIN_BALLOTS = 3;
+const BATCH = 20; // links mailed in one call: a free Cloudflare request can make only a few dozen calls out
+
+export type Majority = "simple" | "two_thirds" | "three_quarters";
+export type Question =
+  | { id: string; type: "yna"; title: string; majority: Majority }
+  | { id: string; type: "choose"; title: string; seats: number; max: number; nota: boolean; options: Array<{ id: string; name: string; unit: string; statement: string }> }
+  | { id: string; type: "unopposed"; title: string; names: string[] };
+
+export interface PollRow {
+  id: string; society_id: string; kind: PollKind; ref_id: string; title: string; opens_at: number; closes_at: number; state: "set" | "open"; attendance_session_id: string;
+  majorities_json: string; pub_id: string | null; weight_mode: "equal" | "unequal" | null; questions_json: string | null; seal_salt: string; opened_at: number | null; results_json: string | null; results_at: number | null;
+}
+
+export const MSG = {
+  notFound: "Not found.",
+  kind: "Please choose a meeting or an election.",
+  times: "Please give voting from and voting to as date and time, with the end after the start and in the future.",
+  opened: "Voting has been opened. It cannot be changed.",
+  meetingNotReady: "Send the meeting notice first: the agenda is fixed by the notice.",
+  noDecisions: "The agenda has no point marked for a decision, so there is nothing to vote on.",
+  noAttendance: "Choose an attendance session first: only voters marked present get a voting link.",
+  electionNotReady: "The candidates must be final before the vote can be set.",
+  alreadyVoted: "Votes have already been cast in this election another way, so it cannot be moved to voting by link.",
+  noFinalList: "Publish the final voter list first.",
+  twoVoters: (units: string) => `One flat has one vote. These have more than one authorised voter: ${units}. Please keep one for each, publish the final list again, then open voting.`,
+  over: "The voting end time has passed.",
+  badCode: "That code is not right, or it has expired. Please ask for a new one.",
+  notOpen: "Voting has not been opened.",
+  organizerOnly: "Only the Organizer can do this.",
+} as const;
+
+const notFound = () => new HttpError(404, MSG.notFound, "not_found");
+export const pollOn = (env: Env, kind: PollKind): boolean => (kind === "meeting" ? meetingsOn(env) : electionsOn(env));
+export function requireOn(env: Env, kind: unknown): asserts kind is PollKind {
+  if ((kind !== "meeting" && kind !== "election") || !pollOn(env, kind)) throw notFound();
+}
+const organizer = (ctx: StaffCtx) => { if (ctx.role !== "organizer") throw new HttpError(403, MSG.organizerOnly, "forbidden"); if (ctx.society.erased_at) throw new HttpError(410, "This list's personal data has been erased.", "erased"); };
+
+export async function pollById(env: Env, societyId: string | null, id: string): Promise<PollRow> {
+  const p = await env.DB.prepare("SELECT * FROM pl_polls WHERE id = ?").bind(String(id).slice(0, 60)).first<PollRow>();
+  if (!p || (societyId !== null && p.society_id !== societyId)) throw notFound();
+  requireOn(env, p.kind);
+  return p;
+}
+const pollByRef = (env: Env, societyId: string, kind: PollKind, refId: string) =>
+  env.DB.prepare("SELECT * FROM pl_polls WHERE society_id = ? AND kind = ? AND ref_id = ?").bind(societyId, kind, String(refId).slice(0, 60)).first<PollRow>();
+
+/** What is asked, as the meeting or election stands now, and the attendance session that says who is present. */
+async function sourceOf(ctx: StaffCtx, kind: PollKind, refId: string, majorities: Record<string, unknown>): Promise<{ title: string; attendance: string; questions: Question[]; weightedByList: boolean | null; pubId: string | null }> {
+  const { env, society } = ctx;
+  if (kind === "meeting") {
+    const m = await meetingOf(env, society.id, refId);
+    if (m.status !== "noticed" && m.status !== "open") throw new HttpError(409, MSG.meetingNotReady, "not_ready");
+    const questions: Question[] = (await itemsOf(env, m.id)).filter((i) => i.kind === "decision").map((i) => {
+      const w = majorities[i.id];
+      return { id: i.id, type: "yna", title: i.title, majority: w === "two_thirds" || w === "three_quarters" ? w : "simple" };
+    });
+    if (!questions.length) throw new HttpError(409, MSG.noDecisions, "nothing_to_vote");
+    return { title: m.title, attendance: m.attendance_session_id ?? "", questions, weightedByList: null, pubId: null };
+  }
+  const e = await getElection(env, society.id, refId, ctx.now);
+  assertNotCancelled(e);
+  if (e.status !== "candidates_final" && e.status !== "voting") throw new HttpError(409, MSG.electionNotReady, "not_ready");
+  if (await env.DB.prepare("SELECT 1 AS x FROM el_voted WHERE election_id = ?").bind(e.id).first()) throw new HttpError(409, MSG.alreadyVoted, "already_voted");
+  const [posts, noms] = await Promise.all([postsOf(env, e.id), nominationsOf(env, e.id)]);
+  const questions: Question[] = posts.flatMap((p): Question[] => {
+    const cands = noms.filter((n) => n.post_id === p.id && n.status === "accepted");
+    if (p.kind === "contested") return [{ id: p.id, type: "choose", title: p.title, seats: p.seats, max: p.max_votes, nota: !!e.nota, options: cands.map((n) => ({ id: n.id, name: n.name, unit: pubUnit(n.unit), statement: n.statement })) }];
+    return p.kind === "unopposed" ? [{ id: p.id, type: "unopposed", title: p.title, names: cands.map((n) => n.name) }] : [];
+  });
+  if (!questions.some((q) => q.type === "choose")) throw new HttpError(409, "No post is contested, so there is nothing to vote on.", "nothing_to_vote");
+  return { title: e.title, attendance: e.attendance_session_id ?? "", questions, weightedByList: e.weighting === "by_list", pubId: e.roll_pub_id };
+}
+
+export interface PollInput { kind?: unknown; refId?: unknown; opensAt?: unknown; closesAt?: unknown; majorities?: unknown; attendanceSessionId?: unknown }
+/** Set (or change, until it is opened) the voting times of one meeting or election. */
+export async function setPoll(ctx: StaffCtx, input: PollInput) {
+  requireOn(ctx.env, input.kind); organizer(ctx);
+  const kind = input.kind, refId = String(input.refId ?? "").slice(0, 60);
+  const majorities = input.majorities && typeof input.majorities === "object" && !Array.isArray(input.majorities) ? (input.majorities as Record<string, unknown>) : {};
+  const src = await sourceOf(ctx, kind, refId, majorities);
+  const tz = tzOf(ctx.society);
+  const from = localToMs(String(input.opensAt ?? ""), tz), to = localToMs(String(input.closesAt ?? ""), tz);
+  if (from === null || to === null || to <= from || to <= ctx.now) throw new HttpError(400, MSG.times, "times");
+  const attendance = src.attendance || String(input.attendanceSessionId ?? "").slice(0, 60);
+  if (!attendance || !(await ctx.env.DB.prepare("SELECT 1 AS x FROM att_sessions WHERE id = ? AND society_id = ?").bind(attendance, ctx.society.id).first())) throw new HttpError(409, MSG.noAttendance, "no_attendance");
+  const old = await pollByRef(ctx.env, ctx.society.id, kind, refId);
+  if (old?.state === "open") throw new HttpError(409, MSG.opened, "opened");
+  const id = old?.id ?? "pl_" + randomHex(12), majJson = JSON.stringify(majorities).slice(0, 4000);
+  const stmt = old
+    ? ctx.env.DB.prepare("UPDATE pl_polls SET title = ?, opens_at = ?, closes_at = ?, attendance_session_id = ?, majorities_json = ? WHERE id = ? AND state = 'set'").bind(src.title, from, to, attendance, majJson, id)
+    : ctx.env.DB.prepare("INSERT INTO pl_polls (id, society_id, kind, ref_id, title, opens_at, closes_at, attendance_session_id, majorities_json, seal_salt, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(id, ctx.society.id, kind, refId, src.title, from, to, attendance, majJson, randomHex(16), await pseudonym(ctx.env, ctx.email), ctx.now);
+  await commit(ctx.env, ctx.society.id, [stmt], "poll.set", await staffActor(ctx.env, ctx.email, ctx.role), { poll: id, kind, ref: refId, from, to }, ctx.now);
+  return showPoll(ctx, id);
+}
+
+const codeHash = (env: Env, pid: string, code: string) => hmacHex(env.PEPPER, `pollopen|${pid}|${code}`);
+/** A six-digit code to the Organizer's own email address: opening voting is done by hand, by the person who is signed in and can read that mail. */
+export async function sendOpenCode(ctx: StaffCtx, pid: string) {
+  const p = await pollById(ctx.env, ctx.society.id, pid); organizer(ctx);
+  if (p.state === "open") throw new HttpError(409, MSG.opened, "opened");
+  if (ctx.now >= p.closes_at) throw new HttpError(409, MSG.over, "too_late");
+  await rateLimit(ctx.env, `poll-code:${p.id}`, 5, 3_600_000, ctx.now, "Several codes were sent already. Please check the inbox, or try again in an hour.");
+  const code = String(randomInt(1_000_000)).padStart(6, "0");
+  await ctx.env.DB.prepare("INSERT INTO pl_codes (poll_id, email, code_hash, expires_at) VALUES (?, ?, ?, ?) ON CONFLICT(poll_id) DO UPDATE SET email = excluded.email, code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0")
+    .bind(p.id, ctx.email, await codeHash(ctx.env, p.id, code), ctx.now + 10 * 60_000).run();
+  await sendMail(ctx.env, ctx.email, `Code to open voting: ${p.title}`, `The six-digit code to open voting for ${p.title}, ${ctx.society.name}, is ${code}.\n\nIt works for 10 minutes and only once. Voting opens only when you type it.\n\nTownhall Records`, "otp-poll", ctx.now, ctx.society.id);
+  return { sent: true, minutes: 10 };
+}
+
+interface Line { unit: string; unit_key: string; name: string; email: string; weight_milli: number }
+/** The voters who may vote on the pinned final list: one authorised voter for each flat (checked when voting is opened). */
+const eligibleLines = async (env: Env, pubId: string) =>
+  (await env.DB.prepare("SELECT unit, unit_key, name, email, weight_milli FROM publication_rows WHERE publication_id = ? AND is_voter = 1 AND can_vote = 1 ORDER BY seq").bind(pubId).all<Line>()).results;
+
+/** Those of the lines who are marked present in the attendance session. Any doubt about attendance is an error, never "present". */
+async function presentLines(env: Env, societyId: string, sessionId: string, lines: Line[]): Promise<Line[]> {
+  const here = await presentPeople(env, societyId, sessionId);
+  if (here) { const keys = new Set(here.map((x) => `${x.unitKey}\u0000${x.email}`)); return lines.filter((l) => keys.has(`${l.unit_key}\u0000${l.email.trim().toLowerCase()}`)); }
+  const out: Line[] = [];
+  for (const l of lines) if (await presentInSession(env, societyId, sessionId, l.unit_key, l.email, l.unit)) out.push(l);
+  return out;
+}
+const addVoters = (env: Env, pid: string, lines: Line[], weighted: boolean, now: number) => lines.map((l) =>
+  env.DB.prepare("INSERT OR IGNORE INTO pl_voters (poll_id, flat_key, unit, name, email, weight_milli, added_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(pid, l.unit_key, l.unit, l.name, l.email.trim().toLowerCase(), weighted ? l.weight_milli : 1000, now));
+
+/** The Organizer types the code: voting is opened, what is asked is fixed, the list of who is allowed is drawn from attendance, and the first links are mailed. */
+export async function openPoll(ctx: StaffCtx, pid: string, input: { code?: unknown }, origin: string) {
+  const p = await pollById(ctx.env, ctx.society.id, pid); organizer(ctx);
+  const { env, society } = ctx;
+  if (p.state === "open") throw new HttpError(409, MSG.opened, "opened");
+  if (ctx.now >= p.closes_at) throw new HttpError(409, MSG.over, "too_late");
+  const row = await env.DB.prepare("SELECT code_hash, expires_at, attempts FROM pl_codes WHERE poll_id = ? AND email = ?").bind(p.id, ctx.email).first<{ code_hash: string; expires_at: number; attempts: number }>();
+  const code = String(input.code ?? "").replace(/\s/g, "");
+  const bad = new HttpError(401, MSG.badCode, "bad_code");
+  if (!row || row.expires_at <= ctx.now || row.attempts >= 5) throw bad;
+  if (!/^\d{6}$/.test(code) || !timingSafeEqual(row.code_hash, await codeHash(env, p.id, code))) { await env.DB.prepare("UPDATE pl_codes SET attempts = attempts + 1 WHERE poll_id = ?").bind(p.id).run(); throw bad; }
+
+  const src = await sourceOf(ctx, p.kind, p.ref_id, JSON.parse(p.majorities_json) as Record<string, unknown>);
+  const pub = src.pubId
+    ? await env.DB.prepare("SELECT id, weight_mode FROM publications WHERE society_id = ? AND id = ?").bind(society.id, src.pubId).first<{ id: string; weight_mode: "equal" | "unequal" }>()
+    : await env.DB.prepare("SELECT id, weight_mode FROM publications WHERE society_id = ? AND kind = 'frozen' ORDER BY seq DESC LIMIT 1").bind(society.id).first<{ id: string; weight_mode: "equal" | "unequal" }>();
+  if (!pub) throw new HttpError(409, MSG.noFinalList, "no_final_list");
+  const lines = await eligibleLines(env, pub.id);
+  const seen = new Map<string, number>(); for (const l of lines) seen.set(l.unit_key, (seen.get(l.unit_key) ?? 0) + 1);
+  const twice = [...new Set(lines.filter((l) => seen.get(l.unit_key)! > 1).map((l) => l.unit))];
+  if (twice.length) throw new HttpError(409, MSG.twoVoters(twice.slice(0, 20).join(", ")), "two_voters");
+  const weighted = src.weightedByList ?? pub.weight_mode === "unequal";
+  const present = await presentLines(env, society.id, p.attendance_session_id, lines);
+  await commit(env, society.id, [
+    guardExists(env, MSG.opened, "SELECT 1 FROM pl_polls WHERE id = ? AND state = 'set'", p.id),
+    guardExists(env, MSG.badCode, "SELECT 1 FROM pl_codes WHERE poll_id = ? AND code_hash = ?", p.id, row.code_hash),
+    ...(p.kind === "election" ? [guardMissing(env, MSG.alreadyVoted, "SELECT 1 FROM el_voted WHERE election_id = ?", p.ref_id)] : []),
+    env.DB.prepare("DELETE FROM pl_codes WHERE poll_id = ?").bind(p.id),
+    ...addVoters(env, p.id, present, weighted, ctx.now),
+    env.DB.prepare("UPDATE pl_polls SET state = 'open', title = ?, pub_id = ?, weight_mode = ?, questions_json = ?, opened_at = ?, opened_by = ? WHERE id = ? AND state = 'set'")
+      .bind(src.title, pub.id, weighted ? "unequal" : "equal", JSON.stringify(src.questions), ctx.now, await pseudonym(env, ctx.email), p.id),
+  ], "poll.opened", await staffActor(env, ctx.email, ctx.role), { poll: p.id, kind: p.kind, ref: p.ref_id, list: pub.id, allowed: present.length }, ctx.now);
+  const links = await mailLinks(env, society, await pollById(env, society.id, p.id), origin, ctx.now);
+  return { opened: true, ...links, poll: await showPoll(ctx, p.id) };
+}
+
+export const linkHash = (token: string) => sha256Hex(`voter-list/link/v1|${token}`);
+const when = (ms: number, society: SocietyRow) => msToLocal(ms, tzOf(society)).replace("T", " ");
+
+/** Mails the unique voting link to allowed voters who have none yet (at most a batch in one call). A link is stored only as a hash. */
+async function mailLinks(env: Env, society: SocietyRow, p: PollRow, origin: string, now: number, onlyFlat?: string) {
+  const rows = (await env.DB.prepare(`SELECT flat_key, unit, email FROM pl_voters v WHERE v.poll_id = ? AND ${onlyFlat === undefined ? "v.sent_at IS NULL" : "v.flat_key = ?"} AND NOT EXISTS (SELECT 1 FROM pl_voted d WHERE d.poll_id = v.poll_id AND d.flat_key = v.flat_key) ORDER BY v.unit LIMIT ${BATCH}`)
+    .bind(...(onlyFlat === undefined ? [p.id] : [p.id, onlyFlat])).all<{ flat_key: string; unit: string; email: string }>()).results;
+  let sent = 0, problem = "";
+  for (const r of rows) {
+    const token = randomHex(16);
+    await env.DB.prepare("UPDATE pl_voters SET link_hash = ?, sent_at = NULL WHERE poll_id = ? AND flat_key = ?").bind(await linkHash(token), p.id, r.flat_key).run();
+    try {
+      await sendMail(env, r.email, `Voting link: ${p.title}`,
+        `${society.name}\n${p.title}\nFlat or house: ${r.unit}\n\nVoting is from ${when(p.opens_at, society)} to ${when(p.closes_at, society)}.\n\nThe personal voting link (do not forward it; whoever has it can vote for this flat or house):\n${origin}/ballot/#v=${token}\n\nThe vote is secret. The choices are shown once more before the final submit, and after that they cannot be changed.\n\nTownhall Records`, "ballot-link", now, society.id);
+    } catch (e) { problem = e instanceof HttpError ? e.message : "The email could not be sent."; break; }
+    await env.DB.prepare("UPDATE pl_voters SET sent_at = ? WHERE poll_id = ? AND flat_key = ?").bind(now, p.id, r.flat_key).run();
+    sent++;
+  }
+  const waiting = (await env.DB.prepare("SELECT COUNT(*) AS n FROM pl_voters v WHERE v.poll_id = ? AND v.sent_at IS NULL AND NOT EXISTS (SELECT 1 FROM pl_voted d WHERE d.poll_id = v.poll_id AND d.flat_key = v.flat_key)").bind(p.id).first<{ n: number }>())?.n ?? 0;
+  return { sent, waiting, ...(problem ? { problem } : {}) };
+}
+
+/** While voting is open: add the flats marked present since, and mail every allowed voter who has no link yet. With `unit`, mail that one flat a new link (the old one stops working). */
+export async function sendLinks(ctx: StaffCtx, pid: string, input: { unit?: unknown }, origin: string) {
+  const p = await pollById(ctx.env, ctx.society.id, pid); organizer(ctx);
+  if (p.state !== "open") throw new HttpError(409, MSG.notOpen, "not_open");
+  if (ctx.now >= p.closes_at) throw new HttpError(409, MSG.over, "too_late");
+  const present = await presentLines(ctx.env, ctx.society.id, p.attendance_session_id, await eligibleLines(ctx.env, p.pub_id!));
+  const have = new Set((await ctx.env.DB.prepare("SELECT flat_key FROM pl_voters WHERE poll_id = ?").bind(p.id).all<{ flat_key: string }>()).results.map((r) => r.flat_key));
+  const fresh = present.filter((l) => !have.has(l.unit_key));
+  if (fresh.length) await commit(ctx.env, ctx.society.id, addVoters(ctx.env, p.id, fresh, p.weight_mode === "unequal", ctx.now), "poll.voters_added", await staffActor(ctx.env, ctx.email, ctx.role), { poll: p.id, added: fresh.length }, ctx.now);
+  let flat: string | undefined;
+  if (input.unit !== undefined && input.unit !== "") {
+    const r = await ctx.env.DB.prepare("SELECT flat_key FROM pl_voters WHERE poll_id = ? AND upper(unit) = upper(?)").bind(p.id, String(input.unit).slice(0, 40)).first<{ flat_key: string }>();
+    if (!r) throw new HttpError(404, "That flat or house is not on the list of allowed voters.", "not_found");
+    flat = r.flat_key;
+    await rateLimit(ctx.env, `poll-relink:${p.id}:${flat}`, 3, 3_600_000, ctx.now);
+  }
+  return mailLinks(ctx.env, ctx.society, p, origin, ctx.now, flat);
+}
+
+// ------------------------------------------------------------------------------------------------------------------ the result
+export const sealKey = (env: Env, p: Pick<PollRow, "id" | "seal_salt">) => deriveKey32(env.PEPPER, `poll-seal/${p.id}/${p.seal_salt}`);
+
+interface Figure { label: string; votes?: number; percent: number | null }
+export interface QuestionResult { id: string; title: string; type: Question["type"]; outcome: string; figures: Figure[] }
+export interface PollResult { allowed: number; voted: number; withheld: boolean; note: string; questions: QuestionResult[] }
+
+/** Adds up the sealed ballots. Only ever called after voting has ended, and its answer is written once. */
+async function collate(env: Env, society: SocietyRow, p: PollRow, now: number): Promise<PollResult> {
+  const questions = JSON.parse(p.questions_json!) as Question[];
+  const allowed = (await env.DB.prepare("SELECT COUNT(*) AS n FROM pl_voters WHERE poll_id = ?").bind(p.id).first<{ n: number }>())?.n ?? 0;
+  const voted = (await env.DB.prepare("SELECT COUNT(*) AS n FROM pl_voted WHERE poll_id = ?").bind(p.id).first<{ n: number }>())?.n ?? 0;
+  const ballots = (await env.DB.prepare("SELECT id, question_id, weight_milli, sealed FROM pl_ballots WHERE poll_id = ?").bind(p.id).all<{ id: string; question_id: string; weight_milli: number; sealed: string }>()).results;
+  const key = await sealKey(env, p);
+  const opened: Array<{ q: string; w: number; s: string[] }> = [];
+  for (const b of ballots) {
+    let s: unknown;
+    try { s = JSON.parse((await aesDecrypt(key, b.sealed, `${p.id}|${b.question_id}|${b.id}`)).trim()); }
+    catch { throw new HttpError(500, "A ballot could not be read, so no result is published. Nothing is lost.", "ballot_unreadable"); }
+    opened.push({ q: b.question_id, w: b.weight_milli, s: s as string[] });
+  }
+  const weighted = p.weight_mode === "unequal";
+  // when a weight belongs to only one or two flats, weights could be matched to choices: publish shares only, never the weights added up
+  const weights = (await env.DB.prepare("SELECT weight_milli FROM pl_voters WHERE poll_id = ?").bind(p.id).all<{ weight_milli: number }>()).results;
+  const withheld = voted < MIN_BALLOTS;
+  const sharesOnly = weighted && !weightGroupsOk(weights);
+  // a meeting's decisions need the quorum the Organizer set for that kind of meeting
+  let quorum: "met" | "not_met" | "none" = "none";
+  if (p.kind === "meeting") {
+    try {
+      const m = await meetingOf(env, society.id, p.ref_id);
+      const rule = await ruleOf(env, society.id, m.meeting_type);
+      if (rule) quorum = (await quorumOf(env, society, m, rule, now)).met ? "met" : "not_met";
+    } catch { quorum = "not_met"; }
+  }
+  const results: QuestionResult[] = questions.map((q) => {
+    if (q.type === "unopposed") return { id: q.id, title: q.title, type: q.type, outcome: `Elected without a vote: ${q.names.join(", ")}`, figures: [] };
+    const mine = opened.filter((b) => b.q === q.id);
+    const labels: Array<[string, string]> = q.type === "yna" ? [["yes", "Yes"], ["no", "No"], ["abstain", "Abstain"]] : [...q.options.map((o): [string, string] => [o.id, o.name]), ...(q.nota ? [[NOTA, "None of the above"] as [string, string]] : [])];
+    const tally = labels.map(([id, label]) => ({ id, label, n: mine.filter((b) => b.s.includes(id)).length, w: mine.filter((b) => b.s.includes(id)).reduce((a, b) => a + b.w, 0) }));
+    const totalW = mine.reduce((a, b) => a + b.w, 0);
+    const figures: Figure[] = withheld ? [] : tally.map((t) => ({ label: t.label, percent: totalW ? Math.round((t.w / totalW) * (sharesOnly ? 100 : 1000)) / (sharesOnly ? 1 : 10) : 0, ...(weighted ? {} : { votes: t.n }) }));
+    let outcome: string;
+    if (withheld) outcome = `Fewer than ${MIN_BALLOTS} voted, so no figure is published.`;
+    else if (quorum === "not_met") outcome = "Not decided: the quorum was not met.";
+    else if (q.type === "yna") { const y = tally[0]!.w, n = tally[1]!.w; outcome = passes(q.majority, y, n) ? "Passed" : "Not passed"; }
+    else {
+      const ranked = tally.filter((t) => t.id !== NOTA).sort((a, b) => b.w - a.w || a.label.localeCompare(b.label));
+      const cut = ranked[q.seats - 1], next = ranked[q.seats];
+      const tied = cut && next && cut.w === next.w ? ranked.filter((t) => t.w === cut.w) : [];
+      const sure = ranked.slice(0, q.seats).filter((t) => t.w > 0 && !tied.includes(t)).map((t) => t.label);
+      outcome = [sure.length ? `Elected: ${sure.join(", ")}` : "", tied.length ? `Tie, to be decided by draw: ${tied.map((t) => t.label).join(", ")}` : ""].filter(Boolean).join(". ") || "Nobody is elected.";
+    }
+    return { id: q.id, title: q.title, type: q.type, outcome, figures };
+  });
+  return { allowed, voted, withheld, note: weighted ? "Figures are shares of the weight of the votes." : "Figures are numbers of votes, one for each flat or house.", questions: results };
+}
+
+/** The published result: null until voting has ended. The first read after the end makes the software add up and write it, once. */
+export async function resultOf(env: Env, society: SocietyRow, p: PollRow, now: number): Promise<PollResult | null> {
+  if (p.state !== "open" || now < p.closes_at) return null;
+  if (p.results_json) return JSON.parse(p.results_json) as PollResult;
+  const result = await collate(env, society, p, now);
+  try {
+    await commit(env, society.id, [
+      guardExists(env, "The result was published already.", "SELECT 1 FROM pl_polls WHERE id = ? AND results_json IS NULL", p.id),
+      env.DB.prepare("UPDATE pl_polls SET results_json = ?, results_at = ? WHERE id = ?").bind(JSON.stringify(result), now, p.id),
+    ], "poll.results", { pid: "software", role: "system" }, { poll: p.id, voted: result.voted, allowed: result.allowed, fingerprint: await sha256Hex(canonical(result as never)) }, now);
+  } catch (e) {
+    const again = await pollById(env, society.id, p.id);
+    if (again.results_json) return JSON.parse(again.results_json) as PollResult;
+    throw e;
+  }
+  return result;
+}
+
+const stateText = (p: PollRow, now: number) => (p.state !== "open" ? (now >= p.closes_at ? "Ended without being opened" : "Not opened yet") : now < p.opens_at ? "Opened; voting has not started" : now < p.closes_at ? "Open for votes" : "Ended");
+const times = (p: PollRow, society: SocietyRow) => ({ opensAt: msToLocal(p.opens_at, tzOf(society)), closesAt: msToLocal(p.closes_at, tzOf(society)), openedAt: p.opened_at });
+
+/** What the Organizer sees. While voting is open: how many are allowed, mailed and have voted. Never who voted for what. */
+export async function showPoll(ctx: StaffCtx, pid: string) {
+  const p = await pollById(ctx.env, ctx.society.id, pid);
+  const n = await ctx.env.DB.prepare("SELECT COUNT(*) AS allowed, COUNT(v.sent_at) AS mailed, (SELECT COUNT(*) FROM pl_voted d WHERE d.poll_id = ?) AS voted FROM pl_voters v WHERE v.poll_id = ?").bind(p.id, p.id).first<{ allowed: number; mailed: number; voted: number }>();
+  return { id: p.id, kind: p.kind, refId: p.ref_id, attendanceSessionId: p.attendance_session_id, title: p.title, state: p.state, stateText: stateText(p, ctx.now), ...times(p, ctx.society), allowed: n?.allowed ?? 0, mailed: n?.mailed ?? 0, voted: n?.voted ?? 0, result: await resultOf(ctx.env, ctx.society, p, ctx.now) };
+}
+export async function findPoll(ctx: StaffCtx, kind: unknown, refId: string) {
+  requireOn(ctx.env, kind);
+  const p = await pollByRef(ctx.env, ctx.society.id, kind, refId);
+  return { poll: p ? await showPoll(ctx, p.id) : null };
+}
+
+/** Public: the times, the published list of who was allowed to vote (flat or house and a masked name), and the result once voting has ended. */
+export async function publicPoll(env: Env, society: SocietyRow, pid: string, now: number) {
+  const p = await pollById(env, society.id, pid);
+  if (p.state !== "open") throw notFound();
+  const rows = society.erased_at ? [] : (await env.DB.prepare("SELECT unit, name FROM pl_voters WHERE poll_id = ? ORDER BY unit").bind(p.id).all<{ unit: string; name: string }>()).results;
+  return { society: society.name, title: p.title, kind: p.kind, stateText: stateText(p, now), ...times(p, society), allowed: rows.map((r) => ({ unit: pubUnit(r.unit), name: pubName(r.name) })), result: await resultOf(env, society, p, now) };
+}

@@ -18,6 +18,8 @@ export interface Env {
   TEST_MODE?: string;
   /** Meetings (notice, agenda, motions, minutes) stay dark until this is "1": every Meetings address answers "not found" without it. */
   MEETINGS_ENABLED?: string;
+  /** Tests only (ignored unless TEST_MODE is "1"): keeps the earlier voting and counting paths reachable so their tests still run. Live, all voting is secret and by emailed link. */
+  LEGACY_VOTING?: string;
   /** The older mail route (Resend). Used only when the Cloudflare Email Service secrets below are not set. */
   RESEND_API_KEY?: string;
   /** Cloudflare Email Service (sending from townhall-records.com): an API token allowed to send, and the account id. Both set = this route is used. */

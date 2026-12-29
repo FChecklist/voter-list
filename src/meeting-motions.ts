@@ -1,5 +1,6 @@
 // Motions of a meeting: moved by one person and seconded by another, voted by a stated method, decided only with a quorum and a named counter,
 // amended by linked motions, withdrawn in the open, and never deleted. The vote counts and who counted are part of the result; the quorum as it stood is kept with it.
+import { refuseLegacyVoting } from "./voting-rule";
 import { HttpError } from "./auth";
 import { commit, guardChanged, guardExists, guardMissing, pseudonym, staffActor } from "./audit";
 import { uid } from "./db";
@@ -176,6 +177,7 @@ const counted = (v: unknown): number => whole(v, 0, 1_000_000, MSG.badCount);
  * and with the motion's amendments already decided. The quorum as it stood is kept with the result. A result is final.
  */
 export async function recordResult(ctx: StaffCtx, meetingId: string, motionId: string, raw: unknown) {
+  refuseLegacyVoting(ctx.env);
   needMeet(ctx, "meetRun"); notErased(ctx.society);
   const input = asInput(raw);
   const m = await meetingOf(ctx.env, ctx.society.id, meetingId);

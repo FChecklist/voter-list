@@ -445,6 +445,7 @@
   }
   function votingBody() {
     const x = S.d, kids = [statusLine("voting")];
+    if (isOrg()) kids.push(el("p", {}, el("a", { class: "btn ghost", id: "vote-link", href: `/poll/#list=${S.sid}&kind=election&ref=${S.eid}` }, "Secret voting by emailed link")));
     kids.push(el("p", {}, `Voting opens ${window.VL.localTime(x.schedule.votingOpen) || x.schedule.votingOpen} and closes ${window.VL.localTime(x.schedule.votingClose) || x.schedule.votingClose} ${(x.scheduleZones && x.scheduleZones.votingClose) || "(" + x.schedule.timeZone + ")"}. Voting closes by itself at the stated time.`));
     if (x.turnout) kids.push(el("p", { id: "turnout" }, `${x.turnout.voted} of ${x.turnout.eligible} people have voted. Only this number is shown while voting is on; what was chosen is never shown.`));
     if (x.next) kids.push(el("p", { class: "small muted" }, x.next));

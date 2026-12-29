@@ -278,6 +278,7 @@
     kids.push(el("p", {}, d.meeting.attendanceSessionId ? "An attendance session is linked to this meeting." : "No attendance session is linked to this meeting yet."),
       el("p", {}, el("a", { class: "btn ghost", id: "att-link", href: `/attendance/#/${S.sid}` }, "Open the Attendance screen")));
     if (d.quorum) kids.push(el("p", { id: "quorum-words" }, d.quorum.words));
+    kids.push(el("p", {}, el("a", { class: "btn ghost", id: "vote-link", href: `/poll/#list=${S.sid}&kind=meeting&ref=${S.mid}` }, "Secret voting by emailed link")));
     const err = window.VL.err();
     const again = el("button", { class: "btn ghost", type: "button", id: "att-again" }, "Check the quorum again");
     again.addEventListener("click", () => window.VL.busy(again, async () => { try { await reload("The quorum was checked again."); } catch (e) { err.show(e.message); } }));

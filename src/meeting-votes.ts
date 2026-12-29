@@ -5,6 +5,7 @@
 //     The Organizer closes it; the closing entry carries the per-vote detail (including each nonce) so anyone can recompute every commitment and the totals from the signed trail. The result is marked "counted".
 //   * A typed result (a show of hands) and a counted result are never mixed on one motion: a motion with a vote cannot take a typed result, and a typed motion cannot be voted.
 // Not here (open items): secret ballots, proxy votes, offline sealed ballots, a recorded vote on request.
+import { refuseLegacyVoting } from "./voting-rule";
 import { HttpError } from "./auth";
 import { commit, guardChanged, guardExists, guardMissing, pseudonym, pubUnit, staffActor } from "./audit";
 import { MSG } from "./meeting-messages";
@@ -59,6 +60,7 @@ async function quorumNow(ctx: StaffCtx, m: MeetingRow, marked = false) { // mark
 
 /** The Organizer opens the vote of one motion. */
 export async function openVote(ctx: StaffCtx, meetingId: string, motionId: string) {
+  refuseLegacyVoting(ctx.env);
   needMeet(ctx, "meetSetup"); notErased(ctx.society);
   await ready(ctx.env);
   const m = await meetingOf(ctx.env, ctx.society.id, meetingId);

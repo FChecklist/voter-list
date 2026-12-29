@@ -1,4 +1,5 @@
 // Sign-in by email code (no passwords, no SMS: SMS is a paid service), sessions, rate limits, and the mail outbox.
+import { logActivity } from "./activity";
 import { hmacHex, randomHex, randomInt, sha256Hex, timingSafeEqual } from "./vendor/crypto";
 import { commit, pseudonym } from "./audit";
 import { uid, type Env } from "./db";
@@ -42,6 +43,7 @@ export async function purgeStale(env: Env, now: number): Promise<void> {
     env.DB.prepare("DELETE FROM otp_codes WHERE created_at < ?").bind(now - day),
     env.DB.prepare("DELETE FROM mail_outbox WHERE created_at < ?").bind(now - 30 * day),
   ];
+  try { await env.DB.prepare("DELETE FROM pl_pdfs WHERE expires_at <= ?").bind(now).run(); } catch { /* before migration 0034 there is no such table */ }
   const any = await env.DB.prepare("SELECT 1 AS x FROM voters WHERE " + WITHDRAWN + " LIMIT 1").bind(cutoff).first();
   if (any) {
     const C = "(SELECT society_id, id FROM voters WHERE " + WITHDRAWN + ")";
@@ -68,6 +70,7 @@ export const outboxText = (env: Env, kind: string, text: string) => {
   if (env.TEST_MODE === "1") return text;
   if (kind.startsWith("otp-")) return text.replace(/\b\d{6}\b/g, "[code not stored]");
   if (kind.startsWith("sign-") || kind === "minutes-circulate") return text.replace(/\b\d{6}\b/g, "[code not stored]").replace(/([?&]t=)[A-Za-z0-9_-]+/g, "$1[link not stored]"); // a signing link and its code are the proof of one person: mailed, never stored
+  if (kind === "ballot-link" || kind === "ballot-done" || kind === "attendance-link" || kind === "agenda-link") return text.replace(/(#[vpag]=)[A-Za-z0-9]+/g, "$1[link not stored]"); // the link is the proof of one person: mailed, never stored
   return text;
 };
 
@@ -87,7 +90,7 @@ export function mailPools(env: Env) {
   const staff = cap <= 1 ? cap : Math.min(Math.floor(cap / 2), num(env.MAIL_STAFF_RESERVE, 20)); // the staff reserve never takes more than half the day's allowance, so voters always keep a share
   return { cap, staff, voters: Math.max(0, cap - staff), perList: num(env.MAIL_LIST_CAP, 25) };
 }
-const VOTER_KINDS = ["otp-member", "otp-member-new", "voter-note", "otp-vote"];
+const VOTER_KINDS = ["otp-member", "otp-member-new", "voter-note", "otp-vote", "ballot-link", "ballot-done", "attendance-link", "agenda-link"];
 
 /** The Cloudflare Turnstile check (free). Not set up = no check. Set up = no code is sent, and nothing is counted, until it was passed. */
 export async function checkTurnstile(env: Env, token: string, ip: string): Promise<void> {
@@ -141,7 +144,7 @@ async function deliver(env: Env, to: string, subject: string, text: string): Pro
 export const MARK_139 = "\u0967\u0969\u096F";
 export const withMark = (body: string): string => body.trimEnd().endsWith(MARK_139) ? body : body.replace(/\s+$/, "") + "\n\n" + MARK_139 + "\n";
 
-export async function sendMail(env: Env, to: string, subject: string, body: string, kind: string, now: number): Promise<void> {
+export async function sendMail(env: Env, to: string, subject: string, body: string, kind: string, now: number, societyId = ""): Promise<void> {
   const p = mailPools(env);
   const dayStart = now - (now % 86_400_000);
   const voterKind = VOTER_KINDS.includes(kind), limit = voterKind ? p.voters : p.staff;
@@ -167,6 +170,7 @@ export async function sendMail(env: Env, to: string, subject: string, body: stri
   } else {
     await env.DB.prepare("INSERT INTO mail_outbox (to_addr, subject, body, kind, status, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(to, subj, text, kind, status, now).run();
   }
+  await logActivity(env, { ts: now, societyId, action: `email ${kind} ${status === "queued" ? "written" : status}`, email: to }); // every message sent is a transaction too
   if (status === "capped") throw new HttpError(503, "Email is taking a short rest. Please try again a little later, or tomorrow.", "mail_capped");
   if (status === "failed") throw new HttpError(502, "The email could not be sent. Please try again in a few minutes.", "mail_failed");
 }
