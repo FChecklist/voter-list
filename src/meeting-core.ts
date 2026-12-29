@@ -148,7 +148,16 @@ export async function quorumColsExist(env: Env): Promise<boolean> {
   return quorumColsSeen.has(env.DB);
 }
 
-/** The weight of the people present now, from the final voter list pinned when the meeting opened. The total is the weight of every line of that list that may vote; the present weight is the weight of the lines of the people marked present in the linked session
+/** A home counts once towards a quorum, however many of its people may attend or are present (the owner's rule, 29 Dec 2026). Null when the session is not in this database
+ *  (a session of the separate Attendance service, which gives only a count of people). */
+export async function homeCounts(env: Env, society: SocietyRow, sessionId: string): Promise<{ eligible: number; present: number } | null> {
+  const here = await attendance.presentPeople(env, society.id, sessionId);
+  if (here === null) return null;
+  const eligible = society.erased_at ? [] : await attendance.eligibleLines(env, society.id);
+  return { eligible: new Set(eligible.map((l) => l.row.unitKey)).size, present: new Set(here.map((p) => p.unitKey)).size };
+}
+
+/** The weight of the homes present now, from the final voter list pinned when the meeting opened. The total is the weight of every line of that list that may vote; the present weight is the weight of the lines of the people marked present in the linked session
  *  (a person is matched to a line by flat key and email address; a line counts once, and a person who matches no line adds nothing, so the figure can only be too low, never too high). Thousandths. A string is the plain reason there is no figure. */
 async function weightedCounts(env: Env, society: SocietyRow, m: MeetingRow): Promise<{ eligible: number; present: number } | string> {
   if (!m.quorum_pub_id) return MSG.weightNoPin;
@@ -160,9 +169,11 @@ async function weightedCounts(env: Env, society: SocietyRow, m: MeetingRow): Pro
   if (here === null) return MSG.weightNoSession;
   const byKey = new Map<string, typeof rows>();
   for (const r of rows) { const k = `${r.unitKey}\u0000${r.email}`; const l = byKey.get(k); if (l) l.push(r); else byKey.set(k, [r]); }
-  const claimed = new Set<number>(); let present = 0;
-  for (const p of here) { const line = (byKey.get(`${p.unitKey}\u0000${p.email}`) ?? []).find((r) => !claimed.has(r.id)); if (line) { claimed.add(line.id); present += weight(line.w); } }
-  return { eligible: rows.reduce((a, r) => a + weight(r.w), 0), present };
+  // one weight for each home, also where two of its people are authorized (their lines carry the home's weight)
+  const homes = new Map<string, number>(); for (const r of rows) if (!homes.has(r.unitKey)) homes.set(r.unitKey, weight(r.w));
+  const claimed = new Set<string>(); let present = 0;
+  for (const p of here) { const line = byKey.get(`${p.unitKey}\u0000${p.email}`)?.[0]; if (line && !claimed.has(line.unitKey)) { claimed.add(line.unitKey); present += homes.get(line.unitKey)!; } }
+  return { eligible: [...homes.values()].reduce((a, w) => a + w, 0), present };
 }
 
 /** The quorum for a meeting, as of now: the rule of its kind and the attendance of the linked session (which, for a sitting after the first, is that sitting's own: see MT-5).
@@ -186,7 +197,10 @@ export async function quorumOf(env: Env, society: SocietyRow, m: MeetingRow, rul
       const v = await readCounts(env, m.attendance_session_id, now);
       if (!v.ok) return dress({ ruleSet: true, percent: p, linked: true, eligible: 0, present: 0, required: 0, met: false, words: v.text }, undefined, 0, true); // as for a head rule: the link cannot be checked, so no figure and no quorum
       here = v.value.counts.present;
-    } else here = (await attendance.publicSession(env, society, m.attendance_session_id)).body.session.counts.present;
+    } else {
+      const k = (await attendance.publicSession(env, society, m.attendance_session_id)).body.session.counts;
+      here = (await homeCounts(env, society, m.attendance_session_id))?.present ?? k.present;
+    }
     return dress({ ruleSet: true, percent: p, linked: true, eligible: 0, present: 0, required: 0, met: true, words: MSG.quorumNone }, undefined, here);
   }
   let c: { eligible: number; present: number }, heads: number;
@@ -197,7 +211,7 @@ export async function quorumOf(env: Env, society: SocietyRow, m: MeetingRow, rul
     c = v.value.counts; heads = c.present;
   } else {
     const k = (await attendance.publicSession(env, society, m.attendance_session_id)).body.session.counts; // the answer is { body: { list, session }, personal } since attendance 0.3.3
-    heads = k.present; c = k;
+    c = (await homeCounts(env, society, m.attendance_session_id)) ?? k; heads = c.present;
     if (basis === "weight") {
       const w = await weightedCounts(env, society, m);
       if (typeof w === "string") return dress({ ruleSet: true, percent: p, linked: true, eligible: 0, present: 0, required: 0, met: false, words: w }, undefined, heads, true);
@@ -209,8 +223,8 @@ export async function quorumOf(env: Env, society: SocietyRow, m: MeetingRow, rul
   const verdict = () => (met ? "The quorum is met." : "The quorum is not met.");
   let words = p === 0 ? MSG.quorumNone
     : basis === "weight" ? `Quorum: ${p} percent of the ${milliText(c.eligible)} total weight of the final list, which is ${milliText(required)}. Present now: ${milliText(c.present)}. ${verdict()}`
-    : `Quorum: ${p} percent of the ${c.eligible} people who may attend, which is ${required}. Present now: ${c.present}. ${verdict()}`;
-  if (!met && fb !== null && heads >= fb) { met = true; source = "fallback"; words = `${words.replace(" The quorum is not met.", "")} The fallback minimum written by the Organizer for a sitting after the first is ${fb} ${fb === 1 ? "person" : "people"}, and ${heads} ${heads === 1 ? "is" : "are"} present, so the quorum is met on that minimum.`; }
+    : `Quorum: ${p} percent of the ${c.eligible} homes that may attend, which is ${required}. Present now: ${c.present}. ${verdict()}`;
+  if (!met && fb !== null && heads >= fb) { met = true; source = "fallback"; words = `${words.replace(" The quorum is not met.", "")} The fallback minimum written by the Organizer for a sitting after the first is ${fb} ${fb === 1 ? "home" : "homes"}, and ${heads} ${heads === 1 ? "is" : "are"} present, so the quorum is met on that minimum.`; }
   return dress({ ruleSet: true, percent: p, linked: true, eligible: c.eligible, present: c.present, required, met, words }, source, heads);
 }
 /** A refusal for a missing quorum, with the failure action the Organizer wrote (when there is one) and the reminder to check the legal effect. */

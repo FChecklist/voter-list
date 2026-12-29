@@ -119,7 +119,7 @@ export const MSG = {
   voteOpenCannotLeave: "A vote is open, so the meeting cannot stop being open or change its date until that vote is ended.",
   badQuorumBasis: "Please choose how the quorum is counted: head or weight.",
   badRepeatQuorum: "Please type the quorum for an adjourned sitting as a whole number of percent from 0 to 100.",
-  badFallbackMin: "Please type the fallback minimum as a whole number of people from 1 to 100000.",
+  badFallbackMin: "Please type the fallback minimum as a whole number of homes from 1 to 100000.",
   badProceed: "Please say yes or no (true or false) to whether business may go on without a quorum.",
   proceedNeedsAction: "To allow business without a quorum, please also write the next step the bylaws give for a meeting without a quorum (the failure action).",
   quorumRulesNotReady: "The new quorum settings are not ready yet. Please try again after the update is applied.",

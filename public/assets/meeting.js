@@ -245,7 +245,7 @@
     const cl = text("q-clause", { maxlength: "200", value: r.set ? r.clause : "" }), ac = text("q-adj", { maxlength: "300", value: r.set ? r.adjournClause : "" });
     const btn = el("button", { class: "btn brass", type: "submit", id: "q-go" }, r.set ? "Save the rule again" : "Save the rule");
     kids.push(el("form", { novalidate: true, on: { submit: (e) => { e.preventDefault(); act("rules", err, btn, () => api("PUT", `/api/lists/${S.sid}/meetings/rules/${d.meeting.type}`, { noticeDays: intOrUndef(nd.value), quorumPercent: intOrUndef(qp.value), clause: cl.value.trim(), adjournClause: ac.value.trim() }), "The rule was saved.", /^q-/); } } },
-      field("q-days", "Days of notice", nd, "Type the number the bylaws give for this kind of meeting."), field("q-pct", "Quorum, in percent of the people who may attend", qp, "Type 0 only if the bylaws ask for no quorum."),
+      field("q-days", "Days of notice", nd, "Type the number the bylaws give for this kind of meeting."), field("q-pct", "Quorum, in percent of the homes that may attend", qp, "Type 0 only if the bylaws ask for no quorum."),
       field("q-clause", "Bylaw clause (optional)", cl), field("q-adj", "What the bylaws say when there is no quorum (optional)", ac), err, el("div", { class: "row" }, btn)));
     return kids;
   }

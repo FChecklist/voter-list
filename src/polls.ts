@@ -335,10 +335,12 @@ async function collate(env: Env, society: SocietyRow, p: PollRow, now: number): 
           const late = await env.DB.prepare("SELECT 1 AS x FROM att_marks WHERE session_id = ? AND marked_at >= ?").bind(m.attendance_session_id, p.closes_at).first();
           if (late) {
             const inTime = (await env.DB.prepare("SELECT v.unit_key AS k, lower(v.email) AS e FROM att_marks a JOIN voters v ON v.society_id = a.society_id AND v.id = a.voter_id WHERE a.session_id = ? AND a.society_id = ? AND a.marked_at < ?").bind(m.attendance_session_id, society.id, p.closes_at).all<{ k: string; e: string }>()).results;
+            const homesInTime = new Set(inTime.map((x) => x.k)).size; // a home counts once
             const lines = q.basis === "weight" ? await eligibleLines(env, p.pub_id!) : [];
-            const present = q.basis === "weight" ? lines.filter((l) => inTime.some((x) => x.k === l.unit_key && x.e === l.email.trim().toLowerCase())).reduce((t, l) => t + (p.weight_mode === "unequal" ? l.weight_milli : 1000), 0) : inTime.length;
+            const weights = new Map(lines.filter((l) => inTime.some((x) => x.k === l.unit_key && x.e === l.email.trim().toLowerCase())).map((l) => [l.unit_key, p.weight_mode === "unequal" ? l.weight_milli : 1000]));
+            const present = q.basis === "weight" ? [...weights.values()].reduce((t, w) => t + w, 0) : homesInTime;
             // the Organizer's fallback for a later sitting is counted in people, as in the meeting's own quorum
-            met = (q.required !== null && present >= q.required) || (q.fallbackMin != null && inTime.length >= q.fallbackMin);
+            met = (q.required !== null && present >= q.required) || (q.fallbackMin != null && homesInTime >= q.fallbackMin);
           }
         }
         quorum = met ? "met" : mayGoOn({ ...q, met }) ? "without" : "not_met";

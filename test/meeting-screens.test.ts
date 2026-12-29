@@ -56,7 +56,7 @@ describe("MT-13: the full path, from set up to the signed result, closed and min
     await p.press("open-go"); expect(st(p, "attend")).toBe("Status: Blocked: " + MSG.tooEarlyToOpen);
     await login(w); await p.press("open-go");
     expect(q(w.h, "SELECT status FROM mtg_meetings")[0].status).toBe("open");
-    expect(st(p, "attend")).toStartWith("Status: Blocked: Quorum: 50 percent of the 4 people who may attend, which is 2. Present now: 0."); // the server's own words
+    expect(st(p, "attend")).toStartWith("Status: Blocked: Quorum: 50 percent of the 4 homes that may attend, which is 2. Present now: 0."); // the server's own words
     expect(p.step("motions")).toContain("Not started");
     await mark(w, aid, ["asha", "bharat", "chitra"]); await p.press("att-again");
     expect(p.step("attend")).toContain("Done");

@@ -255,6 +255,24 @@ describe("the result is collated and published by the software after voting ends
   });
 });
 
+describe("a home counts once towards the quorum", () => {
+  test("two authorized voters of one home, both present, are one home present out of the homes on the list", async () => {
+    const w = await world({ n: 4, secondOwner: true, present: ["asha"], poll: false });
+    need(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions/${w.aid}/mark`, { voterId: one<{ id: string }>(w.h, "SELECT id FROM voters WHERE email = 'second@sample.example'").id }, w.jar), 200);
+    const q = async () => need(await w.h.call("GET", `/api/lists/${w.sid}/meetings/${w.mid}/quorum`, undefined, w.jar), 200);
+    const now = JSON.stringify(await q());
+    expect(now).toContain('"eligible":4'); expect(now).toContain('"present":1'); expect(now).toContain('"met":false'); expect(now).toContain("4 homes that may attend");
+    need(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions/${w.aid}/mark`, { voterId: w.v.bharat }, w.jar), 200);
+    const then = JSON.stringify(await q());
+    expect(then).toContain('"present":2'); expect(then).toContain('"met":true');
+    // by weight too: the home's weight once
+    w.h.raw.query("UPDATE mtg_rules SET quorum_basis = 'weight'").run();
+    w.h.raw.query("UPDATE mtg_meetings SET quorum_pub_id = (SELECT id FROM publications WHERE kind = 'frozen'), status = 'open'").run();
+    const weighed = JSON.stringify(await q());
+    expect(weighed).toContain('"eligible":4000'); expect(weighed).toContain('"present":2000');
+  });
+});
+
 describe("what can go wrong", () => {
   test("a point that needs two thirds is judged on two thirds, and saving the times again keeps it", async () => {
     const w = await world();
