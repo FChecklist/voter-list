@@ -17,7 +17,7 @@ Project TOWNHALL. Change CHG-TOWNHALL-20261229-SECRETVOTING (29 Dec 2026). **Not
 
 - One table records which flat has voted. Another holds the ballots: a random ID, the question, a weight and the sealed choice. They share no column that leads from a flat to a ballot, and ballots carry no time.
 - Nothing is added up before voting ends.
-- With fewer than 3 votes no figure is published. With unequal weights, if too few of the flats that voted share a weight, only the outcome is published. Someone with direct access to the database and the server secret could still read a ballot whose weight belongs to one flat only.
+- Figures are published however few vote, so with very few votes, or when all vote the same way, the totals can show how a home voted. With unequal weights and 3 or more votes, if too few of the homes that voted share a weight, only the outcome is published. Someone with direct access to the database and the server secret could still read a ballot whose weight belongs to one flat only.
 - A vote is cancelled when its meeting or election is cancelled or its notice changes.
 - The PDF is sealed with a key that exists only in the voter's link. It carries no name, flat or email ID.
 

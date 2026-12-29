@@ -6,7 +6,6 @@
 import { HttpError, rateLimit, sendMail } from "./auth";
 import { commit, guardExists, guardMissing, pseudonym, pubUnit, staffActor } from "./audit";
 import { lineOf, marksOf, trailOf, type Chosen, type Mark } from "./first-voter";
-import { canonical } from "./vendor/canonical";
 import { aesDecrypt, deriveKey32, hmacHex, randomHex, randomInt, sha256Hex, timingSafeEqual } from "./vendor/crypto";
 import { assertNotCancelled, electionsOn, getElection, nominationsOf, postsOf, weightGroupsOk } from "./elections";
 import { presentInSession } from "./elections-links";
@@ -21,8 +20,8 @@ import type { SocietyRow, StaffCtx } from "./store";
 export type PollKind = "meeting" | "election";
 export const YNA = ["yes", "no", "abstain"] as const;
 export const NOTA = "NOTA";
-/** Below this many ballots no figure is published: a total of one or two votes would show how someone voted. */
-export const MIN_BALLOTS = 3;
+/** With fewer votes than this, figures are published like any other (the owner's rule, 29 Dec 2026), also where weights differ. */
+const FEW_VOTES = 3;
 const BATCH = 10; // links mailed in one call: a free Cloudflare request can make only a few dozen calls out
 
 export type Majority = "simple" | "two_thirds" | "three_quarters";
@@ -300,7 +299,7 @@ export const sealKey = (env: Env, p: Pick<PollRow, "id" | "seal_salt">) => deriv
 
 interface Figure { label: string; votes?: number; percent: number | null }
 export interface QuestionResult { id: string; title: string; type: Question["type"]; outcome: string; figures: Figure[] }
-export interface PollResult { allowed: number; voted: number; withheld: boolean; note: string; questions: QuestionResult[] }
+export interface PollResult { allowed: number; voted: number; note: string; questions: QuestionResult[] }
 
 /** Adds up the sealed ballots. Only ever called after voting has ended, and its answer is written once. */
 async function collate(env: Env, society: SocietyRow, p: PollRow, now: number): Promise<PollResult> {
@@ -319,9 +318,8 @@ async function collate(env: Env, society: SocietyRow, p: PollRow, now: number): 
   const weighted = p.weight_mode === "unequal";
   // when a weight belongs to only a few of the flats that voted, figures could be matched to flats: publish the outcome only
   const weights = (await env.DB.prepare("SELECT v.weight_milli FROM pl_voters v JOIN pl_voted d ON d.poll_id = v.poll_id AND d.flat_key = v.flat_key WHERE v.poll_id = ?").bind(p.id).all<{ weight_milli: number }>()).results;
-  const withheld = voted < MIN_BALLOTS;
   // judged on the flats that did vote: who voted is in the log, so the figures must not let any weight be matched to a choice
-  const sharesOnly = weighted && !weightGroupsOk(weights);
+  const sharesOnly = weighted && voted >= FEW_VOTES && !weightGroupsOk(weights);
   // a meeting's decisions need the quorum the Organizer set for that kind of meeting
   let quorum: "met" | "not_met" | "without" | "none" = "none";
   if (p.kind === "meeting") {
@@ -353,10 +351,9 @@ async function collate(env: Env, society: SocietyRow, p: PollRow, now: number): 
     const labels: Array<[string, string]> = q.type === "yna" ? [["yes", "Yes"], ["no", "No"], ["abstain", "Abstain"]] : [...q.options.map((o): [string, string] => [o.id, o.name]), ...(q.nota ? [[NOTA, "None of the above"] as [string, string]] : [])];
     const tally = labels.map(([id, label]) => ({ id, label, n: mine.filter((b) => b.s.includes(id)).length, w: mine.filter((b) => b.s.includes(id)).reduce((a, b) => a + b.w, 0) }));
     const totalW = mine.reduce((a, b) => a + b.w, 0);
-    const figures: Figure[] = withheld || sharesOnly ? [] : tally.map((t) => ({ label: t.label, percent: totalW ? Math.round((t.w / totalW) * 1000) / 10 : 0, ...(weighted ? {} : { votes: t.n }) }));
+    const figures: Figure[] = sharesOnly ? [] : tally.map((t) => ({ label: t.label, percent: totalW ? Math.round((t.w / totalW) * 1000) / 10 : 0, ...(weighted ? {} : { votes: t.n }) }));
     let outcome: string;
-    if (withheld) outcome = `Fewer than ${MIN_BALLOTS} voted, so no figure is published.`;
-    else if (quorum === "not_met") outcome = "Not decided: the quorum was not met.";
+    if (quorum === "not_met") outcome = "Not decided: the quorum was not met.";
     else if (q.type === "yna") { const y = tally[0]!.w, n = tally[1]!.w; outcome = `${passes(q.majority, y, n) ? "Passed" : "Not passed"} (${MAJORITY_WORDS[q.majority]})${quorum === "without" ? ", taken without quorum" : ""}`; }
     else {
       const ranked = tally.filter((t) => t.id !== NOTA).sort((a, b) => b.w - a.w || a.label.localeCompare(b.label));
@@ -367,7 +364,7 @@ async function collate(env: Env, society: SocietyRow, p: PollRow, now: number): 
     }
     return { id: q.id, title: q.title, type: q.type, outcome, figures };
   });
-  return { allowed, voted, withheld, note: sharesOnly ? "Only the outcome is published: too few homes share each weight, so figures could show how a home voted." : weighted ? "Figures are shares of the weight of the votes." : "Figures are numbers of votes, one for each home.", questions: results };
+  return { allowed, voted, note: sharesOnly ? "Only the outcome is published: too few homes share each weight, so figures could show how a home voted." : weighted ? "Figures are shares of the weight of the votes." : "Figures are numbers of votes, one for each home.", questions: results };
 }
 
 /** The published result: null until voting has ended. The first read after the end makes the software add up and write it, once. */
@@ -381,7 +378,7 @@ export async function resultOf(env: Env, society: SocietyRow, p: PollRow, now: n
       guardExists(env, "The result was published already.", "SELECT 1 FROM pl_polls WHERE id = ? AND results_json IS NULL", p.id),
       guardExists(env, "A vote arrived while the result was being added up.", "SELECT 1 WHERE (SELECT COUNT(*) FROM pl_voted WHERE poll_id = ?) = ?", p.id, result.voted),
       env.DB.prepare("UPDATE pl_polls SET results_json = ?, results_at = ? WHERE id = ?").bind(JSON.stringify(result), now, p.id),
-    ], "poll.results", { pid: "software", role: "system" }, { poll: p.id, voted: result.voted, allowed: result.allowed, fingerprint: await sha256Hex(canonical(result as never)) }, now);
+    ], "poll.results", { pid: "software", role: "system" }, { poll: p.id, voted: result.voted, allowed: result.allowed, fingerprint: await sha256Hex(JSON.stringify(result)) /* the text that is stored; shares of a weight have decimals */ }, now);
   } catch (e) {
     const again = await pollById(env, society.id, p.id);
     if (again.results_json) return JSON.parse(again.results_json) as PollResult;

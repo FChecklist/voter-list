@@ -246,12 +246,22 @@ describe("the result is collated and published by the software after voting ends
     expect(res.questions[0].outcome).toContain("Passed");
     expect(res.questions[0].figures).toEqual([]);
   });
-  test("with fewer than three votes no figure is published", async () => {
+  test("figures are published however few vote", async () => {
     const w = await world(); need(await open(w), 200);
-    need(await submit(w, linkOf(w.h, mail("asha"), "v"), yna(w, "yes", "yes")), 201);
+    need(await submit(w, linkOf(w.h, mail("asha"), "v"), yna(w, "yes", "no")), 201);
     await end(w);
     const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200).result;
-    expect(res.withheld).toBe(true); expect(res.questions[0].figures).toEqual([]);
+    expect(res.voted).toBe(1);
+    expect(res.questions[0].figures.map((f: any) => f.votes)).toEqual([1, 0, 0]); expect(res.questions[0].outcome).toBe("Passed (simple majority)");
+    expect(res.questions[1].figures.map((f: any) => f.votes)).toEqual([0, 1, 0]);
+  });
+  test("figures are published for one or two votes where weights differ too", async () => {
+    const w = await world({ weights: { "A-1": "5", "B-2": "1", "C-3": "1", "D-4": "1" } }); need(await open(w), 200);
+    need(await submit(w, linkOf(w.h, mail("asha"), "v"), yna(w, "yes", "yes")), 201);
+    need(await submit(w, linkOf(w.h, mail("bharat"), "v"), yna(w, "no", "no")), 201);
+    await end(w);
+    const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200).result;
+    expect(res.questions[0].figures.map((f: any) => f.percent)).toEqual([83.3, 16.7, 0]);
   });
 });
 
