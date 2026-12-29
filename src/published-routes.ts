@@ -27,7 +27,10 @@ export function mountPublished(m: PubMount) {
     await checkTurnstile(r.env, String(b.turnstileToken ?? "").slice(0, 4096), r.ip);
     return json(await pub.requestLink(r.env, r.now, society, String(b.email ?? "").slice(0, 200), r.ip, r.url.origin));
   });
-  route("POST", `${B}/view`, async (r) => { const { society, email } = await viewer(r); return json(await pub.publishedView(r.env, r.now, society, email), 200, { "x-robots-tag": "noindex" }); });
+  const NOINDEX = { "x-robots-tag": "noindex" };
+  route("POST", `${B}/view`, async (r) => { const { society, email } = await viewer(r); return json(await pub.publishedView(r.env, society, email), 200, NOINDEX); });
+  route("POST", `${B}/vote`, async (r) => { const { society, b } = await viewer(r); return json(await pub.publishedRecord(r.env, r.now, society, b.poll), 200, NOINDEX); });
+  route("POST", `${B}/result`, async (r) => { const { society, b } = await viewer(r); return json(await pub.publishedResult(r.env, r.now, society, b.poll), 200, NOINDEX); });
   for (const what of ["list", "attendance", "result"] as const) route("POST", `${B}/${what}.pdf`, async (r) => {
     const { society, email, b } = await viewer(r);
     const x = await pub.download(r.env, r.now, society, email, what, b.poll, r.ip);

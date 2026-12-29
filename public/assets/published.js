@@ -43,7 +43,7 @@
       pdf("list", undefined, "Download the voter list (PDF)"));
   }
 
-  function voteCards(p) {
+  function voteCards(p, r) {
     const heads = ["Unit", "Weight", "Present", "Attendee", "Email ID", "Marked on", "Verified by", "Note", ...(p.voting ? ["Voted", "Voted on"] : [])];
     const cells = (r) => [r.unit, r.weight, r.present, r.name, r.email, r.markedAt, r.verifiedBy, r.note, ...(p.voting ? [r.voted, r.votedAt] : [])];
     const out = [card(el("h2", null, p.title), el("h3", null, p.voting ? "Attendance and voting record" : "Attendance"),
@@ -51,7 +51,6 @@
       el("p", null, [count("On the list", p.onList), count("attended", p.attended), ...(p.voted ? [count("voted", p.voted)] : [])].join(" | ")),
       window.VL.table(heads, p.rows.map((r) => el("tr", null, cells(r).map((x) => el("td", null, x))))),
       pdf("attendance", p.id, "Download the record (PDF)"))];
-    const r = p.result;
     if (r) out.push(card(el("h2", null, p.title + ": result"), el("p", null, [count("On the list", p.onList), count("attended", p.attended), ...(p.voted ? [count("voted", p.voted)] : [])].join(" | ")), el("p", null, r.note),
       r.questions.map((x) => [el("h3", null, x.title), el("p", null, x.outcome), el("ul", null, x.figures.map((f) => el("li", null, f.label + ": " + (f.votes === undefined ? "" : f.votes + " votes, ") + f.percent + "%")))]),
       pdf("result", p.id, "Download the result (PDF)")));
@@ -63,7 +62,17 @@
     if (!token) { ask(); return; }
     let v;
     try { v = await api("POST", base + "/view", { l: token }); } catch (e) { if (e.status === 401) { ask(e.message); return; } throw e; }
-    show(el("h1", null, v.society), el("p", { class: "muted" }, "For members only. Signed in as " + v.email + ". Each PDF downloaded carries this email ID."), listCard(v.list), v.polls.flatMap(voteCards));
+    show(el("h1", null, v.society), el("p", { class: "muted" }, "For members only. Signed in as " + v.email + ". Each PDF downloaded carries this email ID."), listCard(v.list));
+    // one vote at a time: each is its own small request, so a long history never stops the page
+    for (const x of v.polls) {
+      const box = el("div", null);
+      app.append(box);
+      try {
+        const body = { l: token, poll: x.id };
+        const record = await api("POST", base + "/vote", body);
+        box.append(...voteCards(record, (await api("POST", base + "/result", body)).result));
+      } catch (e) { box.append(card(el("h2", null, x.title), el("p", null, e.message))); }
+    }
   }
   window.addEventListener("hashchange", () => location.reload());
   start().catch((e) => show(card(el("p", null, e.message))));

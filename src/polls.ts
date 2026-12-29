@@ -323,6 +323,21 @@ const addVoters = (env: Env, pid: string, lines: Line[], now: number) => Array.f
   env.DB.prepare("INSERT OR IGNORE INTO pl_voters (poll_id, flat_key, unit, name, email, weight_milli, added_at) SELECT ?, json_extract(j.value,'$[0]'), json_extract(j.value,'$[1]'), json_extract(j.value,'$[2]'), json_extract(j.value,'$[3]'), json_extract(j.value,'$[4]'), ? FROM json_each(?) j")
     .bind(pid, now, JSON.stringify(lines.slice(i * 400, i * 400 + 400).map((l) => [l.unit_key, l.unit, l.name, l.email.trim().toLowerCase(), l.weight_milli]))));
 
+/** One line of the attendance as it stood when voting opened: home, the voter's private code, when marked (0 when the separate service does not say), by whom (private code), and how. */
+export type SheetMark = [string, string, number, string, "email" | "organizer" | "service"];
+/** Only verified voters of the list this vote stands on: nobody else is kept. */
+async function attendanceAtOpening(env: Env, societyId: string, pid: string, sessionId: string, lines: Line[], present: Line[]): Promise<SheetMark[]> {
+  const of = async (l: Line, ts: number, by: string, how: SheetMark[4]): Promise<SheetMark> => [pubUnit(l.unit), await pseudonym(env, l.email.trim().toLowerCase()), ts, by, how];
+  if (await env.DB.prepare("SELECT 1 AS x FROM att_sessions WHERE id = ? AND society_id = ?").bind(sessionId, societyId).first()) {
+    const byKey = new Map(lines.map((l) => [`${l.unit_key}|${l.email.trim().toLowerCase()}`, l]));
+    const out: SheetMark[] = [];
+    for (const m of await marksOf(env, societyId, sessionId)) { const l = byKey.get(`${m.unitKey}|${m.email}`); if (l) out.push(await of(l, m.at, m.by, m.method)); }
+    return out;
+  }
+  const proxied = new Set([...(await choicesOf(env, pid)).values()].filter((c) => c.kind === "proxy").map((c) => c.flat_key));
+  return Promise.all(present.filter((l) => !proxied.has(l.unit_key)).map((l) => of(l, 0, "", "service")));
+}
+
 /** When the Organizer published the attendance of a vote, or null. Kept in the signed trail, so it cannot be changed or taken back. */
 export const attendancePublishedAt = async (env: Env, societyId: string, pid: string): Promise<number | null> =>
   (await env.DB.prepare("SELECT ts FROM audit_entries WHERE society_id = ? AND type = 'poll.attendance_published' AND json_extract(entry_json, '$.payload.poll') = ? ORDER BY seq LIMIT 1").bind(societyId, pid).first<{ ts: number }>())?.ts ?? null;
@@ -359,7 +374,9 @@ export async function openPoll(ctx: StaffCtx, pid: string, input: { code?: unkno
   // read as the database writes it and handed back unchanged: large sums must never pass through a JavaScript number
   const stamp = await env.DB.prepare("SELECT (SELECT COUNT(*) || ':' || IFNULL(MAX(set_at), 0) || ':' || IFNULL(SUM(IFNULL(weight_milli, 0) + length(kind) + length(email)), 0) FROM pl_choices WHERE poll_id = ?) AS v").bind(p.id).first<{ v: string }>();
   const marks = await env.DB.prepare("SELECT (SELECT COUNT(*) || ':' || IFNULL(SUM(marked_at), 0) FROM att_marks WHERE session_id = ?) AS v").bind(p.attendance_session_id).first<{ v: string }>();
-  const { voters: present, choices, missing } = await presentVoters(env, society.id, p.id, p.attendance_session_id, await pollLines(env, p.id, pub.id), listWeighted);
+  const lines = await pollLines(env, p.id, pub.id);
+  const { voters: present, choices, missing } = await presentVoters(env, society.id, p.id, p.attendance_session_id, lines, listWeighted);
+  const attendance = await attendanceAtOpening(env, society.id, p.id, p.attendance_session_id, lines, present);
   // weighted when the list says so, or when the Organizer gave some home a weight of its own
   const weighted = listWeighted || [...(await choicesOf(env, p.id)).values()].some((c) => c.weight_milli !== null && c.weight_milli !== 1000);
   const told = await choiceRecords(ctx, pub.id, choices);
@@ -374,7 +391,7 @@ export async function openPoll(ctx: StaffCtx, pid: string, input: { code?: unkno
     ...told.stmts,
     env.DB.prepare("UPDATE pl_polls SET state = 'open', title = ?, pub_id = ?, source_version = ?, weight_mode = ?, questions_json = ?, opened_at = ?, opened_by = ? WHERE id = ? AND state = 'set'")
       .bind(src.title, pub.id, await versionOf(env, society.id, p.kind, p.ref_id), weighted ? "unequal" : "equal", JSON.stringify(src.questions), ctx.now, await pseudonym(env, ctx.email), p.id),
-  ], "poll.opened", await staffActor(env, ctx.email, ctx.role), { poll: p.id, kind: p.kind, ref: p.ref_id, list: pub.id, allowed: present.length, ...told.trail }, ctx.now);
+  ], "poll.opened", await staffActor(env, ctx.email, ctx.role), { poll: p.id, kind: p.kind, ref: p.ref_id, list: pub.id, allowed: present.length, listWeighted, attendance, ...told.trail }, ctx.now);
   return { opened: true, sent: 0, waiting: present.length, noLink: missing };
 }
 

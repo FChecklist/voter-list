@@ -150,7 +150,7 @@ export async function sendMail(env: Env, to: string, subject: string, body: stri
   const dayStart = now - (now % 86_400_000);
   const voterKind = VOTER_KINDS.includes(kind), limit = voterKind ? p.voters : p.staff;
   const KL = VOTER_KINDS.map((k) => "'" + k + "'").join(",");
-  const kindLimit = kind === "ballot-link" ? Math.floor(p.voters / 2) : kind === "attendance-link" || kind === "agenda-link" ? Math.floor(p.voters / 4) : kind === "otp-member-new" ? Math.floor((p.voters * 2) / 3) : kind === "voter-note" ? Math.floor(p.voters / 6) : kind === "minutes-circulate" ? Math.max(1, Math.floor(p.staff / 2)) : limit; // newcomers at most two thirds, notes at most a sixth
+  const kindLimit = kind === "ballot-link" ? Math.floor(p.voters / 2) : kind === "attendance-link" || kind === "agenda-link" || kind === "list-link" /* anyone who knows a member's address can ask for one, so it never takes the whole day */ ? Math.floor(p.voters / 4) : kind === "otp-member-new" ? Math.floor((p.voters * 2) / 3) : kind === "voter-note" ? Math.floor(p.voters / 6) : kind === "minutes-circulate" ? Math.max(1, Math.floor(p.staff / 2)) : limit; // newcomers at most two thirds, notes at most a sixth
   let status: "queued" | "sent" | "failed" | "capped" = "queued";
   if (env.TEST_MODE !== "1" && !mailConfigured(env)) throw new HttpError(503, "Email is not set up on this server yet.", "mail_not_configured");
   const subj = outboxText(env, kind, subject);

@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { verifyAudit } from "../src/audit";
 import { mask4 } from "../src/published";
+import { Doc } from "../src/vendor/pdfdoc";
 import purge from "../cron/ballot-purge/worker";
 import { enrolVoter, makeHarness, newList, waiting, type Harness, type Jar } from "./harness";
 
@@ -547,7 +548,16 @@ const tokenOf = (h: Harness, email: string) => {
   const x = m && /&l=([0-9a-f]{32})/.exec(m.body); if (!x) throw new Error(`no personal link for ${email}`); return x[1]!;
 };
 const linkFor = async (w: World, email: string) => { need(await w.h.call("POST", `/api/v/${w.slug}/published/link`, { email }), 200); return tokenOf(w.h, email); };
-const view = async (w: World, l: string) => need(await w.h.call("POST", `/api/v/${w.slug}/published/view`, { l }), 200);
+const ask = async (w: World, path: string, body: unknown) => need(await w.h.call("POST", `/api/v/${w.slug}/published/${path}`, body), 200);
+/** What the page puts together: the list, then each published vote with its result, one request each. */
+const view = async (w: World, l: string) => { const v = await ask(w, "view", { l }); return { ...v, polls: await Promise.all(v.polls.map(async (x: any) => ({ ...(await ask(w, "vote", { l, poll: x.id })), ...(await ask(w, "result", { l, poll: x.id })) }))) }; };
+/** Counts the database statements of one request, each statement of a batch counted by itself. */
+const statements = async (w: World, run: () => Promise<{ status: number }>) => {
+  const db = w.h.env.DB; let n = 0;
+  const wrap = (s: any): any => ({ ...s, bind: (...v: unknown[]) => wrap(s.bind(...v)), run: () => (n++, s.run()), all: () => (n++, s.all()), first: () => (n++, s.first()) });
+  w.h.env.DB = { prepare: (q) => wrap(db.prepare(q)), batch: (xs) => (n += xs.length, db.batch(xs)) };
+  try { const r = await run(); expect(r.status).toBe(200); return n; } finally { w.h.env.DB = db; }
+};
 const pdf = (w: World, what: string, l: string, poll?: string) => w.h.call("POST", `/api/v/${w.slug}/published/${what}.pdf`, { l, poll });
 const DOWNLOADED = "This PDF has been downloaded by using the following email ID: ";
 
@@ -613,6 +623,71 @@ describe("the published records are for members only", () => {
     const pub = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200);
     expect(pub.allowed).toBeUndefined();
     expect(JSON.stringify(pub)).not.toMatch(/@|A-1|Asha/i);
+  });
+  test("frozen means frozen: a later change to a record, or its removal, alters nothing; only verified voters and only the owner's columns", async () => {
+    const w = await world({ present: ["asha", "bharat"] });
+    need(await w.h.call("PUT", purl(w, "/homes"), { unit: "C-3", choice: "proxy", name: "Pat Proxy", email: "pat.proxy@sample.example" }, w.jar), 200);
+    const l = await linkFor(w, mail("dev"));
+    w.h.raw.query("UPDATE voters SET name = 'Unchecked Change' WHERE email = ?").run(mail("asha"));
+    need(await open(w), 200);
+    const before = (await view(w, l)).polls[0].rows;
+    expect(JSON.stringify(before)).not.toMatch(/Unchecked|Pat Proxy|roxy/);
+    expect(Object.keys(before[0]).sort()).toEqual(["email", "markedAt", "name", "note", "present", "unit", "verifiedBy", "voted", "votedAt", "weight"]);
+    w.h.clock.now += HOUR;
+    w.h.raw.query("UPDATE voters SET name = 'Later Name', unit = 'Z-9', unit_key = 'Z9' WHERE email = ?").run(mail("asha"));
+    w.h.raw.query("INSERT INTO att_purge (society_id, voter_id) VALUES (?, ?)").run(w.sid, w.v.bharat!);
+    w.h.raw.query("DELETE FROM att_marks WHERE voter_id = ?").run(w.v.bharat!);
+    expect((await view(w, l)).polls[0].rows).toEqual(before);
+  });
+  test("each request of the members' page stays inside the free plan, however many votes are published", async () => {
+    const w = await world();
+    need(await open(w), 200);
+    need(await submit(w, linkOf(w.h, mail("asha"), "v"), yna(w, "yes", "no")), 201);
+    for (let i = 0; i < 6; i++) w.h.raw.query("INSERT INTO pl_polls SELECT id || ?, society_id, kind, ref_id, title, opens_at, closes_at, state, attendance_session_id, majorities_json, pub_id, weight_mode, questions_json, seal_salt, opened_at, opened_by, results_json, results_at, source_version + ?, created_by, created_at FROM pl_polls WHERE id = ?").run(`_${i}`, i + 1, w.pid);
+    for (let i = 0; i < 6; i++) w.h.raw.query("INSERT INTO audit_entries SELECT society_id, -1 - ?, ts, type, hash, sig, replace(entry_json, ?, ?) FROM audit_entries WHERE type = 'poll.attendance_published' AND seq > 0 ORDER BY seq LIMIT 1").run(i, w.pid, `${w.pid}_${i}`);
+    const l = await linkFor(w, mail("bharat"));
+    const post = (path: string, body: unknown) => () => w.h.call("POST", `/api/v/${w.slug}/published/${path}`, body);
+    expect((await ask(w, "view", { l })).polls.length).toBe(7);
+    expect(await statements(w, post("view", { l }))).toBeLessThan(20);
+    await end(w);
+    const l2 = await linkFor(w, mail("bharat"));
+    // the first read after the end also adds up and writes the result
+    expect(await statements(w, () => w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`))).toBeLessThan(50);
+    for (const path of ["view", "vote", "result", "list.pdf", "attendance.pdf", "result.pdf"]) expect([path, (await statements(w, post(path, { l: l2, poll: w.pid }))) < 40]).toEqual([path, true]);
+  });
+  test("a link works for its own list only, is limited in number, and its mail never takes the day's voter allowance", async () => {
+    const w = await world({ poll: false });
+    const l = await linkFor(w, mail("asha"));
+    const other = await newList(w.h, { email: "other.org@sample.example" });
+    expect((await w.h.call("POST", `/api/v/${other.slug}/published/view`, { l })).status).toBe(401);
+    for (let i = 0; i < 3; i++) await linkFor(w, mail("asha"));
+    expect((await w.h.call("POST", `/api/v/${w.slug}/published/link`, { email: mail("asha") })).status).toBe(429);
+    w.h.env.TEST_MODE = "0"; w.h.env.RESEND_API_KEY = "test-only"; w.h.env.MAIL_DAILY_CAP = "40"; // voters' pool 20, so links get 5
+    w.h.clock.now += 24 * HOUR;
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => new Response("{}")) as any;
+    try {
+      for (const n of NAMES.slice(0, 4)) for (let i = 0; i < 3; i++) need(await w.h.call("POST", `/api/v/${w.slug}/published/link`, { email: mail(n) }), 200);
+    } finally { globalThis.fetch = real; w.h.env.TEST_MODE = "1"; }
+    const by = (status: string) => one<{ n: number }>(w.h, "SELECT COUNT(*) AS n FROM mail_outbox WHERE kind = 'list-link' AND status = ? AND created_at >= ?", status, w.h.clock.now).n;
+    expect([by("sent"), by("capped")]).toEqual([5, 7]);
+  });
+  test("a result already written still shows its totals if the meeting notice changes later", async () => {
+    const w = await world();
+    need(await open(w), 200);
+    await end(w);
+    const first = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200);
+    w.h.raw.query("UPDATE mtg_meetings SET notice_version = notice_version + 1").run();
+    expect(need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200).totals).toEqual(first.totals);
+    expect(first.totals.voted).toEqual({ flats: 0, weight: "0" });
+  });
+  test("a very long email ID stays on the page of a PDF", () => {
+    const doc = new Doc("footer", "", "This PDF has been downloaded by using the following email ID: " + "a".repeat(200) + "@sample.example");
+    for (let i = 0; i < 100; i++) doc.text("line");
+    const text = new TextDecoder().decode(doc.bytes());
+    const said = [...text.matchAll(/BT \/F2 8\.5 Tf 48 \d+ Td \(([^)]*)\) Tj ET/g)].map((m) => m[1]!);
+    expect(Math.max(...said.map((s) => s.length))).toBeLessThanOrEqual(104);
+    expect(said.join("")).toContain("@sample.example");
   });
   test("each PDF names the email ID it was downloaded with and is logged; the ballot copy names nobody", async () => {
     const w = await world();

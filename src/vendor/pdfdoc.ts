@@ -14,9 +14,12 @@ export const latin = (s: string): string => Array.from(String(s ?? "")).map((ch)
 const esc = (s: string) => latin(s).replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
 
 export class Doc {
-  pages: string[][] = [[]]; y = H - M; constructor(private footer: string, private watermark: string = "", private notice: string = "") {} // LOCAL PATCH (voter-list): `notice` is a bold line on every page, saying who downloaded the file
+  pages: string[][] = [[]]; y = H - M; constructor(private footer: string, private watermark: string = "", private notice: string = "") {} // LOCAL PATCH (voter-list): `notice` is bold text on every page, saying who downloaded the file
+  // LOCAL PATCH: the notice wraps, so a long email address stays on the page, and the text above it makes room
+  private get noticeLines(): string[] { const max = Math.floor((W - 2 * M) / (8.5 * CW.F2)), out: string[] = []; let rest = latin(this.notice); while (rest.length > max) { const cut = rest.lastIndexOf(" ", max); const at = cut > 0 ? cut : max; out.push(rest.slice(0, at)); rest = rest.slice(at).trimStart(); } if (rest) out.push(rest); return out; }
+  private get floor() { return M + 18 + Math.max(0, this.noticeLines.length - 1) * 10; }
   private get cur() { return this.pages[this.pages.length - 1]!; }
-  private ensure(h: number) { if (this.y - h < M + 18) { this.pages.push([]); this.y = H - M; } }
+  private ensure(h: number) { if (this.y - h < this.floor) { this.pages.push([]); this.y = H - M; } }
   space(n = 6) { this.y -= n; }
   text(s: string, o: { size?: number; font?: FontKey; indent?: number; gap?: number } = {}) {
     const size = o.size ?? 10, font = o.font ?? "F1", indent = o.indent ?? 0, maxChars = Math.max(10, Math.floor((W - 2 * M - indent) / (size * CW[font])));
@@ -58,7 +61,7 @@ export class Doc {
       // watermark first, so it sits behind the text: light grey, 45 degrees, centred, sized to fit the diagonal
       const wm = this.watermark ? latin(this.watermark) : ""; const size = Math.min(34, 700 / Math.max(1, wm.length * CW.F2)); const half = (wm.length * size * CW.F2) / 2; const k = 0.70711;
       const mark = wm ? [`q 0.86 g BT /F2 ${size.toFixed(1)} Tf ${k} ${k} ${-k} ${k} ${(W / 2 - half * k).toFixed(1)} ${(H / 2 - half * k).toFixed(1)} Tm (${esc(wm)}) Tj ET Q`] : [];
-      const who = this.notice ? [`BT /F2 8.5 Tf ${M} 42 Td (${esc(this.notice)}) Tj ET`] : [];
+      const said = this.noticeLines, who = said.map((l, k) => `BT /F2 8.5 Tf ${M} ${42 + (said.length - 1 - k) * 10} Td (${esc(l)}) Tj ET`);
       const stream = [...mark, ...ops, ...who, footer].join("\n");
       objs[6 + i * 2] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents ${7 + i * 2} 0 R >>`;
       objs[7 + i * 2] = `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`;

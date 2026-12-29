@@ -10,7 +10,7 @@
     const r = p.result;
     show(el("h1", null, p.title), el("p", null, p.society + " | " + p.stateText), el("p", { class: "muted" }, "Voting is from " + p.opensAt.replace("T", " ") + " to " + p.closesAt.replace("T", " ") + "."),
       r ? card(el("h2", null, "Result"), el("p", null, r.voted + " of " + r.allowed + " allowed voted. " + r.note),
-        p.totals && el("p", null, [["On the list", p.totals.onList], ["attended", p.totals.attended], ["voted", p.totals.voted]].map((t) => t[0] + ": " + t[1].flats + " units, weight " + t[1].weight).join(" | ")),
+        p.totals && el("p", null, [["On the list", p.totals.onList], ["attended", p.totals.attended], ["voted", p.totals.voted]].filter((t) => t[1]).map((t) => t[0] + ": " + t[1].flats + " units, weight " + t[1].weight).join(" | ")),
         r.questions.map((x) => [el("h3", null, x.title), el("p", null, x.outcome), el("ul", null, x.figures.map((f) => el("li", null, f.label + ": " + (f.votes === undefined ? "" : f.votes + " votes, ") + f.percent + "%")))])) : card(el("p", null, "The result is published here after voting ends.")),
       card(el("p", null, el("a", { href: p.membersLink }, "Voter list, attendance and voting record (members only)"))));
   }
