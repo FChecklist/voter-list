@@ -1,11 +1,13 @@
 // The addresses of secret voting by emailed link. The rules live in polls.ts, poll-vote.ts and poll-links.ts.
 //   Organizer and co-organizers:  /api/lists/:sid/polls..., attendance and agenda links, the activity log (staff sign-in)
 //   Holder of an emailed link:    /api/ballot/...   (the unique ID in the link is the proof; it travels in the request body, never in the address)
-//   Anyone with the list's link:  /api/v/:slug/polls/:pid  (who was allowed to vote, and the result once voting has ended)
+//   Anyone with the list's link:  /api/v/:slug/polls/:pid  (the times, and the result once voting has ended; no voter data)
+//   Members:                      /api/v/:slug/published/... (published-routes.ts)
 import * as links from "./poll-links";
 import { unmark } from "./attendance";
 import * as polls from "./polls";
 import * as vote from "./poll-vote";
+import { totals } from "./published";
 import { activityOf } from "./activity";
 import { toCsv } from "./csv";
 import { HttpError } from "./auth";
@@ -39,6 +41,7 @@ export function mountPolls(m: PollMount) {
   route("GET", `${L}/polls`, async (r) => json(await polls.findPoll(await staff(r), r.url.searchParams.get("kind"), r.url.searchParams.get("ref") ?? "")));
   route("GET", `${L}/polls/:pid`, async (r) => json(await polls.showPoll(await staff(r), r.params.pid!)));
   route("POST", `${L}/polls/:pid/code`, async (r) => { const c = await staff(r); await r.body(); return json(await polls.sendOpenCode(c, r.params.pid!)); });
+  route("POST", `${L}/polls/:pid/publish-attendance`, async (r) => { const c = await staff(r); await r.body(); return json(await polls.publishAttendance(c, r.params.pid!)); });
   route("POST", `${L}/polls/:pid/open`, async (r) => { const c = await staff(r); return json(await polls.openPoll(c, r.params.pid!, await r.body())); });
   route("POST", `${L}/polls/:pid/links`, async (r) => { const c = await staff(r); return json(await polls.sendLinks(c, r.params.pid!, await r.body(), r.url.origin)); });
   route("POST", `${L}/attendance/sessions/:aid/unmark`, async (r) => { const c = await staff(r); const b = await r.body(); return json(await unmark(c, r.params.aid!, b.voterId, b.reason)); });
@@ -82,5 +85,8 @@ export function mountPolls(m: PollMount) {
     return json(shown, 200, NOINDEX);
   });
 
-  route("GET", "/api/v/:slug/polls/:pid", async (r) => json(await polls.publicPoll(r.env, await m.slug(r), r.params.pid!, r.now), 200, NOINDEX));
+  route("GET", "/api/v/:slug/polls/:pid", async (r) => {
+    const society = await m.slug(r), x = await polls.publicPoll(r.env, society, r.params.pid!, r.now);
+    return json(x.result && !society.erased_at ? { ...x, totals: await totals(r.env, society, r.params.pid!, r.now) } : x, 200, NOINDEX);
+  });
 }

@@ -3,7 +3,7 @@
 //   * One review, then one final submit that cannot be changed. The register keeps WHICH FLAT voted; the box keeps WHAT was chosen, sealed; no column links the two.
 //   * After the submit: an email without the choices, and a link to a PDF of the ballot that works for 24 hours. The PDF is sealed with a key that is only in that link.
 import { HttpError, rateLimit, sendMail } from "./auth";
-import { commit, guardExists, pseudonym } from "./audit";
+import { commit, guardExists, pseudonym, pubUnit } from "./audit";
 import { aesDecrypt, aesEncrypt, b64url, deriveKey32, fromB64url, randomHex, sha256Hex } from "./vendor/crypto";
 import { Doc } from "./vendor/pdfdoc";
 import { NOTA, YNA, linkHash, pollOn, sealKey, sourceStands, type PollRow, type Question } from "./polls";
@@ -136,7 +136,7 @@ export async function submitBallot(env: Env, now: number, c: LinkCtx, token: str
     ...ballots.map((b) => db.prepare("INSERT INTO pl_ballots (id, poll_id, question_id, weight_milli, sealed) VALUES (?, ?, ?, ?, ?)").bind(b.id, poll.id, b.q, voter.weight_milli, b.sealed)),
     db.prepare("INSERT INTO pl_pdfs (id, society_id, sealed, expires_at) VALUES (?, ?, ?, ?)").bind(await pdfId(secret), society.id, sealedPdf, now + PDF_LIFE_MS),
   ];
-  try { await commit(env, society.id, stmts, "poll.vote_submitted", { pid: await pseudonym(env, voter.email), role: "voter" }, { poll: poll.id }, now); }
+  try { await commit(env, society.id, stmts, "poll.vote_submitted", { pid: await pseudonym(env, voter.email), role: "voter" }, { poll: poll.id, unit: pubUnit(voter.unit) /* for the record of who voted and when; never a choice */ }, now); }
   catch (e) { if (/UNIQUE constraint failed: pl_voted/i.test(String((e as Error)?.message ?? e))) throw new HttpError(409, VOTE_MSG.voted, "already_voted"); throw e; }
   const link = `${origin}/ballot/#p=${secret}${token}`; // the second half says who is downloading, for the log; it is not kept with the copy
   let mailed = true;

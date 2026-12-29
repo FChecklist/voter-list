@@ -148,8 +148,17 @@ async function mark(env: Env, society: SocietyRow, s: SessionRow, voterId: strin
     if (method === "email" && ((e instanceof HttpError && e.message === ERR.onePerEmail) || /UNIQUE constraint failed:.*att_marks.*marked_by|ux_att_marks_one_self_mark/i.test(text))) throw new HttpError(409, ERR.onePerEmail, "one_per_email");
     throw e;
   }
+  await noteCorrection(env, society, now, s.id, line.row.unit, actorEmail);
   await noteFirstMark(env, society, now, s.id, { unitKey: line.row.unitKey, unit: line.row.unit, email: line.row.email }, idOf(actorEmail));
   return { ok: true, present: true, unit: line.row.unit, method };
+}
+
+/** Attendance is frozen when voting opens: a mark made later is a correction, and the log says so. */
+async function noteCorrection(env: Env, society: SocietyRow, now: number, sessionId: string, unit: string, actorEmail: string): Promise<void> {
+  if (env.MEETINGS_ENABLED !== "1" && env.ELECTIONS_ENABLED !== "1") return;
+  try {
+    if (await env.DB.prepare("SELECT 1 AS x FROM pl_polls WHERE society_id = ? AND attendance_session_id = ? AND state = 'open'").bind(society.id, sessionId).first()) await logActivity(env, { ts: now, societyId: society.id, email: actorEmail, ip: env.requestIp, action: `Attendance marked after voting opened, home ${unit}, by ${actorEmail}` });
+  } catch { console.error("attendance correction note failed"); }
 }
 
 /** The Organizer or a co-organizer marks a person present (the way for in person and offline sessions). */

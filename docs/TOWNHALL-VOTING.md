@@ -6,12 +6,23 @@ Project TOWNHALL. Change CHG-TOWNHALL-20261229-SECRETVOTING (29 Dec 2026). **Not
 
 1. Every voter has an email ID. A record cannot be stored, approved or published without one.
 2. Attendance: only the Organizer and the team the Organizer authorizes mark it, for online meetings too. Each voter can be emailed a link with an ID the team reads. The Organizer can take a mark off again until voting is opened.
-3. The Organizer opens `/poll/` from the meeting or election and sets **voting from** and **voting to** (date and time). There is no other time limit.
+3. The Organizer opens `/poll/` from the meeting or election and sets **voting from** and **voting to** (date and time). There is no other time limit. The Organizer then **publishes the attendance** to members; voting cannot be opened before that.
 4. The Organizer asks for a code by email and types it. Voting is now open and cannot be changed.
 5. Each home that is on the final voter list, may vote and is marked present gets one link. Where a home has more than one authorized voter, the one whose attendance is marked first gets it and the others cannot vote; the log and the signed trail record who was marked, when, by whom and who was left out. Voters marked present later can be sent theirs while voting is open.
 6. The voter chooses (yes, no or abstain for each agenda point; candidates for each post), reviews, passes three checks and submits. It cannot be changed.
 7. A confirmation email goes without the choices, with a link to a PDF of the ballot. The link works for 24 hours.
-8. The list of who was allowed to vote, and after voting ends the result, are on the public page `/results/` (linked in each voting email). The software adds up the ballots.
+8. The result, with no voter data, is at `/results/` (linked in each voting email). The software adds up the ballots.
+
+## What members see
+
+At `/published/#list=<list>` a member, the Organizer or a co-organizer types their email ID and is sent a personal link (30 days). Through it:
+
+- the voter list: flat, weight, verified voter, verified by, verified date and time, email ID as `*****` with its last 4 characters and domain (none of them when 4 or fewer);
+- the attendance of each vote whose attendance is published, yes and no. It follows the marks until voting opens and is frozen then; a later mark is shown as later;
+- after voting closes, whether each flat voted and when, never what it chose;
+- the result, and totals of flats and weight on the list, attended and voted.
+
+Each can be downloaded as a PDF that names the email ID it was downloaded with; each download is logged. IP addresses are never published. The ballot copy carries no email ID.
 
 ## How the vote stays secret
 

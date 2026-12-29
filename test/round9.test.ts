@@ -23,9 +23,9 @@ describe("Owner / 1st Name in Registration, and several people in one unit", () 
     expect(c.flats[0].people.map((p: { capacity: string }) => p.capacity).sort()).toEqual(["Co-owner", LABEL]);
     await h.call("POST", `/api/lists/${sid}/publish/draft`, {}, jar);
     expect(h.raw.query("SELECT DISTINCT capacity FROM publication_rows ORDER BY capacity").all().map((r: any) => r.capacity)).toEqual(["Co-owner", "Owner"]); // the signed record keeps the key
-    const csv = (await h.call("GET", `/api/v/${slug}/list.csv`)).text;
+    const csv = (await h.call("GET", `/api/v/${slug}/list.csv`, undefined, jar)).text;
     expect(csv).toContain(LABEL); expect(csv).not.toMatch(/,Owner,/);
-    const pub = (await h.call("GET", `/api/v/${slug}/list`)).json;
+    const pub = (await h.call("GET", `/api/v/${slug}/list`, undefined, jar)).json;
     expect(pub.rows.map((r: { capacity: string }) => r.capacity)).toContain(LABEL);
     expect(pub.rows.map((r: { capacity: string }) => r.capacity)).not.toContain("Owner");
   });
@@ -68,7 +68,7 @@ describe("Owner / 1st Name in Registration, and several people in one unit", () 
     const rows = h.raw.query("SELECT unit, is_voter, can_vote, weight_milli FROM publication_rows ORDER BY unit, seq").all() as Array<{ unit: string; is_voter: number; can_vote: number; weight_milli: number }>;
     const c1 = rows.filter((r) => r.unit === "C-1");
     expect(c1).toHaveLength(2); expect(c1.every((r) => r.is_voter === 1 && r.can_vote === 1 && r.weight_milli === 1000)).toBe(true);
-    const pub = (await h.call("GET", `/api/v/${slug}/list`)).json;
+    const pub = (await h.call("GET", `/api/v/${slug}/list`, undefined, jar)).json;
     expect(pub.rows.filter((r: { unit: string; mayVote: boolean }) => r.unit.startsWith("C-1") && r.mayVote)).toHaveLength(2);
   });
 

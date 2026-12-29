@@ -3,7 +3,7 @@
   const { el, api, toast, fail } = window.VL;
   const slug = location.pathname.split("/").filter(Boolean).pop();
   const A = (p) => `/api/v/${slug}${p}`;
-  const S = { info: null, me: null, email: "", codeSent: false, codeFor: "", rid: null, open: null, adding: false, pub: { rows: [], total: 0, q: "", loaded: false } };
+  const S = { info: null, me: null, email: "", codeSent: false, codeFor: "", rid: null, open: null, adding: false };
   const root = document.getElementById("app");
   const DOCS = ["Sale Deed or Share Certificate", "Allotment or Possession Letter", "Rent Agreement", "Proxy Nomination Form", "Society ID", "Registration Paper", "Others"];
   const maskMail = (e) => e.replace(/^(.).*(@)(.).*(\..+)$/, "$1****$2$3****$4");
@@ -18,13 +18,6 @@
     try { S.me = await api("GET", A("/me")); } catch (e) { if (e.status === 401) S.me = null; else throw e; }
     const r = recs(); if (!r.some((x) => x.id === S.rid)) S.rid = r[0] ? r[0].id : null;
   }
-  async function loadPub(q, more) {
-    if (!S.info || !S.info.shown) { S.pub = { rows: [], total: 0, q: "", loaded: true }; return; }
-    const off = more ? S.pub.rows.length : 0;
-    const j = await api("GET", A(`/list?offset=${off}&limit=50&unit=${encodeURIComponent(q ?? S.pub.q)}`));
-    S.pub = { rows: more ? S.pub.rows.concat(j.rows) : j.rows, total: j.total, q: q ?? S.pub.q, loaded: true };
-  }
-
   function go(key) { S.open = key; draw(key); }
   function draw(focusKey) {
     const steps = buildSteps();
@@ -219,23 +212,13 @@
       r.canWithdraw ? el("div", { class: "row" }, el("button", { class: "btn ghost small", type: "button", on: { click: async () => { if (!(await window.VL.confirm("Withdraw this record?", "It will no longer be considered for the list, and its details are cleared after 30 days. You can enroll again before the closing time.", "Yes, withdraw"))) return; try { await api("POST", A(`/records/${r.id}/withdraw`), {}); await loadMe(); S.open = null; draw(); toast("Withdrawn."); } catch (x) { fail(x); } } } }, "Withdraw the record")) : null];
   }
 
-  // ---- step 7
+  // ---- step 7: the published list is for members only, through a personal link (published.js)
   function listBody() {
     const p = S.info.shown;
-    if (!S.pub.loaded) { loadPub().then(() => { if (S.open === "list") draw("list"); }).catch(() => {}); return [el("p", { class: "muted" }, "Loading…")]; }
-    if (!p) return [el("p", {}, "The list has not been published yet. When the list team publishes it, you will find it here with the name masked as ", el("span", { class: "mono" }, "Ra**** Sh****"), ".")];
-    const q = el("input", { id: "q", type: "search", placeholder: "Search by unit number, e.g. A-101", value: S.pub.q, "aria-label": "Search by unit number" });
-    let t; q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(async () => { await loadPub(q.value.trim()); const pos = q.selectionStart; draw("list"); const n = document.getElementById("q"); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 350); });
-    return [el("p", { class: "note " + (p.provisional ? "warn" : "ok") }, p.provisional ? `Provisional list ${p.seq}, published ${window.VL.fmtDate(p.publishedAt)}. It may still change.` : `Final list${p.event ? " for " + p.event : ""}, frozen at the cutoff of ${window.VL.localTime(p.cutoffLocal)}. It cannot change.`),
-      el("p", { class: "small muted" }, `${(p.provisional && !S.pub.q ? S.pub.total : p.people)} ${(p.provisional && !S.pub.q ? S.pub.total : p.people) === 1 ? "person" : "people"}${p.provisional ? "" : ` in ${p.units} ${p.units === 1 ? "unit" : "units"}`}. Fingerprint `, el("span", { class: "mono" }, p.fingerprintShort), ". Names, mobile numbers and email addresses are masked."),
-      q,
-      S.pub.rows.length ? window.VL.table(S.pub.rows.some((x) => x.reason) ? ["Unit", "Name", "Role", "May vote", "Why not", "Mobile", "Email address"] : ["Unit", "Name", "Role", "May vote", "Mobile", "Email address"], S.pub.rows.map((x) => el("tr", {}, el("td", {}, x.unit), el("td", {}, x.name), el("td", {}, x.capacity + (x.forOwner ? " for " + x.forOwner : "")), el("td", {}, x.mayVote ? "Yes" : "No"), S.pub.rows.some((y) => y.reason) ? el("td", {}, x.reason || "") : null, el("td", { class: "mono" }, x.mobile), el("td", { class: "mono" }, x.email)))) : el("p", { class: "muted" }, S.pub.q ? "No one is listed for that unit." : "No one is listed."),
-      S.pub.rows.length < S.pub.total ? el("div", { class: "row" }, el("button", { class: "btn ghost", type: "button", on: { click: async () => { await loadPub(undefined, true); draw("list"); } } }, `Show more (${S.pub.total - S.pub.rows.length} left)`)) : null,
-      el("div", { class: "row" }, el("a", { class: "btn ghost small", href: A("/list.pdf") }, "Download PDF"), el("a", { class: "btn ghost small", href: A("/list.csv") }, "Download CSV"),
-        !p.provisional ? el("button", { class: "btn ghost small", type: "button", on: { click: () => showProof() } }, "Check the proof") : null),
-      (S.info.earlierFinal || []).length ? el("div", {}, el("h3", {}, "Earlier final lists"), el("p", { class: "small muted" }, "These were signed earlier and stay exactly as they were."),
-        S.info.earlierFinal.map((e) => el("div", { class: "row", style: "align-items:center" }, el("span", { class: "small" }, `Final list ${e.seq}${e.event ? " for " + e.event : ""}, frozen ${window.VL.localTime(e.cutoffLocal)}`),
-          el("a", { class: "btn ghost small", href: A("/list.pdf?pub=" + encodeURIComponent(e.id)) }, "PDF"), el("button", { class: "btn ghost small", type: "button", on: { click: () => showProof(e.id) } }, "Check the proof")))) : null];
+    if (!p) return [el("p", {}, "The list has not been published yet.")];
+    return [el("p", {}, "Only members see the published list. A personal link is sent to the email ID on the list."),
+      el("div", { class: "row" }, el("a", { class: "btn brass", href: `/published/#list=${slug}` }, "Get the personal link"),
+        !p.provisional ? el("button", { class: "btn ghost small", type: "button", on: { click: () => showProof() } }, "Check the proof") : null)];
   }
   async function showProof(pubId) {
     try {

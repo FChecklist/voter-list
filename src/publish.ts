@@ -13,6 +13,8 @@ import { inForce as proxiesInForce } from "./proxies";
 import { buildRoll, enrolOpen, need, seesFull, settingsOf, type RollLine, type SocietyRow, type StaffCtx } from "./store";
 import { fmtMilli } from "./checks";
 import { central } from "./orders";
+import { logActivity } from "./activity";
+import { downloadedBy } from "./published";
 import { registerCsv, registerPdf, type RegisterLine, type RegisterMeta } from "./register";
 import { capLabel, cleanEmail, formatPhone, squeeze, unitKey } from "./text";
 import { canonical } from "./vendor/canonical";
@@ -195,18 +197,18 @@ async function loadPub(env: Env, societyId: string, pid: string) {
   if (!p) throw new HttpError(404, "Not found.", "not_found");
   return p;
 }
-function exportBody(society: SocietyRow, p: PubRow, rows: PubLine[], full: boolean, fmt: "pdf" | "csv") {
+function exportBody(society: SocietyRow, p: PubRow, rows: PubLine[], full: boolean, fmt: "pdf" | "csv", by: string) {
   const lines: RegisterLine[] = rows.map((r) => ({ unit: r.unit, name: full ? r.name : pubName(r.name), capacity: capLabel(r.capacity) + (r.proxy_for ? ` for ${full ? r.proxy_for : pubName(r.proxy_for)}` : ""), mobile: full ? formatPhone(r.mobile, society.country) : pubMobile(r.mobile), email: full ? r.email : pubEmail(r.email), voter: !!r.is_voter, weightMilli: r.weight_milli, canVote: !!r.can_vote, canAttend: !!r.can_attend, reason: (full ? r.reason_full : r.reason_public) ?? "", note: r.is_voter ? (r.can_vote ? "" : "may attend, not vote") : "registered, not authorized to vote" }));
   const tz = tzOf(society);
   const label = p.kind === "frozen" ? `Final list ${p.seq}, frozen at the cutoff of ${stamp(p.cutoff_at ?? p.published_at, tz)}` : `Provisional (draft) list ${p.seq}, as on ${stamp(p.published_at, tz)}. It may still change.`;
   const meta: RegisterMeta = { society: society.name, kind: society.kind, state: society.state, country: society.country, regNo: society.reg_no, regOffice: society.reg_office, title: p.kind === "frozen" ? "Final voter list" : "Draft voter list (provisional)", versionLabel: label, ruleCode: p.rule_code, weightMode: p.weight_mode, duesCutoff: p.dues_cutoff, fingerprint: p.fingerprint, publishedAt: p.published_at, tzOffsetMin: tz, event: p.event_name ? { name: p.event_name, type: p.event_type, date: msToLocal(p.cutoff_at ?? p.published_at, tz).slice(0, 10) } : null };
   const base = `voter-list-${p.kind}-${p.seq}${full ? "-full" : ""}`;
   if (fmt === "csv") return { body: new TextEncoder().encode(registerCsv(meta, lines, full)), type: "text/csv; charset=utf-8", filename: base + ".csv" };
-  return { body: registerPdf(meta, lines, { units: p.units, voters: p.voters, canVote: p.voters, weightMilli: p.total_weight_milli }, full), type: "application/pdf", filename: base + ".pdf" };
+  return { body: registerPdf(meta, lines, { units: p.units, voters: p.voters, canVote: p.voters, weightMilli: p.total_weight_milli }, full, downloadedBy(by)), type: "application/pdf", filename: base + ".pdf" };
 }
 const loadLines = async (env: Env, pid: string) => (await env.DB.prepare("SELECT seq, unit, name, capacity, mobile, email, proxy_for, is_voter, weight_milli, can_attend, can_vote, reason_public, reason_full FROM publication_rows WHERE publication_id = ? ORDER BY seq").bind(pid).all<PubLine>()).results;
 /** A provisional (draft) list is public from the moment it is published, so a person who withdrew or was removed since then must not stay on it until the next draft: a line is shown only while someone with that flat and email address is still on the list (matched on the flat key, not the typed text, and still true after the 30-day purge of removed records). A final list is never filtered. */
-const GONE = " AND EXISTS (SELECT 1 FROM voters v WHERE v.society_id = publication_rows.society_id AND v.unit_key = publication_rows.unit_key AND v.email = publication_rows.email AND v.status <> 'removed' AND (v.status = 'approved' OR v.approved_json IS NOT NULL))";
+export const GONE = " AND EXISTS (SELECT 1 FROM voters v WHERE v.society_id = publication_rows.society_id AND v.unit_key = publication_rows.unit_key AND v.email = publication_rows.email AND v.status <> 'removed' AND (v.status = 'approved' OR v.approved_json IS NOT NULL))";
 const loadShownLines = async (env: Env, p: PubRow) => p.kind === "frozen" ? loadLines(env, p.id) : (await env.DB.prepare("SELECT seq, unit, name, capacity, mobile, email, proxy_for, is_voter, weight_milli, can_attend, can_vote, reason_public, reason_full FROM publication_rows WHERE publication_id = ?" + GONE + " ORDER BY seq").bind(p.id).all<PubLine>()).results;
 
 export async function exportPublication(ctx: StaffCtx, pid: string, fmt: "pdf" | "csv", full: boolean) {
@@ -214,12 +216,13 @@ export async function exportPublication(ctx: StaffCtx, pid: string, fmt: "pdf" |
   const p = await loadPub(ctx.env, ctx.society.id, pid);
   const rows = await loadLines(ctx.env, pid);
   await commit(ctx.env, ctx.society.id, [], full ? "export.full" : "export.masked", await staffActor(ctx.env, ctx.email, ctx.role), { pub: pid, format: fmt, lines: rows.length }, ctx.now);
-  return exportBody(ctx.society, p, rows, full, fmt);
+  if (fmt === "pdf") await logActivity(ctx.env, { ts: ctx.now, societyId: ctx.society.id, email: ctx.email, ip: ctx.env.requestIp, action: `PDF downloaded: voter list${full ? " with full details" : ""} by ${ctx.email}` });
+  return exportBody(ctx.society, p, rows, full, fmt, ctx.email);
 }
 
-// ------------------------------------------------------------------------------------------------------------------ the public side
-/** What the public page shows: the final list if the list is frozen; otherwise the newest draft (or the last final list while a new round is open and no newer draft exists). */
-async function shown(env: Env, society: SocietyRow, pubId?: string): Promise<PubRow | null> {
+// ------------------------------------------------------------------------------------------------------------------ the published list as the team previews it (masked); members read it through published.ts
+/** What is shown: the final list if the list is frozen; otherwise the newest draft (or the last final list while a new round is open and no newer draft exists). */
+export async function shown(env: Env, society: SocietyRow, pubId?: string): Promise<PubRow | null> {
   // an earlier final list stays reachable by its own id, so reopening and publishing a new draft never hides a signed final list
   if (pubId) { const e = await env.DB.prepare("SELECT * FROM publications WHERE id = ? AND society_id = ? AND kind = 'frozen'").bind(pubId.slice(0, 80), society.id).first<PubRow>(); if (!e) throw new HttpError(404, "That list was not found.", "not_found"); return e; }
   const f = await env.DB.prepare("SELECT * FROM publications WHERE society_id = ? AND kind = 'frozen' ORDER BY seq DESC LIMIT 1").bind(society.id).first<PubRow>();
@@ -256,10 +259,10 @@ export async function publicList(env: Env, society: SocietyRow, o: { offset?: nu
     rows: rows.map((r) => ({ no: r.seq, unit: r.unit, name: pubName(r.name), capacity: capLabel(r.capacity), forOwner: r.proxy_for ? pubName(r.proxy_for) : "", mobile: pubMobile(r.mobile), email: pubEmail(r.email), voterForFlat: !!r.is_voter, mayVote: !!r.can_vote, mayAttend: !!r.can_attend, reason: r.reason_public ?? "" })) };
 }
 
-export async function publicExport(env: Env, society: SocietyRow, fmt: "pdf" | "csv", pubId?: string) {
+export async function publicExport(env: Env, society: SocietyRow, fmt: "pdf" | "csv", by: string, pubId?: string) {
   const p = await shown(env, society, pubId);
   if (!p) throw new HttpError(404, "The list has not been published yet.", "not_published");
-  return exportBody(society, p, await loadShownLines(env, p), false, fmt);
+  return exportBody(society, p, await loadShownLines(env, p), false, fmt, by);
 }
 
 /** Anyone can check that what they see is what was signed: the stored lines still give the stored fingerprint, and the signed audit entry carries the same fingerprint and verifies under the public key. */

@@ -1,6 +1,7 @@
 // TOWNHALL, the owner's voting process (29 Dec 2026): mandatory email, one vote per flat, secret agenda voting by the emailed link, and the log.
 import { describe, expect, test } from "bun:test";
 import { verifyAudit } from "../src/audit";
+import { mask4 } from "../src/published";
 import purge from "../cron/ballot-purge/worker";
 import { enrolVoter, makeHarness, newList, waiting, type Harness, type Jar } from "./harness";
 
@@ -46,7 +47,7 @@ async function world(o: { n?: number; present?: string[]; weights?: Record<strin
 }
 const setPoll = (w: World, extra: Record<string, unknown> = {}) => w.h.call("POST", `/api/lists/${w.sid}/polls`, { kind: "meeting", refId: w.mid, opensAt: "2026-12-05T18:00", closesAt: "2026-12-07T18:00", ...extra }, w.jar);
 const purl = (w: World, tail = "") => `/api/lists/${w.sid}/polls/${w.pid}${tail}`;
-const openCode = async (w: World) => { need(await w.h.call("POST", purl(w, "/code"), {}, w.jar), 200); return w.h.code("organizer@sample.example"); };
+const openCode = async (w: World) => { need(await w.h.call("POST", purl(w, "/publish-attendance"), {}, w.jar), 200); need(await w.h.call("POST", purl(w, "/code"), {}, w.jar), 200); return w.h.code("organizer@sample.example"); };
 /** Opening, and then the links, which the page asks for next (the answer is the opening's, with what the links answered). */
 const open = async (w: World) => {
   const r = await w.h.call("POST", purl(w, "/open"), { code: await openCode(w) }, w.jar);
@@ -93,7 +94,7 @@ describe("voting is opened by hand, and only those present get a link: one for e
     expect([x.sent, x.waiting]).toEqual([4, 0]);
     expect(one<{ opened_at: number }>(w.h, "SELECT opened_at FROM pl_polls").opened_at).toBe(START);
   });
-  test("an absent flat gets no link; marked present later, it gets one; the published list shows who was allowed", async () => {
+  test("an absent flat gets no link; marked present later, it gets one; members see who was allowed", async () => {
     const w = await world({ present: ["asha", "bharat", "chitra"] });
     need(await open(w), 200);
     expect(() => linkOf(w.h, mail("dev"), "v")).toThrow();
@@ -101,8 +102,9 @@ describe("voting is opened by hand, and only those present get a link: one for e
     expect(need(await w.h.call("POST", purl(w, "/links"), {}, w.jar), 200).sent).toBe(1);
     linkOf(w.h, mail("dev"), "v");
     const pub = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200);
-    expect(pub.allowed.map((a: any) => a.unit)).toEqual(["A-1", "B-2", "C-3", "D-4"]);
+    expect(pub.allowed).toBeUndefined(); // who may vote is for members only
     expect(JSON.stringify(pub)).not.toContain("@sample.example");
+    expect((await view(w, await linkFor(w, mail("asha")))).polls[0].rows.map((r: any) => r.unit)).toEqual(["A-1", "B-2", "C-3", "D-4"]);
     expect(pub.result).toBeNull();
   });
   test("a home with two authorized voters: the one marked present first votes, the other cannot, and the log and trail say so", async () => {
@@ -536,5 +538,103 @@ describe("the 24 hour timer", () => {
     w.h.raw.query("UPDATE pl_pdfs SET expires_at = ?").run(Date.now() - 1);
     await purge.scheduled(null, { DB: w.h.env.DB });
     expect(count(w.h, "pl_pdfs")).toBe(0);
+  });
+});
+
+// TOWNHALL (CHG-TOWNHALL-20261229-PUBLISHED): what is published is for members only.
+const tokenOf = (h: Harness, email: string) => {
+  const m = one<{ body: string } | null>(h, "SELECT body FROM mail_outbox WHERE to_addr = ? AND kind = 'list-link' ORDER BY id DESC", email);
+  const x = m && /&l=([0-9a-f]{32})/.exec(m.body); if (!x) throw new Error(`no personal link for ${email}`); return x[1]!;
+};
+const linkFor = async (w: World, email: string) => { need(await w.h.call("POST", `/api/v/${w.slug}/published/link`, { email }), 200); return tokenOf(w.h, email); };
+const view = async (w: World, l: string) => need(await w.h.call("POST", `/api/v/${w.slug}/published/view`, { l }), 200);
+const pdf = (w: World, what: string, l: string, poll?: string) => w.h.call("POST", `/api/v/${w.slug}/published/${what}.pdf`, { l, poll });
+const DOWNLOADED = "This PDF has been downloaded by using the following email ID: ";
+
+describe("the published records are for members only", () => {
+  test("the mask: the last 4 characters before the @, and none of them when there are 4 or fewer", () => {
+    expect(mask4("asha.sample@gmail.com")).toBe("*****mple@gmail.com");
+    expect(mask4("abcde@x.example")).toBe("*****bcde@x.example");
+    for (const short of ["abcd@gmail.com", "ab@gmail.com", "a@gmail.com"]) expect(mask4(short)).toBe("*****@gmail.com");
+  });
+  test("without a sign-in there is no list, and a link is mailed only to a member, with the same answer for anyone", async () => {
+    const w = await world({ poll: false });
+    for (const p of ["list", "list.pdf", "list.csv"]) expect((await w.h.call("GET", `/api/v/${w.slug}/${p}`)).status).toBe(401);
+    expect((await w.h.call("GET", `/api/v/${w.slug}/list`, undefined, await w.h.member(w.slug, mail("asha")))).status).toBe(401);
+    for (const l of [undefined, "0".repeat(32)]) expect((await w.h.call("POST", `/api/v/${w.slug}/published/view`, { l })).status).toBe(401);
+    const stranger = need(await w.h.call("POST", `/api/v/${w.slug}/published/link`, { email: "stranger@sample.example" }), 200);
+    const member = need(await w.h.call("POST", `/api/v/${w.slug}/published/link`, { email: mail("asha") }), 200);
+    expect(stranger).toEqual(member);
+    expect(() => tokenOf(w.h, "stranger@sample.example")).toThrow();
+    const l = tokenOf(w.h, mail("asha"));
+    const v = await view(w, l);
+    expect(v.list.rows.map((r: any) => r.unit)).toEqual(["A-1", "B-2", "C-3", "D-4"]);
+    expect(Object.keys(v.list.rows[0]).sort()).toEqual(["email", "name", "unit", "verifiedAt", "verifiedBy", "weight"]);
+    expect(v.list.rows[0].email).toBe("*****@sample.example");
+    expect(v.list.rows[1].email).toBe("*****arat@sample.example");
+    expect(v.list.rows[0].verifiedBy).toBe("Organizer *****izer@sample.example");
+    expect(v.list.rows[0].verifiedAt).not.toBe("Not recorded");
+    expect(v.polls).toEqual([]);
+    // the link stops with the membership, and with time
+    w.h.raw.query("UPDATE voters SET status = 'removed' WHERE email = ?").run(mail("asha"));
+    expect((await w.h.call("POST", `/api/v/${w.slug}/published/view`, { l })).status).toBe(401);
+    const b = await linkFor(w, mail("bharat"));
+    w.h.clock.now += 31 * 24 * HOUR;
+    expect((await w.h.call("POST", `/api/v/${w.slug}/published/view`, { l: b })).status).toBe(401);
+  });
+  test("attendance is published before voting, frozen at opening, and who voted only after it closes; no choice and no address anywhere", async () => {
+    const w = await world({ present: ["asha", "bharat"] });
+    const l = await linkFor(w, mail("chitra"));
+    expect((await view(w, l)).polls).toEqual([]);
+    expect((await pdf(w, "attendance", l, w.pid)).status).toBe(404);
+    need(await w.h.call("POST", purl(w, "/code"), {}, w.jar), 200);
+    const early = await w.h.call("POST", purl(w, "/open"), { code: w.h.code("organizer@sample.example") }, w.jar);
+    expect(early.json.code).toBe("publish_attendance");
+    need(await open(w), 200);
+    let p = (await view(w, l)).polls[0];
+    expect(p.rows.map((r: any) => [r.unit, r.present])).toEqual([["A-1", "Yes"], ["B-2", "Yes"], ["C-3", "No"], ["D-4", "No"]]);
+    expect([p.onList.flats, p.attended.flats, p.voting, p.voted]).toEqual([4, 2, false, null]);
+    expect(p.rows.every((r: any) => r.voted === "" && r.votedAt === "")).toBe(true);
+    expect((await pdf(w, "result", l, w.pid)).status).toBe(404);
+    w.h.clock.now += HOUR;
+    need(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions/${w.aid}/mark`, { voterId: w.v.chitra }, w.jar), 200);
+    expect((await view(w, l)).polls[0].rows.find((r: any) => r.unit === "C-3").note).toBe("Marked after voting opened");
+    expect(one<{ n: number }>(w.h, "SELECT COUNT(*) AS n FROM activity_log WHERE action LIKE 'Attendance marked after voting opened%'").n).toBe(1);
+    need(await submit(w, linkOf(w.h, mail("asha"), "v"), yna(w, "yes", "no")), 201);
+    await end(w);
+    const v = await view(w, l);
+    p = v.polls[0];
+    expect(p.rows.map((r: any) => [r.unit, r.voted, r.votedAt !== ""])).toEqual([["A-1", "Yes", true], ["B-2", "No", false], ["C-3", "No", false], ["D-4", "No", false]]);
+    expect(p.rows[0].votedAt).not.toBe("Not recorded");
+    expect(p.voted).toEqual({ flats: 1, weight: "1" });
+    expect(p.result.questions.length).toBe(2);
+    expect(need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200).totals).toEqual({ onList: { flats: 4, weight: "4" }, attended: { flats: 3, weight: "3" }, voted: { flats: 1, weight: "1" } });
+    expect(JSON.stringify(v)).not.toMatch(/10\.0\.\d|abstain.*A-1|"sealed"|"ip"/);
+    const pub = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200);
+    expect(pub.allowed).toBeUndefined();
+    expect(JSON.stringify(pub)).not.toMatch(/@|A-1|Asha/i);
+  });
+  test("each PDF names the email ID it was downloaded with and is logged; the ballot copy names nobody", async () => {
+    const w = await world();
+    need(await open(w), 200);
+    const ballot = need(await submit(w, linkOf(w.h, mail("asha"), "v"), yna(w, "yes", "no")), 201);
+    const copy = await w.h.call("POST", "/api/ballot/pdf", { p: ballot.pdfKey });
+    expect(copy.status).toBe(200);
+    expect(copy.text).not.toContain("downloaded by");
+    expect(copy.text).not.toContain("@sample.example");
+    await end(w);
+    for (const who of [mail("bharat"), "organizer@sample.example"]) {
+      const l = await linkFor(w, who);
+      for (const what of ["list", "attendance", "result"]) {
+        const r = await pdf(w, what, l, w.pid);
+        expect([what, r.status, r.headers.get("content-type")]).toEqual([what, 200, "application/pdf"]);
+        expect(r.text).toContain(DOWNLOADED + who);
+        expect(r.text).not.toContain("10.0.");
+      }
+      expect(all(w.h, "SELECT 1 FROM activity_log WHERE email = ? AND action LIKE 'PDF downloaded:%'", who).length).toBe(3);
+    }
+    expect((await pdf(w, "list", "f".repeat(32))).status).toBe(401);
+    const team = await w.h.call("GET", `/api/v/${w.slug}/list.pdf`, undefined, w.jar);
+    expect(team.text).toContain(DOWNLOADED + "organizer@sample.example");
   });
 });

@@ -168,7 +168,7 @@ describe("publishing: draft first, then frozen at a date-and-time cut-off", () =
     const { h, jar, sid, slug } = await approvedList();
     const d = await h.call("POST", `/api/lists/${sid}/publish/draft`, {}, jar); expect(d.status).toBe(201);
     const info = await h.call("GET", `/api/v/${slug}`); expect(info.json.shown.provisional).toBe(true);
-    const list = await h.call("GET", `/api/v/${slug}/list`);
+    const list = await h.call("GET", `/api/v/${slug}/list`, undefined, jar);
     expect(list.json.total).toBe(3);
     const row = list.json.rows[0];
     expect(row.name).toMatch(/^Vo\*{4} Nu\*{4}$/); expect(row.mobile).toMatch(/^\*{6}\d{4}$/); expect(row.email).toMatch(/^\*{8}.{4}$/);
@@ -176,7 +176,7 @@ describe("publishing: draft first, then frozen at a date-and-time cut-off", () =
     expect(JSON.stringify(list.json)).not.toContain("Voter Number");
     expect(JSON.stringify(list.json)).not.toContain("9000000110");
     const d2 = await h.call("POST", `/api/lists/${sid}/publish/draft`, {}, jar); expect(d2.status).toBe(201);
-    expect((await h.call("GET", `/api/v/${slug}/list`)).json.publication.seq).toBe(2);
+    expect((await h.call("GET", `/api/v/${slug}/list`, undefined, jar)).json.publication.seq).toBe(2);
     expect(h.raw.query("SELECT COUNT(*) AS n FROM publication_rows").get()).toEqual({ n: 3 }); // the older draft's lines were swept away
   });
 

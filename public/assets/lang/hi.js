@@ -300,7 +300,10 @@
     "Withdraw the record": "रिकॉर्ड वापस लें",
     "Fix the details": "जानकारी सुधारें",
 
-    // step 7: the public list
+    // step 7: the published list, for members only
+    "The list has not been published yet.": "सूची अभी प्रकाशित नहीं हुई है।",
+    "Only members see the published list. A personal link is sent to the email ID on the list.": "प्रकाशित सूची केवल सदस्य देखते हैं। सूची में दर्ज ईमेल ID पर एक निजी लिंक भेजा जाता है।",
+    "Get the personal link": "निजी लिंक पाएँ",
     "Search by unit number, e.g. A-101": "फ़्लैट नंबर से खोजें, जैसे A-101",
     "Search by unit number": "फ़्लैट नंबर से खोजें",
     "No one is listed for that unit.": "उस फ़्लैट के लिए कोई सूचीबद्ध नहीं है।",
