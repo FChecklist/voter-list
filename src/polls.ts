@@ -5,7 +5,7 @@
 // Dark with the product it belongs to: a meeting's vote needs MEETINGS_ENABLED, an election's needs ELECTIONS_ENABLED.
 import { HttpError, rateLimit, sendMail } from "./auth";
 import { commit, guardExists, guardMissing, pseudonym, pubUnit, staffActor } from "./audit";
-import { presentPeople } from "./attendance";
+import { marksOf, recordFirstVoter, type Chosen, type Mark } from "./first-voter";
 import { canonical } from "./vendor/canonical";
 import { aesDecrypt, deriveKey32, hmacHex, randomHex, randomInt, sha256Hex, timingSafeEqual } from "./vendor/crypto";
 import { assertNotCancelled, electionsOn, getElection, nominationsOf, postsOf, weightGroupsOk } from "./elections";
@@ -48,7 +48,7 @@ export const MSG = {
   electionNotReady: "The candidates must be final before the vote can be set.",
   alreadyVoted: "Votes have already been cast in this election another way, so it cannot be moved to voting by link.",
   noFinalList: "Publish the final voter list first.",
-  twoVoters: (units: string) => `One home has one vote. These have more than one authorized voter: ${units}. Please keep one for each, publish the final list again, then open voting.`,
+  twoVoters: (units: string) => `One home has one vote. More than one authorized voter is marked present for: ${units}, and the attendance service does not say who was first. Please use the attendance of this site, or keep one authorized voter for each.`,
   over: "The voting end time has passed.",
   badCode: "That code is not right, or it has expired. Please ask for a new one.",
   notOpen: "Voting has not been opened.",
@@ -150,18 +150,52 @@ export async function sendOpenCode(ctx: StaffCtx, pid: string) {
 }
 
 interface Line { unit: string; unit_key: string; name: string; email: string; weight_milli: number }
-/** The voters who may vote on the pinned final list: one authorised voter for each flat (checked when voting is opened). */
+/** The authorized voters on the pinned final list (a home may have more than one). */
 const eligibleLines = async (env: Env, pubId: string) =>
   (await env.DB.prepare("SELECT unit, unit_key, name, email, weight_milli FROM publication_rows WHERE publication_id = ? AND is_voter = 1 AND can_vote = 1 ORDER BY seq").bind(pubId).all<Line>()).results;
 
-/** Those of the lines who are marked present in the attendance session. Any doubt about attendance is an error, never "present". */
-async function presentLines(env: Env, societyId: string, sessionId: string, lines: Line[]): Promise<Line[]> {
-  const here = await presentPeople(env, societyId, sessionId);
-  if (here) { const keys = new Set(here.map((x) => `${x.unitKey}\u0000${x.email}`)); return lines.filter((l) => keys.has(`${l.unit_key}\u0000${l.email.trim().toLowerCase()}`)); }
-  const out: Line[] = [];
-  for (const l of lines) if (await presentInSession(env, societyId, sessionId, l.unit_key, l.email, l.unit)) out.push(l);
-  return out;
+/**
+ * The voter of each home that is marked present: one line for each home. Any doubt about attendance is an error, never "present".
+ * Where a home has more than one authorized voter, the one marked present first votes (the owner's rule); `choices` says so for each such home.
+ */
+async function presentVoters(env: Env, societyId: string, sessionId: string, lines: Line[]): Promise<{ voters: Line[]; choices: Chosen[] }> {
+  const homes = new Map<string, Line[]>();
+  for (const l of lines) { const h = homes.get(l.unit_key); if (h) h.push(l); else homes.set(l.unit_key, [l]); }
+  const voters: Line[] = [], choices: Chosen[] = [];
+  const session = await env.DB.prepare("SELECT 1 AS x FROM att_sessions WHERE id = ? AND society_id = ?").bind(sessionId, societyId).first();
+  if (!session) { // the separate Attendance service answers yes or no, without the time: a home with two authorized voters present cannot be decided there
+    const both: string[] = [];
+    for (const h of homes.values()) {
+      const here: Line[] = [];
+      for (const l of h) if (await presentInSession(env, societyId, sessionId, l.unit_key, l.email, l.unit)) here.push(l);
+      if (here.length > 1) both.push(here[0]!.unit); else if (here.length) voters.push(here[0]!);
+    }
+    if (both.length) throw new HttpError(409, MSG.twoVoters(both.slice(0, 20).join(", ")), "two_voters");
+    return { voters, choices };
+  }
+  const first = new Map<string, Mark>(), byHome = new Map<string, Mark[]>();
+  for (const m of await marksOf(env, societyId, sessionId)) { const a = byHome.get(m.unitKey); if (a) a.push(m); else byHome.set(m.unitKey, [m]); }
+  for (const [key, h] of homes) {
+    const emails = h.map((l) => l.email.trim().toLowerCase());
+    const mark = (byHome.get(key) ?? []).find((m) => emails.includes(m.email));
+    if (!mark) continue;
+    first.set(key, mark);
+    const line = h[emails.indexOf(mark.email)]!;
+    voters.push(line);
+    if (h.length > 1) choices.push({ unit: line.unit, email: mark.email, mark, excluded: emails.filter((e) => e !== mark.email) });
+  }
+  return { voters, choices };
 }
+
+/** Says in the log and the signed trail which voter of a home with several got the vote, and who was left out. */
+async function recordChoices(ctx: StaffCtx, p: PollRow, choices: Chosen[]) {
+  if (!choices.length) return;
+  const team = (await ctx.env.DB.prepare("SELECT email FROM memberships WHERE society_id = ? AND status = 'active'").bind(ctx.society.id).all<{ email: string }>()).results;
+  const names = new Map<string, string>();
+  for (const t of team) names.set(await pseudonym(ctx.env, t.email.toLowerCase()), t.email);
+  for (const c of choices) await recordFirstVoter(ctx.env, ctx.society, ctx.now, { type: "poll.first_voter", ref: { poll: p.id, session: p.attendance_session_id } }, c, c.mark.method === "email" ? c.email : names.get(c.mark.by) ?? "a team member");
+}
+
 // one statement for hundreds of voters, so a large list stays inside what one request may do
 const addVoters = (env: Env, pid: string, lines: Line[], weighted: boolean, now: number) => Array.from({ length: Math.ceil(lines.length / 400) }, (_, i) =>
   env.DB.prepare("INSERT OR IGNORE INTO pl_voters (poll_id, flat_key, unit, name, email, weight_milli, added_at) SELECT ?, json_extract(j.value,'$[0]'), json_extract(j.value,'$[1]'), json_extract(j.value,'$[2]'), json_extract(j.value,'$[3]'), json_extract(j.value,'$[4]'), ? FROM json_each(?) j")
@@ -185,11 +219,8 @@ export async function openPoll(ctx: StaffCtx, pid: string, input: { code?: unkno
     : await env.DB.prepare("SELECT id, weight_mode FROM publications WHERE society_id = ? AND kind = 'frozen' ORDER BY seq DESC LIMIT 1").bind(society.id).first<{ id: string; weight_mode: "equal" | "unequal" }>();
   if (!pub) throw new HttpError(409, MSG.noFinalList, "no_final_list");
   const lines = await eligibleLines(env, pub.id);
-  const seen = new Map<string, number>(); for (const l of lines) seen.set(l.unit_key, (seen.get(l.unit_key) ?? 0) + 1);
-  const twice = [...new Set(lines.filter((l) => seen.get(l.unit_key)! > 1).map((l) => l.unit))];
-  if (twice.length) throw new HttpError(409, MSG.twoVoters(twice.slice(0, 20).join(", ")), "two_voters");
   const weighted = src.weightedByList ?? pub.weight_mode === "unequal";
-  const present = await presentLines(env, society.id, p.attendance_session_id, lines);
+  const { voters: present, choices } = await presentVoters(env, society.id, p.attendance_session_id, lines);
   await commit(env, society.id, [
     guardExists(env, MSG.opened, "SELECT 1 FROM pl_polls WHERE id = ? AND state = 'set'", p.id),
     guardExists(env, MSG.badCode, "SELECT 1 FROM pl_codes WHERE poll_id = ? AND code_hash = ?", p.id, row.code_hash),
@@ -199,6 +230,7 @@ export async function openPoll(ctx: StaffCtx, pid: string, input: { code?: unkno
     env.DB.prepare("UPDATE pl_polls SET state = 'open', title = ?, pub_id = ?, source_version = ?, weight_mode = ?, questions_json = ?, opened_at = ?, opened_by = ? WHERE id = ? AND state = 'set'")
       .bind(src.title, pub.id, await versionOf(env, society.id, p.kind, p.ref_id), weighted ? "unequal" : "equal", JSON.stringify(src.questions), ctx.now, await pseudonym(env, ctx.email), p.id),
   ], "poll.opened", await staffActor(env, ctx.email, ctx.role), { poll: p.id, kind: p.kind, ref: p.ref_id, list: pub.id, allowed: present.length }, ctx.now);
+  await recordChoices(ctx, p, choices);
   const links = await mailLinks(env, society, await pollById(env, society.id, p.id), origin, ctx.now);
   return { opened: true, ...links, poll: await showPoll(ctx, p.id) };
 }
@@ -236,10 +268,11 @@ export async function sendLinks(ctx: StaffCtx, pid: string, input: { unit?: unkn
   const p = await pollById(ctx.env, ctx.society.id, pid); organizer(ctx);
   if (p.state !== "open") throw new HttpError(409, MSG.notOpen, "not_open");
   if (ctx.now >= p.closes_at) throw new HttpError(409, MSG.over, "too_late");
-  const present = await presentLines(ctx.env, ctx.society.id, p.attendance_session_id, await eligibleLines(ctx.env, p.pub_id!));
+  const { voters: present, choices } = await presentVoters(ctx.env, ctx.society.id, p.attendance_session_id, await eligibleLines(ctx.env, p.pub_id!));
   const have = new Set((await ctx.env.DB.prepare("SELECT flat_key FROM pl_voters WHERE poll_id = ?").bind(p.id).all<{ flat_key: string }>()).results.map((r) => r.flat_key));
   const fresh = present.filter((l) => !have.has(l.unit_key));
   if (fresh.length) await commit(ctx.env, ctx.society.id, addVoters(ctx.env, p.id, fresh, p.weight_mode === "unequal", ctx.now), "poll.voters_added", await staffActor(ctx.env, ctx.email, ctx.role), { poll: p.id, added: fresh.length }, ctx.now);
+  await recordChoices(ctx, p, choices.filter((c) => fresh.some((l) => l.email.trim().toLowerCase() === c.email)));
   let flat: string | undefined;
   if (input.unit !== undefined && input.unit !== "") {
     const r = await ctx.env.DB.prepare("SELECT flat_key FROM pl_voters WHERE poll_id = ? AND upper(unit) = upper(?)").bind(p.id, String(input.unit).slice(0, 40)).first<{ flat_key: string }>();

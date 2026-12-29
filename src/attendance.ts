@@ -1,6 +1,7 @@
 // Attendance Management (first chunk): a session for a list, one mark per voter per session, and a public count with no personal data.
 // The list is either a Voter List, or a list made from an uploaded Excel sheet (purpose 'attendance_upload'). Both are `societies` rows with `voters`,
 // so masking, roles and the signed audit trail are exactly those of the Voter List.
+import { noteFirstMark } from "./first-voter";
 import { isZoneName, offsetAt, tzOf, usWhen, type Tz } from "./tz";
 import { ERR, badCountry, COUNTRY_TZ, MODE_WORDS, ROSTER_WHY, UPLOAD_ERRORS, rightsRefusal } from "./error-messages";
 import { HttpError, rateLimit, signupOpen, isListedOrganizer } from "./auth";
@@ -144,6 +145,7 @@ async function mark(env: Env, society: SocietyRow, s: SessionRow, voterId: strin
     if (method === "email" && ((e instanceof HttpError && e.message === ERR.onePerEmail) || /UNIQUE constraint failed:.*att_marks.*marked_by|ux_att_marks_one_self_mark/i.test(text))) throw new HttpError(409, ERR.onePerEmail, "one_per_email");
     throw e;
   }
+  await noteFirstMark(env, society, now, s.id, { unitKey: line.row.unitKey, unit: line.row.unit, email: line.row.email }, idOf(actorEmail));
   return { ok: true, present: true, unit: line.row.unit, method };
 }
 

@@ -8,7 +8,7 @@ export interface Activity { ts: number; societyId?: string; action: string; emai
 export async function logActivity(env: Env, a: Activity): Promise<void> {
   try {
     await env.DB.prepare("INSERT INTO activity_log (ts, society_id, action, email, ip, status) VALUES (?, ?, ?, ?, ?, ?)")
-      .bind(a.ts, a.societyId ?? "", a.action.slice(0, 160), (a.email ?? "").slice(0, 200), (a.ip ?? "").slice(0, 64), a.status ?? 0).run();
+      .bind(a.ts, a.societyId ?? "", a.action.slice(0, 600), (a.email ?? "").slice(0, 200), (a.ip ?? "").slice(0, 64), a.status ?? 0).run();
   } catch (e) {
     if (!/no such table/i.test(String((e as Error)?.message ?? e))) console.error("activity log failed");
   }

@@ -1,5 +1,6 @@
 // TOWNHALL, the owner's voting process (29 Dec 2026): mandatory email, one vote per flat, secret agenda voting by the emailed link, and the log.
 import { describe, expect, test } from "bun:test";
+import { verifyAudit } from "../src/audit";
 import { enrolVoter, makeHarness, newList, waiting, type Harness, type Jar } from "./harness";
 
 const START = Date.UTC(2026, 11, 5, 12, 30); // 2026-12-05T18:00 in India
@@ -94,11 +95,37 @@ describe("voting is opened by hand, and only those present get a link: one for e
     expect(JSON.stringify(pub)).not.toContain("@sample.example");
     expect(pub.result).toBeNull();
   });
-  test("a flat with two authorised voters stops the opening, and nobody gets a link", async () => {
-    const w = await world({ secondOwner: true });
-    const r = await open(w);
-    expect(r.status).toBe(409); expect(r.json.code).toBe("two_voters"); expect(r.json.error).toContain("A-1");
-    expect(count(w.h, "pl_voters")).toBe(0);
+  test("a home with two authorized voters: the one marked present first votes, the other cannot, and the log and trail say so", async () => {
+    for (const firstIn of ["asha", "second"] as const) {
+      const w = await world({ secondOwner: true, present: ["bharat"], poll: false });
+      const second = one<{ id: string }>(w.h, "SELECT id FROM voters WHERE email = 'second@sample.example'").id;
+      const marks = firstIn === "asha" ? [w.v.asha!, second] : [second, w.v.asha!];
+      for (const voterId of marks) { need(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions/${w.aid}/mark`, { voterId }, w.jar), 200); w.h.clock.now += 1000; }
+      const [chosen, left] = firstIn === "asha" ? [mail("asha"), "second@sample.example"] : ["second@sample.example", mail("asha")];
+      // said at once, while attendance is being taken
+      const at = all<{ action: string; email: string; ip: string }>(w.h, "SELECT action, email, ip FROM activity_log WHERE action LIKE 'First authorized voter%'");
+      expect(at.length).toBe(1);
+      expect(at[0]!.email).toBe(chosen); expect(at[0]!.ip).toMatch(/^10\./);
+      expect(at[0]!.action).toContain("home A-1"); expect(at[0]!.action).toContain("by organizer@sample.example"); expect(at[0]!.action).toContain(`Cannot vote for this home: ${left}`);
+      w.pid = need(await setPoll(w), 201).id;
+      need(await open(w), 200);
+      expect(all<{ email: string }>(w.h, "SELECT email FROM pl_voters WHERE unit = 'A-1'")).toEqual([{ email: chosen }]);
+      linkOf(w.h, chosen, "v");
+      expect(() => linkOf(w.h, left, "v")).toThrow();
+      expect(all(w.h, "SELECT 1 FROM activity_log WHERE action LIKE 'First authorized voter%'").length).toBe(2);
+      for (const type of ["attendance.first_voter", "poll.first_voter"]) expect(one<{ n: number }>(w.h, "SELECT COUNT(*) AS n FROM audit_entries WHERE type = ?", type).n).toBe(1);
+      expect((await verifyAudit(w.h.env, w.sid)).ok).toBe(true);
+      // marked again later or asked for new links: still the same one
+      need(await w.h.call("POST", purl(w, "/links"), {}, w.jar), 200);
+      expect(count(w.h, "pl_voters")).toBe(2);
+    }
+  });
+  test("the second of a home arriving after voting opened does not take over the vote", async () => {
+    const w = await world({ secondOwner: true, present: ["asha"] });
+    need(await open(w), 200);
+    need(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions/${w.aid}/mark`, { voterId: one<{ id: string }>(w.h, "SELECT id FROM voters WHERE email = 'second@sample.example'").id }, w.jar), 200);
+    expect(need(await w.h.call("POST", purl(w, "/links"), {}, w.jar), 200).sent).toBe(0);
+    expect(all<{ email: string }>(w.h, "SELECT email FROM pl_voters")).toEqual([{ email: mail("asha") }]);
   });
   test("once opened, the times cannot be changed, by the page or in the database", async () => {
     const w = await world(); need(await open(w), 200);

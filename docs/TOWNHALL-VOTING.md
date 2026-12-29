@@ -8,7 +8,7 @@ Project TOWNHALL. Change CHG-TOWNHALL-20261229-SECRETVOTING (29 Dec 2026). **Not
 2. Attendance: the team emails each voter their own attendance link. For an online session the voter marks themselves present. At a venue the team marks them, by name or by the ID in their link.
 3. The Organizer opens `/poll/` from the meeting or election and sets **voting from** and **voting to** (date and time). There is no other time limit.
 4. The Organizer asks for a code by email and types it. Voting is now open and cannot be changed.
-5. Each flat or house that is on the final voter list, may vote and is marked present gets one link, sent to its one authorised voter. Voters marked present later can be sent theirs while voting is open.
+5. Each home that is on the final voter list, may vote and is marked present gets one link. Where a home has more than one authorized voter, the one whose attendance is marked first gets it and the others cannot vote; the log and the signed trail record who was marked, when, by whom and who was left out. Voters marked present later can be sent theirs while voting is open.
 6. The voter chooses (yes, no or abstain for each agenda point; candidates for each post), reviews, passes three checks and submits. It cannot be changed.
 7. A confirmation email goes without the choices, with a link to a PDF of the ballot. The link works for 24 hours.
 8. The list of who was allowed to vote, and after voting ends the result, are on the public page `/results/` (linked in each voting email). The software adds up the ballots.
