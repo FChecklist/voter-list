@@ -199,7 +199,9 @@ export async function recordResult(ctx: StaffCtx, meetingId: string, motionId: s
   const q = await quorumOf(ctx.env, ctx.society, m, rule, ctx.now);
   const without = mayGoOn(q); // only when the Organizer wrote, expressly, that business may go on without a quorum; the result then says so
   if (!q.met && !without) throw refuseNoQuorum(q);
-  const interests = (await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM mtg_interests WHERE motion_id = ?").bind(x.id).first<{ n: number }>())?.n ?? 0;
+  // counted in homes, like the people present: two interested people of one home are one home
+  const onRoll = await rollOf(ctx);
+  const interests = new Set((await ctx.env.DB.prepare("SELECT voter_id FROM mtg_interests WHERE motion_id = ?").bind(x.id).all<{ voter_id: string }>()).results.map((r) => onRoll.get(r.voter_id)?.row.unitKey ?? r.voter_id)).size;
   if (q.linked && forCount + againstCount + abstainCount > Math.max(0, (q.heads ?? q.present) - interests)) throw new HttpError(400, MSG.tooManyVotes, "too_many_votes");
   const outcome = passes(x.majority, forCount, againstCount) ? "passed" : "not_passed";
   const pid = await pseudonym(ctx.env, ctx.email);

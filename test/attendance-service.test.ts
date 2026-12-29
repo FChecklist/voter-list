@@ -143,6 +143,15 @@ describe("Meetings on the service: the quorum comes from a verified signed file"
     for (const c of w.f.calls) { expect(c.method).toBe("GET"); expect(c.url.startsWith(`${URL_}/api/v/${LINK}/attendance/${SID}/counts.json`)).toBe(true); expect([c.auth, c.att, c.cookie, c.body]).toEqual([null, null, null, null]); } // no key, no cookie, no person
     expect(w.f.calls.length).toBeGreaterThan(2);
   });
+  test("where one home has two people who may attend, a count of people could count the home twice, so no percent quorum is worked out", async () => {
+    const w = await meetingWorld(); w.f.sessions[REF] = open({ eligible: 4, present: 2 });
+    const mid = await linked(w);
+    const v = w.h.raw.query("SELECT * FROM voters WHERE status = 'approved' LIMIT 1").get() as Record<string, any>;
+    const cols = Object.keys(v); const second = { ...v, id: "vtr_second", email: "second@sample.example" };
+    w.h.raw.query(`INSERT INTO voters (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`).run(...cols.map((c) => (second as any)[c]));
+    expect(await w.quorum(mid)).toMatchObject({ met: false, present: 0 });
+    expect((await w.quorum(mid)).words).toContain("a home could count twice");
+  });
   test("a rule of 0 percent still shows the figures; a rule of 100 percent needs everyone", async () => {
     const w = await meetingWorld(); w.f.sessions[REF] = open({ eligible: 4, present: 4 });
     expect(await w.quorum(await linked(w, 100))).toMatchObject({ required: 4, met: true });
