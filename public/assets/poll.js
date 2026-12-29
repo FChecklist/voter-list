@@ -26,14 +26,16 @@
     const url = base + "/polls/" + poll.id + "/homes";
     const att = base + "/attendance/sessions/" + encodeURIComponent(poll.attendanceSessionId);
     const data = await api("GET", url, undefined, { fresh: true });
-    const box = card(el("h2", null, "Homes: attendance, who votes, weight"), el("p", null, "Without a choice, the authorized voter marked present first votes. A proxy votes on this record. Changes stop when voting opens."));
+    const edited = new Set();
+    const box = card(el("h2", null, "Homes: attendance, who votes, weight"), el("p", null, "Without a choice, the authorized voter marked present first votes. A proxy votes on this record; for a meeting's quorum, mark the home present as well. Changes stop when voting opens."));
     for (const h of data.homes) {
       const who = picker("Who votes", [["first", "First marked present"], ...h.voters.map((v) => ["voter:" + v.email, v.name + " (" + v.email + ")"]), ["proxy", "A proxy"], ["none", "Nobody"]], h.choice === "voter" ? "voter:" + h.chosen : h.choice);
-      const name = field("Proxy name", "text"), mail = field("Proxy email", "email", h.choice === "proxy" ? h.chosen : ""), weight = field("Weight", "number", String(h.weight));
+      const name = field("Proxy name", "text", h.choice === "proxy" ? h.chosenName : ""), mail = field("Proxy email", "email", h.choice === "proxy" ? h.chosen : ""), weight = field(h.ownWeight ? "Weight (set for this vote)" : "Weight", "number", String(h.weight));
+      weight.i.addEventListener("input", () => edited.add(h.unit));
       const people = h.voters.map((v) => el("p", { class: "row" }, el("span", null, v.name + ": " + (v.present ? "present" : "not marked")),
         v.present ? act("Take the mark off", () => api("POST", att + "/unmark", { voterId: v.voterId, reason: "Corrected by the Organizer" }).then(load)) : act("Mark present", () => api("POST", att + "/mark", { voterId: v.voterId }).then(load))));
-      box.append(el("fieldset", { class: "card" }, el("legend", null, "Home " + h.unit), people, who.row, name.row, mail.row, weight.row,
-        act("Save for this home", () => { const x = who.i.value; return api("PUT", url, { unit: h.unit, choice: x.startsWith("voter:") ? "voter" : x, email: x.startsWith("voter:") ? x.slice(6) : mail.i.value, name: name.i.value, weight: Number(weight.i.value) === h.weight && h.choice === "first" ? "" : weight.i.value }).then(() => { live.textContent = "Saved for home " + h.unit + "."; }); })));
+      const set = (weightValue) => { const x = who.i.value; return api("PUT", url, { unit: h.unit, choice: x.startsWith("voter:") ? "voter" : x, email: x.startsWith("voter:") ? x.slice(6) : mail.i.value, name: name.i.value, weight: weightValue }).then(() => { edited.delete(h.unit); live.textContent = "Saved for home " + h.unit + "."; }); };
+      box.append(el("fieldset", { class: "card" }, el("legend", null, "Home " + h.unit), people, data.mayChange ? [who.row, name.row, mail.row, weight.row, act("Save for this home", () => set(edited.has(h.unit) ? weight.i.value : "")), h.ownWeight ? act("Use the list weight", () => set("list").then(load)) : null] : null));
     }
     return box;
   }
@@ -52,7 +54,7 @@
       const code = field("Code from the email", "text"); code.i.setAttribute("inputmode", "numeric"); code.i.setAttribute("autocomplete", "one-time-code");
       parts.push(card(el("h2", null, "2. Open voting"), el("p", null, "Only those marked present get a voting link. Once opened, the times cannot be changed."),
         act("Email the code to me", () => api("POST", base + "/polls/" + poll.id + "/code", {}).then(() => { live.textContent = "The code was emailed."; })),
-        code.row, act("Open voting", () => api("POST", base + "/polls/" + poll.id + "/open", { code: code.i.value }).then(async (r) => { const all = r.waiting > 0 && !r.problem ? await sendAll(() => api("POST", base + "/polls/" + poll.id + "/links", {})) : r; await load(); live.textContent = mailed({ ...all, sent: r.waiting > 0 && !r.problem ? r.sent + all.sent : r.sent }); }))));
+        code.row, act("Open voting", () => api("POST", base + "/polls/" + poll.id + "/open", { code: code.i.value }).then(async (r) => { const all = await sendAll(() => api("POST", base + "/polls/" + poll.id + "/links", {})); await load(); live.textContent = mailed(all) + (r.noLink.length ? " The chosen voter is not marked present for: " + r.noLink.join(", ") + "." : ""); }))));
     }
     if (poll && poll.state === "open") {
       const unit = field("New link for one home (the old link stops working)", "text");

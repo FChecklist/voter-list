@@ -4,6 +4,11 @@
 // No Hindi line is written for a consent notice (the owner's rule), and none of these texts is one.
 export const ERR = {
   notFound: "Not found.",
+  teamMarks: "Attendance is marked by the Organizer or the team. Please ask them.",
+  organizerOnly: "Only the Organizer can do this.",
+  markReason: "Please write why the mark is taken off.",
+  markVoted: "Voting has been opened on this attendance. A mark can no longer be taken off.",
+  notMarked: "That person is not marked present.",
   erased: "This list has been closed and its details erased.",
   badTitle: "Please type a title of 2 to 80 letters.",
   badMode: "Please choose how people are checked: in person, online or offline.",

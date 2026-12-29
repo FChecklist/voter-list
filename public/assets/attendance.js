@@ -130,7 +130,7 @@
 
   function sessionsBody() {
     const l = list(); const out = [];
-    if (l) out.push(el("p", { class: "small" }, "Voters sign in and mark present at this link: ", el("a", { href: l.link, target: "_blank", rel: "noopener" }, location.origin + l.link), " ", el("button", { class: "btn ghost small", type: "button", on: { click: () => window.VL.copy(location.origin + l.link) } }, "Copy the link")));
+    if (l) out.push(el("p", { class: "small" }, "The Organizer or a co-organizer marks who is present. Voters see the sessions at this link: ", el("a", { href: l.link, target: "_blank", rel: "noopener" }, location.origin + l.link), " ", el("button", { class: "btn ghost small", type: "button", on: { click: () => window.VL.copy(location.origin + l.link) } }, "Copy the link")));
     if (isOrg()) out.push(newSession());
     else out.push(el("p", { class: "note" }, "Only the Organizer makes or closes a session. A co-organizer can mark people present."));
     if (!S.sessions.length) out.push(el("p", { class: "muted" }, "There is no session yet."));

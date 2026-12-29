@@ -32,6 +32,9 @@ export async function noteFirstMark(env: Env, society: SocietyRow, now: number, 
     const authorized = (await env.DB.prepare("SELECT lower(email) AS email FROM publication_rows WHERE publication_id = ? AND unit_key = ? AND is_voter = 1 AND can_vote = 1 ORDER BY seq").bind(list.id, marked.unitKey).all<{ email: string }>()).results.map((r) => r.email);
     const email = marked.email.trim().toLowerCase();
     if (authorized.length < 2 || !authorized.includes(email)) return;
+    // where the Organizer has already decided who votes for this home, the first mark excludes nobody
+    const decided = await env.DB.prepare("SELECT 1 AS x FROM pl_choices c JOIN pl_polls p ON p.id = c.poll_id WHERE p.society_id = ? AND p.attendance_session_id = ? AND c.flat_key = ? AND c.kind <> 'first'").bind(society.id, sessionId, marked.unitKey).first();
+    if (decided) return;
     const first = (await marksOf(env, society.id, sessionId)).find((m) => m.unitKey === marked.unitKey && authorized.includes(m.email));
     if (!first || first.email !== email) return;
     const c: Chosen = { unit: marked.unit, email, mark: first, excluded: authorized.filter((e) => e !== email) };

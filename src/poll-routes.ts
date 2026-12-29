@@ -37,7 +37,7 @@ export function mountPolls(m: PollMount) {
   route("GET", `${L}/polls`, async (r) => json(await polls.findPoll(await staff(r), r.url.searchParams.get("kind"), r.url.searchParams.get("ref") ?? "")));
   route("GET", `${L}/polls/:pid`, async (r) => json(await polls.showPoll(await staff(r), r.params.pid!)));
   route("POST", `${L}/polls/:pid/code`, async (r) => { const c = await staff(r); await r.body(); return json(await polls.sendOpenCode(c, r.params.pid!)); });
-  route("POST", `${L}/polls/:pid/open`, async (r) => { const c = await staff(r); return json(await polls.openPoll(c, r.params.pid!, await r.body(), r.url.origin)); });
+  route("POST", `${L}/polls/:pid/open`, async (r) => { const c = await staff(r); return json(await polls.openPoll(c, r.params.pid!, await r.body())); });
   route("POST", `${L}/polls/:pid/links`, async (r) => { const c = await staff(r); return json(await polls.sendLinks(c, r.params.pid!, await r.body(), r.url.origin)); });
   route("POST", `${L}/attendance/sessions/:aid/unmark`, async (r) => { const c = await staff(r); const b = await r.body(); return json(await unmark(c, r.params.aid!, b.voterId, b.reason)); });
   route("GET", `${L}/polls/:pid/homes`, async (r) => json(await polls.listHomes(await staff(r), r.params.pid!)));

@@ -47,7 +47,14 @@ async function world(o: { n?: number; present?: string[]; weights?: Record<strin
 const setPoll = (w: World, extra: Record<string, unknown> = {}) => w.h.call("POST", `/api/lists/${w.sid}/polls`, { kind: "meeting", refId: w.mid, opensAt: "2026-12-05T18:00", closesAt: "2026-12-07T18:00", ...extra }, w.jar);
 const purl = (w: World, tail = "") => `/api/lists/${w.sid}/polls/${w.pid}${tail}`;
 const openCode = async (w: World) => { need(await w.h.call("POST", purl(w, "/code"), {}, w.jar), 200); return w.h.code("organizer@sample.example"); };
-const open = async (w: World) => w.h.call("POST", purl(w, "/open"), { code: await openCode(w) }, w.jar);
+/** Opening, and then the links, which the page asks for next (the answer is the opening's, with what the links answered). */
+const open = async (w: World) => {
+  const r = await w.h.call("POST", purl(w, "/open"), { code: await openCode(w) }, w.jar);
+  if (r.status !== 200) return r;
+  let sent = 0, waiting = r.json.waiting as number;
+  while (waiting > 0) { const x = need(await w.h.call("POST", purl(w, "/links"), {}, w.jar), 200); sent += x.sent; waiting = x.waiting; if (!x.sent) break; }
+  return { ...r, json: { ...r.json, sent, waiting } };
+};
 const viewB = (w: World, v: string) => w.h.call("POST", "/api/ballot/view", { v });
 const submit = (w: World, v: string, answers: unknown, confirm: unknown = "FINAL") => w.h.call("POST", "/api/ballot/submit", { v, answers, confirm });
 const yna = (w: World, a: string, b: string) => ({ [w.items[1]!]: a, [w.items[2]!]: b });
@@ -81,7 +88,9 @@ describe("voting is opened by hand, and only those present get a link: one for e
     expect((await w.h.call("POST", purl(w, "/open"), { code: code === "111111" ? "222222" : "111111" }, w.jar)).json.code).toBe("bad_code");
     expect(one<{ state: string }>(w.h, "SELECT state FROM pl_polls").state).toBe("set");
     const r = need(await w.h.call("POST", purl(w, "/open"), { code }, w.jar), 200);
-    expect(r.sent).toBe(4); expect(r.waiting).toBe(0);
+    expect([r.sent, r.waiting]).toEqual([0, 4]); // opening mails nothing, so one request stays inside the free limit
+    const x = need(await w.h.call("POST", purl(w, "/links"), {}, w.jar), 200);
+    expect([x.sent, x.waiting]).toEqual([4, 0]);
     expect(one<{ opened_at: number }>(w.h, "SELECT opened_at FROM pl_polls").opened_at).toBe(START);
   });
   test("an absent flat gets no link; marked present later, it gets one; the published list shows who was allowed", async () => {
@@ -412,6 +421,18 @@ describe("the Organizer decides who votes and with what weight, until voting ope
     const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200).result;
     expect(res.questions[0].figures.map((f: any) => f.percent)).toEqual([25, 75, 0]);
   });
+  test("saving a home again keeps the weight set for it, and the team can read the homes but not change them", async () => {
+    const w = await world();
+    need(await setHome(w, { unit: "A-1", choice: "first", weight: "3" }), 200);
+    const h = need(await setHome(w, { unit: "A-1", choice: "proxy", name: "Paro Proxy", email: "paro@sample.example", weight: "" }), 200).homes[0];
+    expect([h.weight, h.ownWeight]).toEqual([3, true]);
+    expect(need(await setHome(w, { unit: "A-1", choice: "first", weight: "list" }), 200).homes[0].ownWeight).toBe(false);
+    await w.h.call("POST", `/api/lists/${w.sid}/team`, { email: "co@sample.example" }, w.jar);
+    const co = await w.h.staff("co@sample.example");
+    const seen = need(await w.h.call("GET", purl(w, "/homes"), undefined, co), 200);
+    expect(seen.mayChange).toBe(false); expect(JSON.stringify(seen)).not.toContain(mail("asha"));
+    expect((await w.h.call("PUT", purl(w, "/homes"), { unit: "A-1", choice: "none" }, co)).status).toBe(403);
+  });
   test("choosing the second of a home overrides the first marked", async () => {
     const w = await world({ secondOwner: true, present: ["asha"] });
     need(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions/${w.aid}/mark`, { voterId: one<{ id: string }>(w.h, "SELECT id FROM voters WHERE email = 'second@sample.example'").id }, w.jar), 200);
@@ -443,7 +464,8 @@ describe("the free plan", () => {
     globalThis.fetch = (async () => new Response("{}", { status: 200 })) as unknown as typeof fetch; // nothing leaves this computer
     w.h.env.TEST_MODE = "0";
     try {
-      const r = need(await w.h.call("POST", purl(w, "/open"), { code }, w.jar), 200);
+      expect(need(await w.h.call("POST", purl(w, "/open"), { code }, w.jar), 200).waiting).toBe(6);
+      const r = need(await w.h.call("POST", purl(w, "/links"), {}, w.jar), 200);
       expect([r.sent, r.waiting]).toEqual([3, 3]); // half of the voters' 6 a day
       expect(need(await w.h.call("POST", purl(w, "/links"), {}, w.jar), 200).sent).toBe(0);
       w.h.clock.now += 24 * HOUR;
@@ -453,16 +475,22 @@ describe("the free plan", () => {
       expect([to.length, new Set(to).size]).toEqual([6, 6]);
     } finally { globalThis.fetch = real; w.h.env.TEST_MODE = "1"; }
   });
-  test("opening voting and each batch of links stay within 50 database queries, the free limit of one request", async () => {
-    const w = await world({ n: 6 });
+  test("opening voting and each batch of links stay within 50 database queries and calls out with real mail, the free limit of one request", async () => {
+    const w = await world({ n: 6, secondOwner: true });
+    w.h.env.RESEND_API_KEY = "test-only";
     const code = await openCode(w);
     let queries = 0;
-    const db = w.h.env.DB;
-    const counted = (s: any): any => ({ ...s, bind: (...v: unknown[]) => counted(s.bind(...v)), run: () => (queries++, s.run()), all: () => (queries++, s.all()), first: () => (queries++, s.first()), _inner: s });
+    const db = w.h.env.DB, real = globalThis.fetch;
+    const counted = (s: any): any => ({ bind: (...v: unknown[]) => counted(s.bind(...v)), run: () => (queries++, s.run()), all: () => (queries++, s.all()), first: () => (queries++, s.first()), _inner: s });
     w.h.env.DB = { prepare: (q: string) => counted(db.prepare(q)), batch: (xs: any[]) => { queries += xs.length; return db.batch(xs.map((x) => x._inner)); } };
-    need(await w.h.call("POST", purl(w, "/open"), { code }, w.jar), 200);
-    w.h.env.DB = db;
-    expect(queries).toBeLessThanOrEqual(50);
+    globalThis.fetch = (async () => (queries++, new Response("{}", { status: 200 }))) as unknown as typeof fetch;
+    w.h.env.TEST_MODE = "0";
+    const used: number[] = [];
+    try {
+      for (const [path, body] of [["/open", { code }], ["/links", {}], ["/links", {}]] as const) { queries = 0; need(await w.h.call("POST", purl(w, path), body, w.jar), 200); used.push(queries); }
+      queries = 0; need(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions/${w.aid}/links`, {}, w.jar), 200); used.push(queries);
+    } finally { globalThis.fetch = real; w.h.env.TEST_MODE = "1"; w.h.env.DB = db; }
+    for (const n of used) expect(n).toBeLessThanOrEqual(50);
   });
 });
 

@@ -20,6 +20,8 @@ async function world() {
   const pid = need(await w.h.call("POST", `/api/lists/${w.sid}/polls`, { kind: "election", refId: w.eid, opensAt: "2026-11-20T09:00", closesAt: "2026-11-21T18:00", attendanceSessionId: aid }, w.jar), 201).id as string;
   need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/code`, {}, w.jar), 200);
   need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/open`, { code: w.h.code(w.organizer) }, w.jar), 200);
+  need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/links`, {}, w.jar), 200);
+  need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/links`, {}, w.jar), 200);
   return { w, pid };
 }
 
