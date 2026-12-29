@@ -494,6 +494,15 @@ describe("the free plan", () => {
   });
 });
 
+describe("a very large attendance", () => {
+  test("opening is not refused because the sum of the mark times is larger than a JavaScript number holds exactly", async () => {
+    const w = await world();
+    const big = 9_000_000_000_000_001n; // one mark time beyond 2^53: only the database may add these
+    w.h.raw.exec(`UPDATE att_marks SET marked_at = ${big} WHERE voter_id = '${w.v.dev}'`);
+    need(await open(w), 200);
+  });
+});
+
 describe("the 24 hour timer", () => {
   test("deletes a ballot copy once its time is over, and no other", async () => {
     const w = await world(); need(await open(w), 200);
