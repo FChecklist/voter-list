@@ -31,6 +31,9 @@ describe("an election by the emailed link", () => {
     const { w, pid, aid } = await world(false);
     const add = (body: unknown) => w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/voters`, body, w.jar);
     expect((await add({ email: "late@sample.example" })).json.code).toBe("not_on_list");
+    w.h.raw.query("UPDATE att_sessions SET status = 'closed'").run();
+    expect((await add({ email: "late@sample.example" })).json.code).toBe("session_closed");
+    w.h.raw.query("UPDATE att_sessions SET status = 'open'").run();
     need(await w.h.call("POST", `/api/lists/${w.sid}/reopen`, { reason: "A new owner", confirm: "REOPEN" }, w.jar), 200);
     need(await w.h.call("POST", `/api/lists/${w.sid}/records`, { unit: "B-9", name: "Late Owner", mobile: "9000000999", capacity: "Owner", email: "late@sample.example" }, w.jar), 201);
     need(await w.h.call("POST", `/api/lists/${w.sid}/publish/frozen`, { eventName: "Committee election", eventType: "election", confirm: "FREEZE", closeNow: true, ackWarnings: true, ackPending: true }, w.jar), 201);
@@ -62,6 +65,13 @@ describe("an election by the emailed link", () => {
     const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${pid}`), 200).result;
     expect(res.voted).toBe(4);
     expect(res.questions[0].outcome).toBe("Elected: Asha Sample");
+  });
+  test("nobody is added to a cancelled election, and nobody is emailed about it", async () => {
+    const { w, pid } = await world(false);
+    need(await w.h.call("POST", staffUrl(w, "/cancel"), { confirm: "CANCEL", reason: "The hall is not free on that day." }, w.jar), 200);
+    const r = await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/voters`, { email: emailOf(0) }, w.jar);
+    expect([r.status, r.json.code]).toEqual([409, "canceled"]);
+    expect((w.h.raw.query("SELECT COUNT(*) AS n FROM mail_outbox WHERE subject LIKE 'Added as a voter%'").get() as { n: number }).n).toBe(0);
   });
   test("the earlier ways of voting and counting by hand are refused", async () => {
     const { w } = await world();
