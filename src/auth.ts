@@ -170,7 +170,7 @@ export async function sendMail(env: Env, to: string, subject: string, body: stri
   } else {
     await env.DB.prepare("INSERT INTO mail_outbox (to_addr, subject, body, kind, status, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(to, subj, text, kind, status, now).run();
   }
-  await logActivity(env, { ts: now, societyId, action: `email ${kind} ${status === "queued" ? "written" : status}`, email: to }); // every message sent is a transaction too
+  await logActivity(env, { ts: now, societyId, action: `email ${kind} ${status === "queued" ? "written" : status}`, email: to, ip: env.requestIp }); // every message sent is a transaction too
   if (status === "capped") throw new HttpError(503, "Email is taking a short rest. Please try again a little later, or tomorrow.", "mail_capped");
   if (status === "failed") throw new HttpError(502, "The email could not be sent. Please try again in a few minutes.", "mail_failed");
 }

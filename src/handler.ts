@@ -56,7 +56,7 @@ async function staffSession(r: Req): Promise<Session> {
   return s;
 }
 // Attendance routes and the signed audit trail accept both kinds of list; every other staff route is for a Voter List only and answers 404 for a roster upload list
-const staffAny = async (r: Req): Promise<StaffCtx> => staffCtx(r.env, r.now, (await staffSession(r)).email, r.params.sid!);
+const staffAny = async (r: Req): Promise<StaffCtx> => { const c = await staffCtx(r.env, r.now, (await staffSession(r)).email, r.params.sid!); r.actor.societyId = c.society.id; return c; }; // a change is logged under a list only for a member of its team
 const staff = async (r: Req): Promise<StaffCtx> => { const c = await staffAny(r); if (c.society.purpose !== "voter_list") throw new HttpError(404, "Not found.", "not_found"); return c; };
 // a link of a list made only for attendance (from an uploaded Excel sheet) opens attendance and sign-in, nothing of the Voter List
 const anySlug = async (r: Req) => { const s = await societyBySlug(r.env, r.params.slug!); if (!s) throw new HttpError(404, "This link is not valid.", "not_found"); return s; };
@@ -310,10 +310,10 @@ export async function handle(req: Request, env: Env, now: number = Date.now()): 
       const log = async (status: number) => {
         if (method === "GET" || method === "HEAD") return;
         const typed = actor.email ?? (typeof cached === "object" && cached && typeof (cached as Record<string, unknown>).email === "string" && rt.path.startsWith("/api/") && /\/(auth\/(start|verify)|start|verify)$/.test(rt.path) ? String((cached as Record<string, unknown>).email).trim().toLowerCase() : "");
-        await logActivity(env, { ts: now, societyId: actor.societyId ?? params.sid ?? "", action: `${method} ${rt.path}`, email: typed, ip, status });
+        await logActivity(env, { ts: now, societyId: actor.societyId ?? "", action: `${method} ${rt.path}`, email: typed, ip, status });
       };
       try {
-        const res = await rt.h({ req, env, now, url, params, ip, body, actor });
+        const res = await rt.h({ req, env: { ...env, requestIp: ip }, now, url, params, ip, body, actor });
         await log(res.status);
         return await keepSignedIn(req, env, now, res);
       } catch (e) { await log(e instanceof HttpError ? e.status : 500); throw e; }

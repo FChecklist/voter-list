@@ -197,16 +197,16 @@ describe("the result is collated and published by the software after voting ends
     const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200).result;
     expect(res.voted).toBe(4); expect(res.allowed).toBe(4);
     expect(res.questions[0].figures.map((f: any) => f.votes)).toEqual([2, 1, 1]);
-    expect(res.questions[0].outcome).toBe("Passed"); expect(res.questions[1].outcome).toBe("Not passed");
+    expect(res.questions[0].outcome).toBe("Passed (simple majority)"); expect(res.questions[1].outcome).toBe("Not passed (simple majority)");
     expect(() => w.h.raw.query("UPDATE pl_polls SET results_json = '{}'").run()).toThrow(/final/);
   });
-  test("weighted as the Organizer sets; with unequal weights only shares are published", async () => {
+  test("weighted as the Organizer sets; a weight only one voting flat has means only the outcome is published", async () => {
     const w = await world({ weights: { "A-1": "5", "B-2": "1", "C-3": "1", "D-4": "1" } }); need(await open(w), 200);
     for (const [n, a] of [["asha", "yes"], ["bharat", "no"], ["chitra", "no"], ["dev", "no"]] as const) need(await submit(w, linkOf(w.h, mail(n), "v"), yna(w, a, a)), 201);
     await end(w);
     const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200).result;
-    expect(res.questions[0].outcome).toBe("Passed");
-    expect(res.questions[0].figures[0].percent).toBe(63); expect(res.questions[0].figures[0].votes).toBeUndefined();
+    expect(res.questions[0].outcome).toContain("Passed");
+    expect(res.questions[0].figures).toEqual([]);
   });
   test("with fewer than three votes no figure is published", async () => {
     const w = await world(); need(await open(w), 200);
@@ -214,6 +214,36 @@ describe("the result is collated and published by the software after voting ends
     await end(w);
     const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200).result;
     expect(res.withheld).toBe(true); expect(res.questions[0].figures).toEqual([]);
+  });
+});
+
+describe("what can go wrong", () => {
+  test("a point that needs two thirds is judged on two thirds, and saving the times again keeps it", async () => {
+    const w = await world();
+    need(await setPoll(w, { majorities: { [w.items[1]!]: "two_thirds" } }), 201);
+    need(await setPoll(w), 201);
+    need(await open(w), 200);
+    for (const [n, a] of [["asha", "yes"], ["bharat", "yes"], ["chitra", "yes"], ["dev", "no"]] as const) need(await submit(w, linkOf(w.h, mail(n), "v"), yna(w, a, a)), 201);
+    await end(w);
+    const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200).result;
+    expect(res.questions[0].outcome).toBe("Passed (two thirds needed)");
+  });
+  test("a cancelled meeting takes no ballot and publishes no result", async () => {
+    const w = await world(); need(await open(w), 200);
+    const v = linkOf(w.h, mail("asha"), "v");
+    w.h.raw.query("UPDATE mtg_meetings SET status = 'cancelled'").run();
+    expect((await submit(w, v, yna(w, "yes", "yes"))).json.code).toBe("cancelled");
+    await end(w);
+    const pub = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200);
+    expect(pub.result).toBeNull(); expect(pub.stateText).toContain("Cancelled");
+  });
+  test("a link that cannot be sent does not cancel the one the voter has", async () => {
+    const w = await world(); need(await open(w), 200);
+    const v = linkOf(w.h, mail("asha"), "v");
+    w.h.env.TEST_MODE = "0"; // no mail service is set up: the send fails
+    await w.h.call("POST", purl(w, "/links"), { unit: "A-1" }, w.jar);
+    w.h.env.TEST_MODE = "1";
+    need(await viewB(w, v), 200);
   });
 });
 

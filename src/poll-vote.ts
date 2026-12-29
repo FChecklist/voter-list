@@ -6,7 +6,7 @@ import { HttpError, rateLimit, sendMail } from "./auth";
 import { commit, guardExists, pseudonym } from "./audit";
 import { aesDecrypt, aesEncrypt, b64url, deriveKey32, fromB64url, randomHex, sha256Hex } from "./vendor/crypto";
 import { Doc } from "./vendor/pdfdoc";
-import { NOTA, YNA, linkHash, pollOn, sealKey, type PollRow, type Question } from "./polls";
+import { NOTA, YNA, linkHash, pollOn, sealKey, sourceStands, type PollRow, type Question } from "./polls";
 import { msToLocal } from "./lists";
 import { tzOf } from "./tz";
 import type { D1Stmt, Env } from "./db";
@@ -17,6 +17,7 @@ export const VOTE_MSG = {
   badLink: "This link is not valid. Please use the newest link sent to you.",
   notStarted: "Voting has not started yet.",
   ended: "Voting has ended.",
+  cancelled: "This vote was cancelled: the meeting or election was cancelled or its notice changed.",
   voted: "A vote for this flat or house has already been submitted. It cannot be changed.",
   confirm: "Please review the choices and confirm the final submit.",
   incomplete: "Please choose yes, no or abstain for every point.",
@@ -45,6 +46,7 @@ export async function linkContext(env: Env, token: unknown): Promise<LinkCtx> {
   if (!poll || poll.state !== "open" || !pollOn(env, poll.kind)) throw bad;
   const society = await env.DB.prepare("SELECT * FROM societies WHERE id = ?").bind(poll.society_id).first<SocietyRow>();
   if (!society || society.erased_at) throw bad;
+  if (!(await sourceStands(env, poll))) throw new HttpError(409, VOTE_MSG.cancelled, "cancelled");
   const voted = !!(await env.DB.prepare("SELECT 1 AS x FROM pl_voted WHERE poll_id = ? AND flat_key = ?").bind(poll.id, row.flat_key).first());
   return { poll, society, voter: row, voted };
 }
@@ -132,7 +134,7 @@ export async function submitBallot(env: Env, now: number, c: LinkCtx, token: str
     guardExists(env, VOTE_MSG.badLink, "SELECT 1 FROM pl_voters WHERE poll_id = ? AND flat_key = ? AND link_hash = ?", poll.id, voter.flat_key, await linkHash(token)),
     db.prepare("INSERT INTO pl_voted (poll_id, flat_key) VALUES (?, ?)").bind(poll.id, voter.flat_key),
     ...ballots.map((b) => db.prepare("INSERT INTO pl_ballots (id, poll_id, question_id, weight_milli, sealed) VALUES (?, ?, ?, ?, ?)").bind(b.id, poll.id, b.q, voter.weight_milli, b.sealed)),
-    db.prepare("INSERT INTO pl_pdfs (id, society_id, sealed, expires_at) VALUES (?, ?, ?, ?)").bind(await pdfId(secret), society.id, sealedPdf, now + PDF_LIFE_MS),
+    db.prepare("INSERT INTO pl_pdfs (id, society_id, email, sealed, expires_at) VALUES (?, ?, ?, ?, ?)").bind(await pdfId(secret), society.id, voter.email, sealedPdf, now + PDF_LIFE_MS),
   ];
   try { await commit(env, society.id, stmts, "poll.vote_submitted", { pid: await pseudonym(env, voter.email), role: "voter" }, { poll: poll.id }, now); }
   catch (e) { if (/UNIQUE constraint failed: pl_voted/i.test(String((e as Error)?.message ?? e))) throw new HttpError(409, VOTE_MSG.voted, "already_voted"); throw e; }
@@ -140,19 +142,19 @@ export async function submitBallot(env: Env, now: number, c: LinkCtx, token: str
   let mailed = true;
   try {
     await sendMail(env, voter.email, `Vote received: ${poll.title}`,
-      `${society.name}\n${poll.title}\nFlat or house: ${voter.unit}\n\nThe vote was received. It is secret and cannot be changed. This email does not show the choices.\n\nA copy of the ballot as a PDF, to print, is here for 24 hours:\n${link}\n\nAfter 24 hours it is deleted for good.\n\nTownhall Records`, "ballot-done", now, society.id);
+      `${society.name}\n${poll.title}\nFlat or house: ${voter.unit}\n\nThe vote was received. It is secret and cannot be changed. This email does not show the choices.\n\nWho was allowed to vote, and the result after voting ends:\n${origin}/results/#list=${society.verify_slug}&vote=${poll.id}\n\nA copy of the ballot as a PDF, to print, is here for 24 hours:\n${link}\n\nAfter 24 hours it is deleted for good.\n\nTownhall Records`, "ballot-done", now, society.id);
   } catch { mailed = false; } // the vote is in; the page still shows the link
   return { voted: true, mailed, pdfKey: secret, note: "The vote was received. It is final." };
 }
 
 /** The ballot copy behind a confirmation link, for 24 hours. */
-export async function openPdf(env: Env, now: number, rawSecret: unknown): Promise<{ bytes: Uint8Array; societyId: string }> {
+export async function openPdf(env: Env, now: number, rawSecret: unknown): Promise<{ bytes: Uint8Array; societyId: string; email: string }> {
   const gone = new HttpError(404, VOTE_MSG.pdfGone, "gone");
   const secret = String(rawSecret ?? "");
   if (!/^[0-9a-f]{32}$/.test(secret)) throw gone;
   await purgePdfs(env, now);
-  const row = await env.DB.prepare("SELECT society_id, sealed FROM pl_pdfs WHERE id = ? AND expires_at > ?").bind(await pdfId(secret), now).first<{ society_id: string; sealed: string }>();
+  const row = await env.DB.prepare("SELECT society_id, email, sealed FROM pl_pdfs WHERE id = ? AND expires_at > ?").bind(await pdfId(secret), now).first<{ society_id: string; email: string; sealed: string }>();
   if (!row) throw gone;
   const j = JSON.parse((await aesDecrypt(await pdfKey(env, secret), row.sealed, "ballot-pdf")).trim()) as { pdf: string };
-  return { bytes: fromB64url(j.pdf), societyId: row.society_id };
+  return { bytes: fromB64url(j.pdf), societyId: row.society_id, email: row.email };
 }

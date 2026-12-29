@@ -46,7 +46,7 @@ export function mountPolls(m: PollMount) {
   const byLink = async (r: PollReq, token: unknown) => { await vote.purgePdfs(r.env, r.now); const c = await vote.linkContext(r.env, token); r.actor.email = c.voter.email; r.actor.societyId = c.society.id; return c; };
   route("POST", "/api/ballot/view", async (r) => { const b = await r.body(); return json(await vote.viewBallot(await byLink(r, b.v), r.now), 200, NOINDEX); });
   route("POST", "/api/ballot/submit", async (r) => { const b = await r.body(); const c = await byLink(r, b.v); return json(await vote.submitBallot(r.env, r.now, c, String(b.v), b, r.url.origin), 201, NOINDEX); });
-  route("POST", "/api/ballot/pdf", async (r) => { const x = await vote.openPdf(r.env, r.now, (await r.body()).p); r.actor.societyId = x.societyId; return file(x.bytes, "application/pdf", "ballot.pdf"); });
+  route("POST", "/api/ballot/pdf", async (r) => { const x = await vote.openPdf(r.env, r.now, (await r.body()).p); r.actor.societyId = x.societyId; r.actor.email = x.email; return file(x.bytes, "application/pdf", "ballot.pdf"); });
   route("POST", "/api/ballot/attendance", async (r) => {
     const b = await r.body(); const x = await links.checkIn(r.env, r.now, b.a, b.mark === true);
     r.actor.email = x.email; r.actor.societyId = x.societyId;

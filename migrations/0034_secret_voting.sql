@@ -27,13 +27,14 @@ CREATE TABLE pl_polls (
   opened_by             TEXT,                                            -- private code of the Organizer who opened it
   results_json          TEXT,                                            -- written once, by the software, after voting ends
   results_at            INTEGER,
+  source_version        INTEGER NOT NULL DEFAULT 0,                      -- the meeting notice the agenda came from: a new notice needs a new vote
   created_by            TEXT NOT NULL,
   created_at            INTEGER NOT NULL,
-  UNIQUE (society_id, kind, ref_id),
+  UNIQUE (society_id, kind, ref_id, source_version),
   CHECK (closes_at > opens_at)
 );
 -- once voting is opened nothing about the vote changes; only the result is written, once
-CREATE TRIGGER trg_pl_polls_fixed BEFORE UPDATE OF society_id, kind, ref_id, title, opens_at, closes_at, state, attendance_session_id, majorities_json, pub_id, weight_mode, questions_json, seal_salt, opened_at, opened_by ON pl_polls
+CREATE TRIGGER trg_pl_polls_fixed BEFORE UPDATE OF society_id, kind, ref_id, title, opens_at, closes_at, state, attendance_session_id, majorities_json, pub_id, weight_mode, questions_json, seal_salt, opened_at, opened_by, source_version ON pl_polls
 WHEN OLD.state = 'open'
 BEGIN SELECT RAISE(ABORT, 'guard_failed:Voting has been opened. It cannot be changed.::end'); END;
 CREATE TRIGGER trg_pl_polls_result_once BEFORE UPDATE OF results_json, results_at ON pl_polls
@@ -58,6 +59,7 @@ CREATE TABLE pl_voters (
   weight_milli INTEGER NOT NULL CHECK (weight_milli > 0),
   link_hash    TEXT UNIQUE,                                              -- a hash of the unique ID in the voter's link, never the ID
   sent_at      INTEGER,
+  tried_at     INTEGER,                                                  -- the last attempt to mail the link: those never tried go first
   added_at     INTEGER NOT NULL,
   PRIMARY KEY (poll_id, flat_key)
 );
@@ -80,6 +82,7 @@ CREATE INDEX idx_pl_ballots_poll ON pl_ballots(poll_id, question_id);
 CREATE TABLE pl_pdfs (
   id         TEXT PRIMARY KEY,                                           -- a hash of the key in the voter's link
   society_id TEXT NOT NULL,
+  email      TEXT NOT NULL COLLATE NOCASE,                                -- for the log when the copy is downloaded; the copy itself stays sealed
   sealed     TEXT NOT NULL,
   expires_at INTEGER NOT NULL
 ) WITHOUT ROWID;

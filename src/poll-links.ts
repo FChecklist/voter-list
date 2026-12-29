@@ -12,7 +12,7 @@ import { tzOf } from "./tz";
 import { need, type SocietyRow, type StaffCtx } from "./store";
 import type { Env } from "./db";
 
-const BATCH = 20;
+const BATCH = 10, TRIES = 15;
 const notFound = () => new HttpError(404, "Not found.", "not_found");
 const badLink = () => new HttpError(404, "This link is not valid. Please use the newest link sent to you.", "bad_link");
 const on = (env: Env) => meetingsOn(env) || electionsOn(env);
@@ -32,10 +32,16 @@ async function mailAll(ctx: StaffCtx, kind: "attendance" | "agenda", refId: stri
   const sent = new Set((await env.DB.prepare("SELECT voter_id FROM pl_links WHERE kind = ? AND ref_id = ?").bind(kind, refId).all<{ voter_id: string }>()).results.map((r) => r.voter_id));
   const todo = (await eligibleLines(env, society.id)).filter((l) => !sent.has(l.voterId));
   let n = 0, problem = "";
-  for (const l of todo.slice(0, BATCH)) {
+  let tried = 0;
+  for (const l of todo) {
+    if (n >= BATCH || tried++ >= TRIES) break;
     const token = randomHex(16), m = message(token), email = l.row.email.trim().toLowerCase();
     try { await sendMail(env, email, m.subject, m.body, `${kind}-link`, now, society.id); }
-    catch (e) { problem = e instanceof HttpError ? e.message : "The email could not be sent."; break; }
+    catch (e) {
+      problem = e instanceof HttpError ? e.message : "The email could not be sent.";
+      if (e instanceof HttpError && e.code === "mail_failed") continue; // one address that fails does not hold up the others
+      break;
+    }
     await env.DB.prepare("INSERT OR REPLACE INTO pl_links (link_hash, society_id, kind, ref_id, voter_id, email, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(await linkHash(token), society.id, kind, refId, l.voterId, email, now).run();
     n++;
   }

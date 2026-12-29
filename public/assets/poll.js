@@ -11,6 +11,10 @@
   const fail = (e) => { live.textContent = e.message; };
   const act = (text, fn) => { const b = el("button", { type: "button", class: "btn", on: { click: () => { b.disabled = true; live.textContent = ""; fn().catch(fail).finally(() => { b.disabled = false; }); } } }, text); return b; };
   const field = (label, type, value) => { const i = el("input", { type, value: value || "" }); return { i, row: el("label", null, label, i) }; };
+  // links go out a few at a time; keep asking while more are waiting and the last call still sent some
+  const sendAll = async (call) => { let r = await call(), total = r.sent; while (r.waiting > 0 && r.sent > 0 && !r.problem) { r = await call(); total += r.sent; live.textContent = "Emailing: " + total + " sent, " + r.waiting + " waiting..."; } return { ...r, sent: total }; };
+  const picker = (label, options, value) => { const i = el("select", null, options.map(([v, t]) => el("option", { value: v, selected: v === value }, t))); return { i, row: el("label", null, label, i) }; };
+  const MAJORITIES = [["simple", "Simple majority"], ["two_thirds", "Two thirds"], ["three_quarters", "Three quarters"]];
   const mailed = (r) => "Links emailed now: " + r.sent + ". Still waiting: " + r.waiting + "." + (r.problem ? " " + r.problem : "");
 
   function resultCard(r) {
@@ -18,30 +22,35 @@
       r.questions.map((x) => [el("h3", null, x.title), el("p", null, x.outcome), el("ul", null, x.figures.map((f) => el("li", null, f.label + ": " + (f.votes === undefined ? "" : f.votes + " votes, ") + f.percent + "%")))]));
   }
   async function load() {
-    const { poll } = await api("GET", base + "/polls?kind=" + encodeURIComponent(kind) + "&ref=" + encodeURIComponent(ref), undefined, { fresh: true });
+    const { poll, points } = await api("GET", base + "/polls?kind=" + encodeURIComponent(kind) + "&ref=" + encodeURIComponent(ref), undefined, { fresh: true });
     const parts = [el("h1", null, poll ? poll.title : "Voting")];
     if (!poll || poll.state === "set") {
       const from = field("Voting from (date and time)", "datetime-local", poll && poll.opensAt), to = field("Voting to (date and time)", "datetime-local", poll && poll.closesAt);
-      parts.push(card(el("h2", null, "1. Voting times"), from.row, to.row, act("Save the times", () => api("POST", base + "/polls", { kind, refId: ref, opensAt: from.i.value, closesAt: to.i.value }).then(load))));
+      const sessions = (await api("GET", base + "/attendance/sessions", undefined, { fresh: true })).sessions;
+      const session = picker("Attendance session (only those marked present in it get a voting link)", sessions.map((s) => [s.id, s.title + " | " + s.startsAt.replace("T", " ")]), poll && poll.attendanceSessionId);
+      const majority = points.map((x) => ({ id: x.id, field: picker(x.title, MAJORITIES, x.majority) }));
+      parts.push(card(el("h2", null, "1. Voting times"), from.row, to.row, session.row, majority.length ? [el("h3", null, "Majority needed for each point"), majority.map((x) => x.field.row)] : null,
+        act("Save", () => api("POST", base + "/polls", { kind, refId: ref, opensAt: from.i.value, closesAt: to.i.value, attendanceSessionId: session.i.value, majorities: Object.fromEntries(majority.map((x) => [x.id, x.field.i.value])) }).then(load))));
     }
     if (poll && poll.state === "set") {
       const code = field("Code from the email", "text"); code.i.setAttribute("inputmode", "numeric"); code.i.setAttribute("autocomplete", "one-time-code");
       parts.push(card(el("h2", null, "2. Open voting"), el("p", null, "Only those marked present get a voting link. Once opened, the times cannot be changed."),
         act("Email the code to me", () => api("POST", base + "/polls/" + poll.id + "/code", {}).then(() => { live.textContent = "The code was emailed."; })),
-        code.row, act("Open voting", () => api("POST", base + "/polls/" + poll.id + "/open", { code: code.i.value }).then(async (r) => { await load(); live.textContent = mailed(r); }))));
+        code.row, act("Open voting", () => api("POST", base + "/polls/" + poll.id + "/open", { code: code.i.value }).then(async (r) => { const all = r.waiting > 0 && !r.problem ? await sendAll(() => api("POST", base + "/polls/" + poll.id + "/links", {})) : r; await load(); live.textContent = mailed({ ...all, sent: r.waiting > 0 && !r.problem ? r.sent + all.sent : r.sent }); }))));
     }
     if (poll && poll.state === "open") {
       const unit = field("New link for one flat or house (the old link stops working)", "text");
       parts.push(card(el("h2", null, poll.stateText), el("p", null, "From " + poll.opensAt.replace("T", " ") + " to " + poll.closesAt.replace("T", " ")), el("p", null, "Allowed: " + poll.allowed + ". Emailed: " + poll.mailed + ". Voted: " + poll.voted + ".")));
-      if (!poll.result) parts.push(card(act("Email links to those still waiting", () => api("POST", base + "/polls/" + poll.id + "/links", {}).then(async (r) => { await load(); live.textContent = mailed(r); })), unit.row,
+      if (!poll.result) parts.push(card(act("Email links to those still waiting", () => sendAll(() => api("POST", base + "/polls/" + poll.id + "/links", {})).then(async (r) => { await load(); live.textContent = mailed(r); })), unit.row,
         act("Email a new link", () => api("POST", base + "/polls/" + poll.id + "/links", { unit: unit.i.value }).then((r) => { live.textContent = mailed(r); }))));
       else parts.push(resultCard(poll.result));
     }
+    if (poll && poll.state === "open") parts.push(card(el("p", null, el("a", { href: poll.link }, "Public page: who was allowed to vote, and the result"))));
     if (poll && !poll.result) {
       const att = base + "/attendance/sessions/" + encodeURIComponent(poll.attendanceSessionId);
       const seen = field("Attendance link or ID shown at the venue", "text");
-      parts.push(card(el("h2", null, "Attendance"), act("Email attendance links", () => api("POST", att + "/links", {}).then((r) => { live.textContent = mailed(r); })),
-        kind === "meeting" ? act("Email the agenda", () => api("POST", base + "/meetings/" + encodeURIComponent(ref) + "/agenda-links", {}).then((r) => { live.textContent = mailed(r); })) : null,
+      parts.push(card(el("h2", null, "Attendance"), act("Email attendance links", () => sendAll(() => api("POST", att + "/links", {})).then((r) => { live.textContent = mailed(r); })),
+        kind === "meeting" ? act("Email the agenda", () => sendAll(() => api("POST", base + "/meetings/" + encodeURIComponent(ref) + "/agenda-links", {})).then((r) => { live.textContent = mailed(r); })) : null,
         seen.row, act("Mark present", () => api("POST", att + "/checkin", { code: seen.i.value }).then(() => { seen.i.value = ""; live.textContent = "Marked present."; }))));
     }
     parts.push(card(el("p", null, el("a", { href: base + "/activity.csv" }, "Download the activity log (date, time, transaction, email, IP address)"))));

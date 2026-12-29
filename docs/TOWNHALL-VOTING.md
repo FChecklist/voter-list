@@ -11,13 +11,14 @@ Project TOWNHALL. Change CHG-TOWNHALL-20261229-SECRETVOTING (29 Dec 2026). **Not
 5. Each flat or house that is on the final voter list, may vote and is marked present gets one link, sent to its one authorised voter. Voters marked present later can be sent theirs while voting is open.
 6. The voter chooses (yes, no or abstain for each agenda point; candidates for each post), reviews, passes three checks and submits. It cannot be changed.
 7. A confirmation email goes without the choices, with a link to a PDF of the ballot. The link works for 24 hours.
-8. The list of who was allowed to vote is at `/api/v/<link>/polls/<id>`. After voting ends the software adds up the ballots and publishes the result there.
+8. The list of who was allowed to vote, and after voting ends the result, are on the public page `/results/` (linked in each voting email). The software adds up the ballots.
 
 ## How the vote stays secret
 
 - One table records which flat has voted. Another holds the ballots: a random ID, the question, a weight and the sealed choice. They share no column that leads from a flat to a ballot, and ballots carry no time.
 - Nothing is added up before voting ends.
-- With fewer than 3 votes no figure is published. With unequal weights only shares are published.
+- With fewer than 3 votes no figure is published. With unequal weights, if too few of the flats that voted share a weight, only the outcome is published. Someone with direct access to the database and the server secret could still read a ballot whose weight belongs to one flat only.
+- A vote is cancelled when its meeting or election is cancelled or its notice changes.
 - The PDF is sealed with a key that exists only in the voter's link. It carries no name, flat or email ID.
 
 ## The log

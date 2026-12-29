@@ -34,7 +34,7 @@
     const name = "q-" + q.id;
     const row = (value, label, checked, change) => el("label", { class: "row" }, el("input", { type: "radio", name, value, checked, on: { change } }), el("span", null, label));
     if (q.type === "yna") {
-      return el("fieldset", { class: "card" }, el("legend", null, q.title), ["yes", "no", "abstain"].map((v) => row(v, v === "yes" ? "Yes" : v === "no" ? "No" : "Abstain", answers[q.id] === v, () => { answers[q.id] = v; })));
+      return el("fieldset", { class: "card" }, el("legend", null, q.title + (q.majority === "two_thirds" ? " (two thirds needed)" : q.majority === "three_quarters" ? " (three quarters needed)" : "")), ["yes", "no", "abstain"].map((v) => row(v, v === "yes" ? "Yes" : v === "no" ? "No" : "Abstain", answers[q.id] === v, () => { answers[q.id] = v; })));
     }
     const box = el("fieldset", { class: "card" }, el("legend", null, q.title), el("p", { class: "muted" }, "Choose up to " + q.max + "."));
     const buttons = [];
