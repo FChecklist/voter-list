@@ -21,6 +21,22 @@
     return card(el("h2", null, "Result"), el("p", null, r.voted + " of " + r.allowed + " allowed voted. " + r.note),
       r.questions.map((x) => [el("h3", null, x.title), el("p", null, x.outcome), el("ul", null, x.figures.map((f) => el("li", null, f.label + ": " + (f.votes === undefined ? "" : f.votes + " votes, ") + f.percent + "%")))]));
   }
+  // before voting opens: who is present, who votes for each home and with what weight
+  async function homesCard(poll) {
+    const url = base + "/polls/" + poll.id + "/homes";
+    const att = base + "/attendance/sessions/" + encodeURIComponent(poll.attendanceSessionId);
+    const data = await api("GET", url, undefined, { fresh: true });
+    const box = card(el("h2", null, "Homes: attendance, who votes, weight"), el("p", null, "Without a choice, the authorized voter marked present first votes. A proxy votes on this record. Changes stop when voting opens."));
+    for (const h of data.homes) {
+      const who = picker("Who votes", [["first", "First marked present"], ...h.voters.map((v) => ["voter:" + v.email, v.name + " (" + v.email + ")"]), ["proxy", "A proxy"], ["none", "Nobody"]], h.choice === "voter" ? "voter:" + h.chosen : h.choice);
+      const name = field("Proxy name", "text"), mail = field("Proxy email", "email", h.choice === "proxy" ? h.chosen : ""), weight = field("Weight", "number", String(h.weight));
+      const people = h.voters.map((v) => el("p", { class: "row" }, el("span", null, v.name + ": " + (v.present ? "present" : "not marked")),
+        v.present ? act("Take the mark off", () => api("POST", att + "/unmark", { voterId: v.voterId, reason: "Corrected by the Organizer" }).then(load)) : act("Mark present", () => api("POST", att + "/mark", { voterId: v.voterId }).then(load))));
+      box.append(el("fieldset", { class: "card" }, el("legend", null, "Home " + h.unit), people, who.row, name.row, mail.row, weight.row,
+        act("Save for this home", () => { const x = who.i.value; return api("PUT", url, { unit: h.unit, choice: x.startsWith("voter:") ? "voter" : x, email: x.startsWith("voter:") ? x.slice(6) : mail.i.value, name: name.i.value, weight: Number(weight.i.value) === h.weight && h.choice === "first" ? "" : weight.i.value }).then(() => { live.textContent = "Saved for home " + h.unit + "."; }); })));
+    }
+    return box;
+  }
   async function load() {
     const { poll, points, linkedSessionId } = await api("GET", base + "/polls?kind=" + encodeURIComponent(kind) + "&ref=" + encodeURIComponent(ref), undefined, { fresh: true });
     const parts = [el("h1", null, poll ? poll.title : "Voting")];
@@ -40,11 +56,12 @@
     }
     if (poll && poll.state === "open") {
       const unit = field("New link for one home (the old link stops working)", "text");
-      parts.push(card(el("h2", null, poll.stateText), el("p", null, "From " + poll.opensAt.replace("T", " ") + " to " + poll.closesAt.replace("T", " ")), el("p", null, "Allowed: " + poll.allowed + ". Emailed: " + poll.mailed + ". Voted: " + poll.voted + ".")));
+      parts.push(card(el("h2", null, poll.stateText), el("p", null, "From " + poll.opensAt.replace("T", " ") + " to " + poll.closesAt.replace("T", " ")), el("p", null, "Allowed: " + poll.allowed + ". Voting links sent: " + poll.mailed + ", waiting: " + poll.waiting + ". Voted: " + poll.voted + ". Attendance emails sent: " + poll.links.attendance + ".")));
       if (!poll.result) parts.push(card(act("Email links to those still waiting", () => sendAll(() => api("POST", base + "/polls/" + poll.id + "/links", {})).then(async (r) => { await load(); live.textContent = mailed(r); })), unit.row,
         act("Email a new link", () => api("POST", base + "/polls/" + poll.id + "/links", { unit: unit.i.value }).then((r) => { live.textContent = mailed(r); }))));
       else parts.push(resultCard(poll.result));
     }
+    if (poll && poll.state === "set") parts.push(await homesCard(poll));
     if (poll && poll.state === "open") parts.push(card(el("p", null, el("a", { href: poll.link }, "Public page: who was allowed to vote, and the result"))));
     if (poll && !poll.result) {
       const att = base + "/attendance/sessions/" + encodeURIComponent(poll.attendanceSessionId);

@@ -88,8 +88,7 @@
       const a = await api("POST", "/api/ballot/attendance", { a: id });
       const body = card(el("p", null, a.title + " | " + a.startsAt + (a.place ? " | " + a.place : "")));
       if (a.present) body.append(el("p", null, el("strong", null, "You are marked present.")));
-      else if (a.online) body.append(button("Mark me present", () => api("POST", "/api/ballot/attendance", { a: id, mark: true }).then(() => start()).catch(fail)));
-      else body.append(el("p", null, "Show this page, or the email, to the list team at the venue."), el("p", null, "Attendance ID: ", el("code", null, id)));
+      else body.append(el("p", null, "The Organizer or the team marks attendance. Show them this page, or the email."), el("p", null, "Attendance ID: ", el("code", null, id)));
       show(el("h1", null, "Attendance"), body); return;
     }
     if (kind === "g") {

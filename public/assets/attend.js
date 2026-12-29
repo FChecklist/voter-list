@@ -73,7 +73,7 @@
     const many = S.me.rows.length > 1;
     const which = many ? el("select", { id: "w" + s.id, "aria-label": "Unit / House / Member ID" }, S.me.rows.map((r) => el("option", { value: r.voterId }, r.unit))) : null;
     const body = [el("h3", {}, s.title), el("p", { class: "small" }, window.VL.localTime(s.startsAt), s.place ? " | " + s.place : "", " | ", s.modeText)];
-    if (s.mode !== "online") return el("section", { class: "card" }, body, el("p", { class: "note" }, "This session is not online. Please ask the Organizer or a co-organizer to mark present."));
+    if (s.mode !== "online" || s.selfMark !== true) return el("section", { class: "card" }, body, el("p", { class: "note" }, "Attendance is marked by the Organizer or the team. Please ask them to mark present."));
     const btn = el("button", { class: "btn brass big", type: "button" }, "Mark present");
     btn.addEventListener("click", () => window.VL.busy(btn, async () => {
       err.clear();

@@ -1,6 +1,8 @@
 // Attendance Management (first chunk): a session for a list, one mark per voter per session, and a public count with no personal data.
 // The list is either a Voter List, or a list made from an uploaded Excel sheet (purpose 'attendance_upload'). Both are `societies` rows with `voters`,
 // so masking, roles and the signed audit trail are exactly those of the Voter List.
+import { logActivity } from "./activity";
+import { selfMarkAllowed, TEAM_MARKS } from "./voting-rule";
 import { noteFirstMark } from "./first-voter";
 import { isZoneName, offsetAt, tzOf, usWhen, type Tz } from "./tz";
 import { ERR, badCountry, COUNTRY_TZ, MODE_WORDS, ROSTER_WHY, UPLOAD_ERRORS, rightsRefusal } from "./error-messages";
@@ -158,6 +160,7 @@ export async function markByTeam(ctx: StaffCtx, sessionId: string, voterId: unkn
 
 /** A voter who signed in with the code sent to their email address marks themselves, only in an online session. */
 export async function markSelf(env: Env, now: number, society: SocietyRow, email: string, sessionId: string, voterId?: unknown) {
+  if (!selfMarkAllowed(env)) throw new HttpError(403, TEAM_MARKS, "team_marks");
   notErased(society);
   const s = await sessionOf(env, society.id, sessionId);
   if (s.mode !== "online") throw new HttpError(403, ERR.notOnline, "not_online");
@@ -170,6 +173,27 @@ export async function markSelf(env: Env, now: number, society: SocietyRow, email
   if (!line) throw new HttpError(400, ERR.whichOne, "which_one");
   const r = await mark(env, society, s, line.voterId, "email", email, "voter", now);
   return { ...r, counts: await counts(env, society, sessionId) };
+}
+
+/** The Organizer takes a mark off again, before voting is opened. Who did it, when and why stays in the log and the signed trail. */
+export async function unmark(ctx: StaffCtx, sessionId: string, voterId: unknown, rawReason: unknown) {
+  if (ctx.env.MEETINGS_ENABLED !== "1" && ctx.env.ELECTIONS_ENABLED !== "1") throw new HttpError(404, "Not found.", "not_found");
+  if (ctx.role !== "organizer") throw new HttpError(403, "Only the Organizer can do this.", "forbidden");
+  notErased(ctx.society);
+  const s = await sessionOf(ctx.env, ctx.society.id, sessionId);
+  if (s.status !== "open") throw new HttpError(409, ERR.closed, "closed");
+  const reason = String(rawReason ?? "").trim().slice(0, 200); if (reason.length < 3) throw new HttpError(400, "Please write why the mark is taken off.", "reason");
+  if (await ctx.env.DB.prepare("SELECT 1 AS x FROM pl_polls WHERE society_id = ? AND attendance_session_id = ? AND state = 'open'").bind(ctx.society.id, s.id).first()) throw new HttpError(409, "Voting has been opened on this attendance. A mark can no longer be taken off.", "opened");
+  const vid = String(voterId ?? "").slice(0, 60);
+  const v = await ctx.env.DB.prepare("SELECT v.email, v.unit FROM att_marks m JOIN voters v ON v.society_id = m.society_id AND v.id = m.voter_id WHERE m.session_id = ? AND m.voter_id = ? AND m.society_id = ?").bind(s.id, vid, ctx.society.id).first<{ email: string; unit: string }>();
+  if (!v) throw new HttpError(404, "That person is not marked present.", "not_found");
+  await commit(ctx.env, ctx.society.id, [
+    ctx.env.DB.prepare("INSERT OR IGNORE INTO att_purge (society_id, voter_id) VALUES (?, ?)").bind(ctx.society.id, vid), // the marker that lets the database take one mark off, set and cleared in this same batch
+    ctx.env.DB.prepare("DELETE FROM att_marks WHERE session_id = ? AND voter_id = ? AND society_id = ?").bind(s.id, vid, ctx.society.id),
+    ctx.env.DB.prepare("DELETE FROM att_purge WHERE society_id = ? AND voter_id = ?").bind(ctx.society.id, vid),
+  ], "attendance.unmarked", await staffActor(ctx.env, ctx.email, ctx.role), { session: s.id, voter: await pseudonym(ctx.env, idOf(v.email) + "|" + vid), reasonGiven: 1 }, ctx.now);
+  await logActivity(ctx.env, { ts: ctx.now, societyId: ctx.society.id, email: ctx.email, ip: ctx.env.requestIp, action: `Attendance mark taken off by ${ctx.email}: ${v.email}, home ${v.unit}. Reason: ${reason}` });
+  return { ok: true, present: false };
 }
 
 export async function closeSession(ctx: StaffCtx, sessionId: string) {

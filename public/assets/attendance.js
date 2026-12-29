@@ -150,7 +150,7 @@
     return el("form", { on: { submit: async (e) => { e.preventDefault(); err.clear(); await window.VL.busy(btn, async () => { try { await api("POST", base(), { title: title.value, startsAt: at.value, place: place.value, mode: mode.value }); toast("Session created."); await loadSessions(); } catch (x) { err.show(x.message); } }); } } },
       el("h3", {}, "New session"), el("label", { for: "st" }, "Title"), title, el("label", { for: "sa" }, "Date and time"), at, el("label", { for: "sp" }, "Place"), place,
       el("label", { for: "sm" }, "How people are checked"), mode,
-      el("p", { class: "tiny muted" }, "In an online session, voters mark themselves present after they sign in. In an in person or offline session, the Organizer or a co-organizer marks them."), err, el("div", { class: "row" }, btn));
+      el("p", { class: "tiny muted" }, "The Organizer or a co-organizer marks who is present, in every kind of session."), err, el("div", { class: "row" }, btn));
   }
 
   function markBody() {

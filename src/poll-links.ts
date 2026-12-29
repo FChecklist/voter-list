@@ -2,7 +2,7 @@
 // Part of the meeting and election products: dark until MEETINGS_ENABLED or ELECTIONS_ENABLED is "1".
 import { HttpError, rateLimit, sendMail } from "./auth";
 import { commit, staffActor } from "./audit";
-import { eligibleLines, markByTeam, markSelf } from "./attendance";
+import { eligibleLines, markByTeam } from "./attendance";
 import { randomHex } from "./vendor/crypto";
 import { itemsOf, meetingOf, meetingsOn } from "./meeting-core";
 import { electionsOn } from "./elections";
@@ -12,7 +12,7 @@ import { tzOf } from "./tz";
 import { need, type SocietyRow, type StaffCtx } from "./store";
 import type { Env } from "./db";
 
-const BATCH = 10, TRIES = 15;
+const BATCH = 4, TRIES = 6, CLAIM_MS = 60_000;
 const notFound = () => new HttpError(404, "Not found.", "not_found");
 const badLink = () => new HttpError(404, "This link is not valid. Please use the newest link sent to you.", "bad_link");
 const on = (env: Env) => meetingsOn(env) || electionsOn(env);
@@ -29,7 +29,7 @@ const sessionOf = async (env: Env, sid: string, id: string): Promise<Sess> => {
 async function mailAll(ctx: StaffCtx, kind: "attendance" | "agenda", refId: string, message: (token: string) => { subject: string; body: string }) {
   const { env, society, now } = ctx;
   if (society.erased_at) throw new HttpError(410, "This list's personal data has been erased.", "erased");
-  const sent = new Set((await env.DB.prepare("SELECT voter_id FROM pl_links WHERE kind = ? AND ref_id = ?").bind(kind, refId).all<{ voter_id: string }>()).results.map((r) => r.voter_id));
+  const sent = new Set((await env.DB.prepare("SELECT voter_id FROM pl_links WHERE kind = ? AND ref_id = ? AND sent_at > 0").bind(kind, refId).all<{ voter_id: string }>()).results.map((r) => r.voter_id));
   // addresses that failed before go last, so they never hold up the rest
   const failed = new Set((await env.DB.prepare("SELECT lower(to_addr) AS e FROM mail_outbox WHERE kind = ? AND status = 'failed'").bind(`${kind}-link`).all<{ e: string }>()).results.map((r) => r.e));
   const todo = (await eligibleLines(env, society.id)).filter((l) => !sent.has(l.voterId)).sort((a, b) => Number(failed.has(a.row.email.trim().toLowerCase())) - Number(failed.has(b.row.email.trim().toLowerCase())));
@@ -38,13 +38,18 @@ async function mailAll(ctx: StaffCtx, kind: "attendance" | "agenda", refId: stri
   for (const l of todo) {
     if (n >= BATCH || tried++ >= TRIES) break;
     const token = randomHex(16), m = message(token), email = l.row.email.trim().toLowerCase();
+    // the person is claimed before the mail goes, so two presses at the same moment mail nobody twice (a claim is stored as a negative time)
+    const claim = await env.DB.prepare("INSERT INTO pl_links (link_hash, society_id, kind, ref_id, voter_id, email, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(kind, ref_id, voter_id) DO UPDATE SET link_hash = excluded.link_hash, sent_at = excluded.sent_at WHERE pl_links.sent_at < 0 AND pl_links.sent_at >= ?")
+      .bind(await linkHash(token), society.id, kind, refId, l.voterId, email, -now, -(now - CLAIM_MS)).run();
+    if (!claim.meta?.changes) continue;
     try { await sendMail(env, email, m.subject, m.body, `${kind}-link`, now, society.id); }
     catch (e) {
+      await env.DB.prepare("DELETE FROM pl_links WHERE kind = ? AND ref_id = ? AND voter_id = ? AND sent_at < 0").bind(kind, refId, l.voterId).run();
       problem = e instanceof HttpError ? e.message : "The email could not be sent.";
       if (e instanceof HttpError && e.code === "mail_failed") continue; // one address that fails does not hold up the others
       break;
     }
-    await env.DB.prepare("INSERT OR REPLACE INTO pl_links (link_hash, society_id, kind, ref_id, voter_id, email, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(await linkHash(token), society.id, kind, refId, l.voterId, email, now).run();
+    await env.DB.prepare("UPDATE pl_links SET sent_at = ? WHERE kind = ? AND ref_id = ? AND voter_id = ?").bind(now, kind, refId, l.voterId).run();
     n++;
   }
   await commit(env, society.id, [], `${kind}.links_sent`, await staffActor(env, ctx.email, ctx.role), { ref: refId, sent: n }, now);
@@ -59,7 +64,7 @@ export async function sendAttendanceLinks(ctx: StaffCtx, sessionId: string, orig
   await rateLimit(ctx.env, `att-links:${s.id}`, 40, 3_600_000, ctx.now);
   return mailAll(ctx, "attendance", s.id, (token) => ({
     subject: `Attendance: ${s.title}`,
-    body: `${ctx.society.name}\n${s.title}\n${when(s.starts_at, ctx.society)}${s.place ? `, ${s.place}` : ""}\n\n${s.mode === "online" ? "To mark yourself present, open the personal link from 15 minutes before the start" : "Show the personal link to the list team at the venue; they will mark you present"}:\n${origin}/ballot/#a=${token}\n\nOnly those marked present get a voting link.\n\nTownhall Records`,
+    body: `${ctx.society.name}\n${s.title}\n${when(s.starts_at, ctx.society)}${s.place ? `, ${s.place}` : ""}\n\nThe Organizer or the team marks attendance. Show them this personal link, or give them the ID in it:\n${origin}/ballot/#a=${token}\n\nOnly those marked present get a voting link.\n\nTownhall Records`,
   }));
 }
 
@@ -87,15 +92,12 @@ async function linkOf(env: Env, kind: "attendance" | "agenda", token: unknown): 
   return { link, society };
 }
 
-/** The attendance link. For an online session it marks the voter present (in the usual time window). For a session at a venue the team marks the person, so the page only says so. */
-export async function checkIn(env: Env, now: number, token: unknown, mark: boolean) {
+/** The attendance link shows the voter the ID the team needs. It marks nobody: only the Organizer and the team mark attendance. */
+export async function checkIn(env: Env, token: unknown) {
   const { link, society } = await linkOf(env, "attendance", token);
   const s = await sessionOf(env, society.id, link.ref_id);
   const present = !!(await env.DB.prepare("SELECT 1 AS x FROM att_marks WHERE session_id = ? AND voter_id = ?").bind(s.id, link.voter_id).first());
-  const head = { society: society.name, title: s.title, startsAt: when(s.starts_at, society), place: s.place, online: s.mode === "online", email: link.email, societyId: society.id };
-  if (present || !mark || s.mode !== "online") return { ...head, present };
-  await markSelf(env, now, society, link.email, s.id, link.voter_id);
-  return { ...head, present: true };
+  return { society: society.name, title: s.title, startsAt: when(s.starts_at, society), place: s.place, online: s.mode === "online", present, email: link.email, societyId: society.id };
 }
 
 /** The team marks the person whose attendance link (or the ID in it) is shown at the venue. */

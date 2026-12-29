@@ -3,6 +3,7 @@
 //   Holder of an emailed link:    /api/ballot/...   (the unique ID in the link is the proof; it travels in the request body, never in the address)
 //   Anyone with the list's link:  /api/v/:slug/polls/:pid  (who was allowed to vote, and the result once voting has ended)
 import * as links from "./poll-links";
+import { unmark } from "./attendance";
 import * as polls from "./polls";
 import * as vote from "./poll-vote";
 import { activityOf } from "./activity";
@@ -38,6 +39,9 @@ export function mountPolls(m: PollMount) {
   route("POST", `${L}/polls/:pid/code`, async (r) => { const c = await staff(r); await r.body(); return json(await polls.sendOpenCode(c, r.params.pid!)); });
   route("POST", `${L}/polls/:pid/open`, async (r) => { const c = await staff(r); return json(await polls.openPoll(c, r.params.pid!, await r.body(), r.url.origin)); });
   route("POST", `${L}/polls/:pid/links`, async (r) => { const c = await staff(r); return json(await polls.sendLinks(c, r.params.pid!, await r.body(), r.url.origin)); });
+  route("POST", `${L}/attendance/sessions/:aid/unmark`, async (r) => { const c = await staff(r); const b = await r.body(); return json(await unmark(c, r.params.aid!, b.voterId, b.reason)); });
+  route("GET", `${L}/polls/:pid/homes`, async (r) => json(await polls.listHomes(await staff(r), r.params.pid!)));
+  route("PUT", `${L}/polls/:pid/homes`, async (r) => { const c = await staff(r); return json(await polls.setHome(c, r.params.pid!, await r.body())); });
   route("POST", `${L}/attendance/sessions/:aid/links`, async (r) => { const c = await staff(r); await r.body(); return json(await links.sendAttendanceLinks(c, r.params.aid!, r.url.origin)); });
   route("POST", `${L}/attendance/sessions/:aid/checkin`, async (r) => { const c = await staff(r); return json(await links.checkInByTeam(c, r.params.aid!, (await r.body()).code)); });
   route("POST", `${L}/meetings/:mid/agenda-links`, async (r) => { const c = await meetingStaff(r); await r.body(); return json(await links.sendAgendaLinks(c, r.params.mid!, r.url.origin)); });
@@ -60,7 +64,7 @@ export function mountPolls(m: PollMount) {
     return file(x.bytes, "application/pdf", "ballot.pdf");
   });
   route("POST", "/api/ballot/attendance", async (r) => {
-    const b = await r.body(); const x = await links.checkIn(r.env, r.now, b.a, b.mark === true);
+    const x = await links.checkIn(r.env, (await r.body()).a);
     r.actor.email = x.email; r.actor.societyId = x.societyId;
     const { email: _e, societyId: _s, ...shown } = x;
     return json(shown, 200, NOINDEX);

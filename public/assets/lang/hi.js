@@ -408,7 +408,7 @@
     "Session created.": "सत्र बन गया।",
     "New session": "नया सत्र",
     "How people are checked": "लोगों की जाँच कैसे होगी",
-    "In an online session, voters mark themselves present after they sign in. In an in person or offline session, the Organizer or a co-organizer marks them.": "ऑनलाइन सत्र में मतदाता साइन इन करके खुद को उपस्थित दर्ज करते हैं। सामने या ऑफ़लाइन सत्र में आयोजक या सह-आयोजक उन्हें दर्ज करता है।",
+    "The Organizer or a co-organizer marks who is present, in every kind of session.": "हर प्रकार के सत्र में उपस्थिति आयोजक या सह-आयोजक दर्ज करते हैं।",
     "Unit / House / Member ID or Name": "फ़्लैट / मकान / सदस्य आईडी या नाम",
     "Find a person": "व्यक्ति खोजिए",
     "Find": "खोजें",

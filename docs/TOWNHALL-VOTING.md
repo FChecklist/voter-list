@@ -5,7 +5,7 @@ Project TOWNHALL. Change CHG-TOWNHALL-20261229-SECRETVOTING (29 Dec 2026). **Not
 ## The steps
 
 1. Every voter has an email ID. A record cannot be stored, approved or published without one.
-2. Attendance: the team emails each voter their own attendance link. For an online session the voter marks themselves present. At a venue the team marks them, by name or by the ID in their link.
+2. Attendance: only the Organizer and the team the Organizer authorizes mark it, for online meetings too. Each voter can be emailed a link with an ID the team reads. The Organizer can take a mark off again until voting is opened.
 3. The Organizer opens `/poll/` from the meeting or election and sets **voting from** and **voting to** (date and time). There is no other time limit.
 4. The Organizer asks for a code by email and types it. Voting is now open and cannot be changed.
 5. Each home that is on the final voter list, may vote and is marked present gets one link. Where a home has more than one authorized voter, the one whose attendance is marked first gets it and the others cannot vote; the log and the signed trail record who was marked, when, by whom and who was left out. Voters marked present later can be sent theirs while voting is open.
@@ -17,9 +17,19 @@ Project TOWNHALL. Change CHG-TOWNHALL-20261229-SECRETVOTING (29 Dec 2026). **Not
 
 - One table records which flat has voted. Another holds the ballots: a random ID, the question, a weight and the sealed choice. They share no column that leads from a flat to a ballot, and ballots carry no time.
 - Nothing is added up before voting ends.
-- Figures are published however few vote, so with very few votes, or when all vote the same way, the totals can show how a home voted. With unequal weights and 3 or more votes, if too few of the homes that voted share a weight, only the outcome is published. Someone with direct access to the database and the server secret could still read a ballot whose weight belongs to one flat only.
+- Figures are published however few vote, so with very few votes, or when all vote the same way, the totals can show how a home voted. With unequal weights, percentages are published even where only one home has a weight. Someone with direct access to the database and the server secret could still read a ballot whose weight belongs to one flat only.
 - A vote is cancelled when its meeting or election is cancelled or its notice changes.
 - The PDF is sealed with a key that exists only in the voter's link. It carries no name, flat or email ID.
+
+## What the Organizer decides, before voting opens
+
+Who is a voter (approve, add, remove, authorize on the voter list), the weight of each home (on the list, or for one vote on `/poll/`), proxies (who votes for which home), who votes (first marked present unless chosen otherwise, a named voter, a proxy, or nobody) and who is present (mark, or take the mark off). Each change is logged.
+
+What the software does when the Organizer has not decided: a home with one person has that person authorized; a home with no weight counts 1; the voting rule and dues check the Organizer chose leave people out; among several authorized voters the first marked present votes; a meeting needs the quorum the Organizer set.
+
+## The free plan
+
+Voting links, attendance emails and agenda emails go out 4 at a time; the page shows what is sent and what is waiting, and nobody is mailed twice. With the default daily allowance (80 emails, 60 for voters) 30 voting links go a day, with room for their confirmations and sign-in codes: a vote open one day fits about 30 homes, and each further day of voting adds about 30. Attendance and agenda emails go at most 15 a day each and are not needed, because the team marks attendance.
 
 ## The log
 
@@ -35,11 +45,11 @@ The named open vote, the typed show of hands, code sign-in ballots, paper ballot
 2. Set the daily email allowance high enough: each allowed voter needs an attendance email, a voting link and a confirmation.
 3. Set the switch for the product.
 
-A ballot copy is deleted on the first ballot request or daily housekeeping after its 24 hours; it cannot be opened after 24 hours in any case.
+A ballot copy cannot be opened after 24 hours. It is deleted by the timer in `cron/ballot-purge` once that is created (a free scheduled Worker bound to the same database), and until then on the next ballot request or daily housekeeping.
 
 ## Not built
 
-- Proxy votes are not carried into voting by link.
+- The proxy register (forms lodged by voters) is not read by link voting: the Organizer records who votes for which home.
 - A meeting result from a link vote is published at its own address; it is not yet copied into the minutes.
 - The PDF prints Latin letters only.
 - Pay-the-difference charging.

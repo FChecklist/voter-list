@@ -64,6 +64,25 @@ CREATE TABLE pl_voters (
   PRIMARY KEY (poll_id, flat_key)
 );
 
+-- the Organizer's own decision for one home in one vote, made before voting is opened: who votes (the first marked present, a named voter, a proxy, or nobody) and, if wished, the weight
+CREATE TABLE pl_choices (
+  poll_id      TEXT NOT NULL REFERENCES pl_polls(id),
+  flat_key     TEXT NOT NULL,
+  unit         TEXT NOT NULL,
+  kind         TEXT NOT NULL CHECK (kind IN ('first', 'voter', 'proxy', 'none')),
+  name         TEXT NOT NULL DEFAULT '',
+  email        TEXT NOT NULL DEFAULT '' COLLATE NOCASE,
+  weight_milli INTEGER CHECK (weight_milli IS NULL OR weight_milli > 0),
+  set_by       TEXT NOT NULL,
+  set_at       INTEGER NOT NULL,
+  PRIMARY KEY (poll_id, flat_key),
+  CHECK (kind NOT IN ('voter', 'proxy') OR email LIKE '%_@_%._%')
+);
+CREATE TRIGGER trg_pl_choices_open_i BEFORE INSERT ON pl_choices WHEN (SELECT state FROM pl_polls WHERE id = NEW.poll_id) <> 'set'
+BEGIN SELECT RAISE(ABORT, 'guard_failed:Voting has been opened. It cannot be changed.::end'); END;
+CREATE TRIGGER trg_pl_choices_open_u BEFORE UPDATE ON pl_choices WHEN (SELECT state FROM pl_polls WHERE id = OLD.poll_id) <> 'set'
+BEGIN SELECT RAISE(ABORT, 'guard_failed:Voting has been opened. It cannot be changed.::end'); END;
+
 CREATE TABLE pl_voted (
   poll_id  TEXT NOT NULL REFERENCES pl_polls(id),
   flat_key TEXT NOT NULL,

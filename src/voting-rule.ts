@@ -5,6 +5,10 @@ import { HttpError } from "./auth";
 import type { Env } from "./db";
 
 export const LEGACY_MESSAGE = "Voting is now secret and by the link emailed to each voter who is marked present. The software adds up and publishes the result after voting ends.";
+/** The owner's rule (29 Dec 2026): only the Organizer and the team the Organizer authorizes mark attendance, for online meetings too. Self marking stays reachable only for its old tests. */
+export const selfMarkAllowed = (env: Env): boolean => env.TEST_MODE === "1" && env.LEGACY_VOTING === "1";
+export const TEAM_MARKS = "Attendance is marked by the Organizer or the team. Please ask them.";
+
 export function refuseLegacyVoting(env: Env): void {
   if (env.TEST_MODE === "1" && env.LEGACY_VOTING === "1") return;
   throw new HttpError(409, LEGACY_MESSAGE, "secret_link_only");
