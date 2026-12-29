@@ -2,6 +2,11 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## Unreleased - 29 Dec 2026 (legal wording; not deployed)
+
+- Legal pages say they were drafted with AI and reviewed by the management of IT Services by Rajat Agarwal. Wording only; no price, setting, database or behaviour change.
+- The Terms and privacy wording state that voter records are kept always, with no end date.
+
 ## Unreleased - 2026-12-28 (owner payment test; not deployed)
 
 - CHG-TOWNHALL-20261228-PAYTEST: a temporary owner-only page at `/paytest/` with a Rs 1 and a US$ 1 test each for the Voter List, meeting attendance and election attendance, through Moneypenny and IT Services. It does nothing unless `PAYTEST_ENABLED` is `1`; only the signed-in `PAYTEST_OWNER_EMAIL` may run it. Settings (names only): `PAYTEST_ENABLED`, `PAYTEST_OWNER_EMAIL`, `MNP_URL`, `MNP_KEY`, `MNP_SECRET`. No price, order or list of the product changes.
