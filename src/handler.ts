@@ -56,7 +56,7 @@ async function staffSession(r: Req): Promise<Session> {
   return s;
 }
 // Attendance routes and the signed audit trail accept both kinds of list; every other staff route is for a Voter List only and answers 404 for a roster upload list
-const staffAny = async (r: Req): Promise<StaffCtx> => { const c = await staffCtx(r.env, r.now, (await staffSession(r)).email, r.params.sid!); r.actor.societyId = c.society.id; r.env.requestSociety = c.society.id; return c; }; // a change is logged under a list only for a member of its team
+const staffAny = async (r: Req): Promise<StaffCtx> => { const c = await staffCtx(r.env, r.now, (await staffSession(r)).email, r.params.sid!); if (!c.society.erased_at) { r.actor.societyId = c.society.id; r.env.requestSociety = c.society.id; } return c; }; // a change is logged under a list only for a member of its team
 const staff = async (r: Req): Promise<StaffCtx> => { const c = await staffAny(r); if (c.society.purpose !== "voter_list") throw new HttpError(404, "Not found.", "not_found"); return c; };
 // a link of a list made only for attendance (from an uploaded Excel sheet) opens attendance and sign-in, nothing of the Voter List
 const anySlug = async (r: Req) => { const s = await societyBySlug(r.env, r.params.slug!); if (!s) throw new HttpError(404, "This link is not valid.", "not_found"); r.env.requestSociety = s.id; return s; };
@@ -162,7 +162,7 @@ route("POST", "/api/v/:slug/attendance/:aid/here", async (r) => {
 route("GET", "/api/attendance/template.xlsx", async () => file(buildTemplateXlsx({ rows: 300, title: "Attendance list template" }), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "attendance-list-template.xlsx"));
 route("GET", "/api/attendance/template.csv", async () => file(TEMPLATE_CSV, "text/csv; charset=utf-8", "attendance-list-template.csv"));
 route("GET", "/api/attendance/lists", async (r) => json(await attendance.myLists(r.env, (await staffSession(r)).email)));
-route("POST", "/api/attendance/rosters", async (r) => { const s = await staffSession(r); const x = await attendance.uploadRoster(r.env, r.now, s.email, (await r.body()) as attendance.RosterInput); return json(x, x.dryRun ? 200 : 201); });
+route("POST", "/api/attendance/rosters", async (r) => { const s = await staffSession(r); const x = await attendance.uploadRoster(r.env, r.now, s.email, (await r.body()) as attendance.RosterInput); if ("list" in x && x.list) r.actor.societyId = x.list.id; return json(x, x.dryRun ? 200 : 201); });
 route("GET", "/api/attendance/rosters", async (r) => { const s = await staffSession(r); return json({ lists: (await r.env.DB.prepare("SELECT s.id, s.name, s.verify_slug FROM memberships m JOIN societies s ON s.id = m.society_id WHERE m.email = ? AND m.status = 'active' AND s.purpose = 'attendance_upload' ORDER BY s.created_at DESC LIMIT 200").bind(s.email).all<{ id: string; name: string; verify_slug: string }>()).results.map((x) => ({ id: x.id, name: x.name, link: `/v/${x.verify_slug}` })) }); });
 
 // ------------------------------------------------------------------------------------------------------------------ the Organizer's and Hosts' page
@@ -206,7 +206,7 @@ route("DELETE", "/api/lists/:sid/team/:email", async (r) => json(await lists.rem
 // meetings (dark unless MEETINGS_ENABLED is "1"): the addresses are in meeting-routes.ts
 mountMeetings({ route, json, file, staff, voter, slug: slugList, publicCache: PUBLIC_CACHE });
 // secret voting by emailed link, and the activity log (the addresses are in poll-routes.ts)
-mountPolls({ route, json, file, staff, slug: slugList });
+mountPolls({ route, json, file, staff, anyList: staffAny, slug: slugList });
 
 // attendance sessions (Voter List or uploaded list): create, list, open, mark present, close
 route("POST", "/api/lists/:sid/attendance/sessions", async (r) => json(await attendance.createSession(await staffAny(r), await r.body()), 201));

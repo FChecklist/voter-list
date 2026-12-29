@@ -22,6 +22,8 @@ export interface PollMount {
   json(data: unknown, status?: number, headers?: Record<string, string>): Response;
   file(body: Uint8Array | string, type: string, filename: string, inline?: boolean): Response;
   staff(r: PollReq & { req: Request }): Promise<StaffCtx>;
+  /** Staff of any list, also one made only for attendance from an uploaded sheet. */
+  anyList(r: PollReq & { req: Request }): Promise<StaffCtx>;
   slug(r: PollReq & { req: Request }): Promise<SocietyRow>;
 }
 const NOINDEX = { "x-robots-tag": "noindex" };
@@ -50,7 +52,7 @@ export function mountPolls(m: PollMount) {
   route("POST", `${L}/attendance/sessions/:aid/checkin`, async (r) => { const c = await staff(r); return json(await links.checkInByTeam(c, r.params.aid!, (await r.body()).code)); });
   route("POST", `${L}/meetings/:mid/agenda-links`, async (r) => { const c = await meetingStaff(r); await r.body(); return json(await links.sendAgendaLinks(c, r.params.mid!, r.url.origin)); });
   route("GET", `${L}/activity.csv`, async (r) => {
-    const c = await m.staff(r);
+    const c = await m.anyList(r);
     if (c.role !== "organizer") throw new HttpError(403, "Only the Organizer can do this.", "forbidden");
     const rows = (await activityOf(c.env, c.society.id)).map((a) => [msToLocal(a.ts, tzOf(c.society)).replace("T", " "), a.action, a.email, a.ip, a.status || ""]);
     return file(toCsv([["Date and time", "Transaction", "Email", "IP address", "Status"], ...rows]), "text/csv; charset=utf-8", "activity-log.csv");

@@ -168,6 +168,7 @@
     out.push(el("p", { class: "tiny muted" }, "Mark only a person who is present in the room or on paper."), el("p", { class: "tiny muted" }, "By pressing Mark present, the entry is recorded under the ", terms(), "."));
     const row = el("div", { class: "row" }, el("a", { class: "btn ghost", href: `/api/lists/${S.sid}/attendance/sessions/${s.id}/sheet.csv` }, "Download the sheet (CSV)"));
     if (isOrg() && open) row.append(el("button", { class: "btn", type: "button", on: { click: () => closeIt(s) } }, "Close the session"));
+    if (isOrg()) row.append(el("a", { class: "btn ghost", href: `/api/lists/${S.sid}/activity.csv` }, "Download the activity log"));
     out.push(row);
     return out;
   }

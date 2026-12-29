@@ -516,6 +516,14 @@ describe("what the terms say about the log is true with voting switched off", ()
     need(await h.call("POST", `/api/lists/${sid}/erase`, { confirm: "ERASE" }, jar), 200);
     expect(under()).toEqual([]);
   });
+  test("an attendance list made from an uploaded sheet has its own log, which its Organizer can download", async () => {
+    const h = await makeHarness({ LEGACY_VOTING: "" });
+    const jar = await h.staff("organizer@sample.example");
+    const x = need(await h.call("POST", "/api/attendance/rosters", { title: "Hall list", country: "India", format: "paste", text: "Flat,Name,Email\nA-1,Asha Sample,asha@sample.example\n" }, jar), 201);
+    expect(one<{ society_id: string }>(h, "SELECT society_id FROM activity_log WHERE action = 'POST /api/attendance/rosters'").society_id).toBe(x.list.id);
+    const csv = await h.call("GET", `/api/lists/${x.list.id}/activity.csv`, undefined, jar);
+    expect(csv.status).toBe(200); expect(csv.text).toContain("POST /api/attendance/rosters");
+  });
 });
 
 describe("the 24 hour timer", () => {
