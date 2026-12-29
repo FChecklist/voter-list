@@ -105,20 +105,31 @@ describe("voting is opened by hand, and only those present get a link: one for e
       // said at once, while attendance is being taken
       const at = all<{ action: string; email: string; ip: string }>(w.h, "SELECT action, email, ip FROM activity_log WHERE action LIKE 'First authorized voter%'");
       expect(at.length).toBe(1);
-      expect(at[0]!.email).toBe(chosen); expect(at[0]!.ip).toMatch(/^10\./);
-      expect(at[0]!.action).toContain("home A-1"); expect(at[0]!.action).toContain("by organizer@sample.example"); expect(at[0]!.action).toContain(`Cannot vote for this home: ${left}`);
+      expect(at[0]!.email).toBe("organizer@sample.example"); expect(at[0]!.ip).toMatch(/^10\./);
+      expect(at[0]!.action).toContain("home A-1"); expect(at[0]!.action).toContain(`: ${chosen}, marked `); expect(at[0]!.action).toContain("by organizer@sample.example"); expect(at[0]!.action).toContain(`Cannot vote for this home: ${left}`);
       w.pid = need(await setPoll(w), 201).id;
       need(await open(w), 200);
       expect(all<{ email: string }>(w.h, "SELECT email FROM pl_voters WHERE unit = 'A-1'")).toEqual([{ email: chosen }]);
       linkOf(w.h, chosen, "v");
       expect(() => linkOf(w.h, left, "v")).toThrow();
       expect(all(w.h, "SELECT 1 FROM activity_log WHERE action LIKE 'First authorized voter%'").length).toBe(2);
-      for (const type of ["attendance.first_voter", "poll.first_voter"]) expect(one<{ n: number }>(w.h, "SELECT COUNT(*) AS n FROM audit_entries WHERE type = ?", type).n).toBe(1);
+      expect(one<{ n: number }>(w.h, "SELECT COUNT(*) AS n FROM audit_entries WHERE type = 'attendance.first_voter'").n).toBe(1);
+      const openedEntry = one<Record<string, unknown>>(w.h, "SELECT * FROM audit_entries WHERE type = 'poll.opened'");
+      expect(JSON.stringify(openedEntry)).toContain("firstVoters"); expect(JSON.stringify(openedEntry)).toContain("excluded");
       expect((await verifyAudit(w.h.env, w.sid)).ok).toBe(true);
       // marked again later or asked for new links: still the same one
       need(await w.h.call("POST", purl(w, "/links"), {}, w.jar), 200);
       expect(count(w.h, "pl_voters")).toBe(2);
     }
+  });
+  test("if opening fails, neither the voters nor the record of who was left out is kept", async () => {
+    const w = await world({ secondOwner: true, present: ["asha"] });
+    w.h.raw.exec("CREATE TRIGGER t_fail BEFORE INSERT ON activity_log WHEN NEW.action LIKE 'First authorized%' BEGIN SELECT RAISE(ABORT, 'injected'); END");
+    expect((await open(w)).status).toBe(500);
+    expect(one<{ state: string }>(w.h, "SELECT state FROM pl_polls").state).toBe("set"); expect(count(w.h, "pl_voters")).toBe(0);
+    w.h.raw.exec("DROP TRIGGER t_fail");
+    need(await open(w), 200);
+    expect(count(w.h, "pl_voters")).toBe(1);
   });
   test("the second of a home arriving after voting opened does not take over the vote", async () => {
     const w = await world({ secondOwner: true, present: ["asha"] });

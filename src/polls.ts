@@ -5,7 +5,7 @@
 // Dark with the product it belongs to: a meeting's vote needs MEETINGS_ENABLED, an election's needs ELECTIONS_ENABLED.
 import { HttpError, rateLimit, sendMail } from "./auth";
 import { commit, guardExists, guardMissing, pseudonym, pubUnit, staffActor } from "./audit";
-import { marksOf, recordFirstVoter, type Chosen, type Mark } from "./first-voter";
+import { lineOf, marksOf, trailOf, type Chosen, type Mark } from "./first-voter";
 import { canonical } from "./vendor/canonical";
 import { aesDecrypt, deriveKey32, hmacHex, randomHex, randomInt, sha256Hex, timingSafeEqual } from "./vendor/crypto";
 import { assertNotCancelled, electionsOn, getElection, nominationsOf, postsOf, weightGroupsOk } from "./elections";
@@ -15,7 +15,7 @@ import { passes } from "./meeting-motions";
 import { localToMs, msToLocal } from "./lists";
 import { pubName } from "./publish";
 import { tzOf } from "./tz";
-import type { Env } from "./db";
+import type { D1Stmt, Env } from "./db";
 import type { SocietyRow, StaffCtx } from "./store";
 
 export type PollKind = "meeting" | "election";
@@ -187,13 +187,22 @@ async function presentVoters(env: Env, societyId: string, sessionId: string, lin
   return { voters, choices };
 }
 
-/** Says in the log and the signed trail which voter of a home with several got the vote, and who was left out. */
-async function recordChoices(ctx: StaffCtx, p: PollRow, choices: Chosen[]) {
-  if (!choices.length) return;
+/**
+ * Which voter of a home with several got the vote, and who was left out: written in the same batch as the voters themselves (both or neither),
+ * in a fixed number of statements however many homes there are. `trail` goes into the signed entry; `stmts` are the log lines.
+ */
+async function choiceRecords(ctx: StaffCtx, pubId: string, choices: Chosen[]): Promise<{ trail: Record<string, any>; stmts: D1Stmt[] }> {
+  if (!choices.length) return { trail: {}, stmts: [] };
   const team = (await ctx.env.DB.prepare("SELECT email FROM memberships WHERE society_id = ? AND status = 'active'").bind(ctx.society.id).all<{ email: string }>()).results;
   const names = new Map<string, string>();
   for (const t of team) names.set(await pseudonym(ctx.env, t.email.toLowerCase()), t.email);
-  for (const c of choices) await recordFirstVoter(ctx.env, ctx.society, ctx.now, { type: "poll.first_voter", ref: { poll: p.id, session: p.attendance_session_id } }, c, c.mark.method === "email" ? c.email : names.get(c.mark.by) ?? "a team member");
+  const list = (await ctx.env.DB.prepare("SELECT seq FROM publications WHERE id = ?").bind(pubId).first<{ seq: number }>())?.seq ?? 0;
+  const lines = choices.map((c) => lineOf(ctx.society, list, c, c.mark.method === "email" ? c.email : names.get(c.mark.by) ?? "a team member").slice(0, 600));
+  return {
+    trail: { firstVoters: await Promise.all(choices.map((c) => trailOf(ctx.env, c))) },
+    // the email ID and address of the line are those of the person doing this now; the line itself names the voters
+    stmts: [ctx.env.DB.prepare("INSERT INTO activity_log (ts, society_id, action, email, ip) SELECT ?, ?, j.value, ?, ? FROM json_each(?) j").bind(ctx.now, ctx.society.id, ctx.email, ctx.env.requestIp ?? "", JSON.stringify(lines))],
+  };
 }
 
 // one statement for hundreds of voters, so a large list stays inside what one request may do
@@ -221,16 +230,17 @@ export async function openPoll(ctx: StaffCtx, pid: string, input: { code?: unkno
   const lines = await eligibleLines(env, pub.id);
   const weighted = src.weightedByList ?? pub.weight_mode === "unequal";
   const { voters: present, choices } = await presentVoters(env, society.id, p.attendance_session_id, lines);
+  const told = await choiceRecords(ctx, pub.id, choices);
   await commit(env, society.id, [
     guardExists(env, MSG.opened, "SELECT 1 FROM pl_polls WHERE id = ? AND state = 'set'", p.id),
     guardExists(env, MSG.badCode, "SELECT 1 FROM pl_codes WHERE poll_id = ? AND code_hash = ?", p.id, row.code_hash),
     ...(p.kind === "election" ? [guardMissing(env, MSG.alreadyVoted, "SELECT 1 FROM el_voted WHERE election_id = ?", p.ref_id)] : []),
     env.DB.prepare("DELETE FROM pl_codes WHERE poll_id = ?").bind(p.id),
     ...addVoters(env, p.id, present, weighted, ctx.now),
+    ...told.stmts,
     env.DB.prepare("UPDATE pl_polls SET state = 'open', title = ?, pub_id = ?, source_version = ?, weight_mode = ?, questions_json = ?, opened_at = ?, opened_by = ? WHERE id = ? AND state = 'set'")
       .bind(src.title, pub.id, await versionOf(env, society.id, p.kind, p.ref_id), weighted ? "unequal" : "equal", JSON.stringify(src.questions), ctx.now, await pseudonym(env, ctx.email), p.id),
-  ], "poll.opened", await staffActor(env, ctx.email, ctx.role), { poll: p.id, kind: p.kind, ref: p.ref_id, list: pub.id, allowed: present.length }, ctx.now);
-  await recordChoices(ctx, p, choices);
+  ], "poll.opened", await staffActor(env, ctx.email, ctx.role), { poll: p.id, kind: p.kind, ref: p.ref_id, list: pub.id, allowed: present.length, ...told.trail }, ctx.now);
   const links = await mailLinks(env, society, await pollById(env, society.id, p.id), origin, ctx.now);
   return { opened: true, ...links, poll: await showPoll(ctx, p.id) };
 }
@@ -271,8 +281,10 @@ export async function sendLinks(ctx: StaffCtx, pid: string, input: { unit?: unkn
   const { voters: present, choices } = await presentVoters(ctx.env, ctx.society.id, p.attendance_session_id, await eligibleLines(ctx.env, p.pub_id!));
   const have = new Set((await ctx.env.DB.prepare("SELECT flat_key FROM pl_voters WHERE poll_id = ?").bind(p.id).all<{ flat_key: string }>()).results.map((r) => r.flat_key));
   const fresh = present.filter((l) => !have.has(l.unit_key));
-  if (fresh.length) await commit(ctx.env, ctx.society.id, addVoters(ctx.env, p.id, fresh, p.weight_mode === "unequal", ctx.now), "poll.voters_added", await staffActor(ctx.env, ctx.email, ctx.role), { poll: p.id, added: fresh.length }, ctx.now);
-  await recordChoices(ctx, p, choices.filter((c) => fresh.some((l) => l.email.trim().toLowerCase() === c.email)));
+  if (fresh.length) {
+    const told = await choiceRecords(ctx, p.pub_id!, choices.filter((c) => fresh.some((l) => l.email.trim().toLowerCase() === c.email)));
+    await commit(ctx.env, ctx.society.id, [...addVoters(ctx.env, p.id, fresh, p.weight_mode === "unequal", ctx.now), ...told.stmts], "poll.voters_added", await staffActor(ctx.env, ctx.email, ctx.role), { poll: p.id, added: fresh.length, ...told.trail }, ctx.now);
+  }
   let flat: string | undefined;
   if (input.unit !== undefined && input.unit !== "") {
     const r = await ctx.env.DB.prepare("SELECT flat_key FROM pl_voters WHERE poll_id = ? AND upper(unit) = upper(?)").bind(p.id, String(input.unit).slice(0, 40)).first<{ flat_key: string }>();
