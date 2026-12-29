@@ -126,7 +126,7 @@ export async function setPoll(ctx: StaffCtx, input: PollInput) {
   if (!attendance || !(await ctx.env.DB.prepare("SELECT 1 AS x FROM att_sessions WHERE id = ? AND society_id = ?").bind(attendance, ctx.society.id).first())) throw new HttpError(409, MSG.noAttendance, "no_attendance");
   const old = before;
   if (old?.state === "open") throw new HttpError(409, MSG.opened, "opened");
-  const id = old?.id ?? "pl_" + randomHex(12), majJson = JSON.stringify(majorities).slice(0, 4000);
+  const id = old?.id ?? "pl_" + randomHex(12), majJson = JSON.stringify(Object.fromEntries(Object.entries(majorities).filter(([k, v]) => k.length <= 60 && (v === "two_thirds" || v === "three_quarters")).slice(0, 200))) /* only the points that need more than a simple majority */;
   const stmt = old
     ? ctx.env.DB.prepare("UPDATE pl_polls SET title = ?, opens_at = ?, closes_at = ?, attendance_session_id = ?, majorities_json = ? WHERE id = ? AND state = 'set'").bind(src.title, from, to, attendance, majJson, id)
     : ctx.env.DB.prepare("INSERT INTO pl_polls (id, society_id, kind, ref_id, title, opens_at, closes_at, attendance_session_id, majorities_json, seal_salt, created_by, created_at, source_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
@@ -292,10 +292,11 @@ async function collate(env: Env, society: SocietyRow, p: PollRow, now: number): 
             const inTime = (await env.DB.prepare("SELECT v.unit_key AS k, lower(v.email) AS e FROM att_marks a JOIN voters v ON v.society_id = a.society_id AND v.id = a.voter_id WHERE a.session_id = ? AND a.society_id = ? AND a.marked_at < ?").bind(m.attendance_session_id, society.id, p.closes_at).all<{ k: string; e: string }>()).results;
             const lines = q.basis === "weight" ? await eligibleLines(env, p.pub_id!) : [];
             const present = q.basis === "weight" ? lines.filter((l) => inTime.some((x) => x.k === l.unit_key && x.e === l.email.trim().toLowerCase())).reduce((t, l) => t + (p.weight_mode === "unequal" ? l.weight_milli : 1000), 0) : inTime.length;
-            met = q.required !== null && present >= q.required;
+            // the Organizer's fallback for a later sitting is counted in people, as in the meeting's own quorum
+            met = (q.required !== null && present >= q.required) || (q.fallbackMin != null && inTime.length >= q.fallbackMin);
           }
         }
-        quorum = met ? "met" : mayGoOn(q) ? "without" : "not_met";
+        quorum = met ? "met" : mayGoOn({ ...q, met }) ? "without" : "not_met";
       }
     } catch { quorum = "not_met"; }
   }
@@ -359,7 +360,9 @@ export async function findPoll(ctx: StaffCtx, kind: unknown, refId: string) {
   const p = await pollByRef(ctx.env, ctx.society.id, kind, refId);
   const majorities = p ? (JSON.parse(p.majorities_json) as Record<string, string>) : {};
   const points = kind === "meeting" ? (await itemsOf(ctx.env, (await meetingOf(ctx.env, ctx.society.id, refId)).id)).filter((i) => i.kind === "decision").map((i) => ({ id: i.id, title: i.title, majority: majorities[i.id] ?? "simple" })) : [];
-  return { poll: p ? await showPoll(ctx, p.id) : null, points };
+  // the attendance session already linked to the meeting or election: it is used as it is, so the page shows it and offers no other
+  const src = await ctx.env.DB.prepare(`SELECT attendance_session_id AS a FROM ${kind === "meeting" ? "mtg_meetings" : "el_elections"} WHERE id = ? AND society_id = ?`).bind(String(refId).slice(0, 60), ctx.society.id).first<{ a: string | null }>();
+  return { poll: p ? await showPoll(ctx, p.id) : null, points, linkedSessionId: src?.a ?? "" };
 }
 
 /** Public: the times, the published list of who was allowed to vote (flat or house and a masked name), and the result once voting has ended. */

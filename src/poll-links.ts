@@ -30,7 +30,9 @@ async function mailAll(ctx: StaffCtx, kind: "attendance" | "agenda", refId: stri
   const { env, society, now } = ctx;
   if (society.erased_at) throw new HttpError(410, "This list's personal data has been erased.", "erased");
   const sent = new Set((await env.DB.prepare("SELECT voter_id FROM pl_links WHERE kind = ? AND ref_id = ?").bind(kind, refId).all<{ voter_id: string }>()).results.map((r) => r.voter_id));
-  const todo = (await eligibleLines(env, society.id)).filter((l) => !sent.has(l.voterId));
+  // addresses that failed before go last, so they never hold up the rest
+  const failed = new Set((await env.DB.prepare("SELECT lower(to_addr) AS e FROM mail_outbox WHERE kind = ? AND status = 'failed'").bind(`${kind}-link`).all<{ e: string }>()).results.map((r) => r.e));
+  const todo = (await eligibleLines(env, society.id)).filter((l) => !sent.has(l.voterId)).sort((a, b) => Number(failed.has(a.row.email.trim().toLowerCase())) - Number(failed.has(b.row.email.trim().toLowerCase())));
   let n = 0, problem = "";
   let tried = 0;
   for (const l of todo) {

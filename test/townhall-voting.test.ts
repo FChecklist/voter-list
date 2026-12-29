@@ -155,7 +155,7 @@ describe("the ballot: review, one final submit, once for a flat, secret", () => 
     const cols = (t: string) => all<{ name: string }>(w.h, `SELECT name FROM pragma_table_info('${t}')`).map((c) => c.name);
     expect(cols("pl_voted").sort()).toEqual(["flat_key", "poll_id"]);
     expect(cols("pl_ballots").sort()).toEqual(["id", "poll_id", "question_id", "sealed", "weight_milli"]);
-    for (const b of all<{ sealed: string }>(w.h, "SELECT sealed FROM pl_ballots")) expect(b.sealed).not.toMatch(/yes|abstain/);
+    for (const b of all<{ sealed: string }>(w.h, "SELECT sealed FROM pl_ballots")) expect(b.sealed).not.toMatch(/"(yes|no|abstain)"/); // sealed: the answer is not there in plain words
     const written = JSON.stringify([all(w.h, "SELECT * FROM activity_log"), all(w.h, "SELECT * FROM audit_entries"), all(w.h, "SELECT body FROM mail_outbox WHERE kind = 'ballot-done'")]);
     expect(written).not.toMatch(/\babstain\b|\\"yes\\"|"answers"/i);
   });
@@ -227,6 +227,18 @@ describe("what can go wrong", () => {
     await end(w);
     const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200).result;
     expect(res.questions[0].outcome).toBe("Passed (two thirds needed)");
+  });
+  test("attendance marked after voting closed cannot undo a fallback quorum or the leave to proceed without one", async () => {
+    for (const [fallback, proceed, expected] of [[1, 0, "Passed (simple majority)"], [null, 1, "Passed (simple majority), taken without quorum"]] as const) {
+      const w = await world({ n: 6, present: ["asha", "bharat", "chitra"] });
+      need(await open(w), 200);
+      for (const n of ["asha", "bharat", "chitra"]) need(await submit(w, linkOf(w.h, mail(n), "v"), yna(w, "yes", "yes")), 201);
+      if (fallback !== null) w.h.raw.query("UPDATE mtg_meetings SET sitting = 2").run();
+      w.h.raw.query("UPDATE mtg_rules SET quorum_percent = 100, repeat_quorum_percent = NULL, fallback_min_persons = ?, proceed_without_quorum = ?, failure_action = 'Carry on.'").run(fallback, proceed);
+      w.h.raw.query("INSERT INTO att_marks (session_id, society_id, voter_id, method, marked_by, marked_at) VALUES (?, ?, ?, 'organizer', 'x', ?)").run(w.aid, w.sid, w.v.dev!, START + 50 * HOUR);
+      await end(w);
+      expect(need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200).result.questions[0].outcome).toBe(expected);
+    }
   });
   test("a cancelled meeting takes no ballot and publishes no result", async () => {
     const w = await world(); need(await open(w), 200);

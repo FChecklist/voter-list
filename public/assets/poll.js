@@ -22,12 +22,12 @@
       r.questions.map((x) => [el("h3", null, x.title), el("p", null, x.outcome), el("ul", null, x.figures.map((f) => el("li", null, f.label + ": " + (f.votes === undefined ? "" : f.votes + " votes, ") + f.percent + "%")))]));
   }
   async function load() {
-    const { poll, points } = await api("GET", base + "/polls?kind=" + encodeURIComponent(kind) + "&ref=" + encodeURIComponent(ref), undefined, { fresh: true });
+    const { poll, points, linkedSessionId } = await api("GET", base + "/polls?kind=" + encodeURIComponent(kind) + "&ref=" + encodeURIComponent(ref), undefined, { fresh: true });
     const parts = [el("h1", null, poll ? poll.title : "Voting")];
     if (!poll || poll.state === "set") {
       const from = field("Voting from (date and time)", "datetime-local", poll && poll.opensAt), to = field("Voting to (date and time)", "datetime-local", poll && poll.closesAt);
       const sessions = (await api("GET", base + "/attendance/sessions", undefined, { fresh: true })).sessions;
-      const session = picker("Attendance session (only those marked present in it get a voting link)", sessions.map((s) => [s.id, s.title + " | " + s.startsAt.replace("T", " ")]), poll && poll.attendanceSessionId);
+      const session = picker("Attendance session (only those marked present in it get a voting link)", sessions.filter((s) => !linkedSessionId || s.id === linkedSessionId).map((s) => [s.id, s.title + " | " + s.startsAt.replace("T", " ")]), linkedSessionId || (poll && poll.attendanceSessionId));
       const majority = points.map((x) => ({ id: x.id, field: picker(x.title, MAJORITIES, x.majority) }));
       parts.push(card(el("h2", null, "1. Voting times"), from.row, to.row, session.row, majority.length ? [el("h3", null, "Majority needed for each point"), majority.map((x) => x.field.row)] : null,
         act("Save", () => api("POST", base + "/polls", { kind, refId: ref, opensAt: from.i.value, closesAt: to.i.value, attendanceSessionId: session.i.value, majorities: Object.fromEntries(majority.map((x) => [x.id, x.field.i.value])) }).then(load))));
