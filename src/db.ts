@@ -22,6 +22,8 @@ export interface Env {
   LEGACY_VOTING?: string;
   /** Set by the request handler for the log: the address the request came from. */
   requestIp?: string;
+  /** Set by the request handler for the log: the list this request works on. */
+  requestSociety?: string;
   /** The older mail route (Resend). Used only when the Cloudflare Email Service secrets below are not set. */
   RESEND_API_KEY?: string;
   /** Cloudflare Email Service (sending from townhall-records.com): an API token allowed to send, and the account id. Both set = this route is used. */

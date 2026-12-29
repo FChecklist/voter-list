@@ -422,6 +422,7 @@
     "That person is not marked present.": "यह व्यक्ति उपस्थित दर्ज नहीं है।",
     "Attendance is marked by the Organizer or the team. Please ask them to mark present.": "उपस्थिति आयोजक या टीम दर्ज करती है। कृपया उनसे उपस्थित दर्ज करने को कहें।",
     "The Organizer or a co-organizer marks who is present. Voters see the sessions at this link:": "कौन उपस्थित है, यह आयोजक या सह-आयोजक दर्ज करते हैं। मतदाता इस लिंक पर सत्र देखते हैं: ",
+    "Download the activity log": "गतिविधि का लॉग डाउनलोड करें",
     "Mark present": "उपस्थित दर्ज करें",
     "Only the first 50 matches are shown. Use the find box, or download the sheet.": "केवल पहले 50 नतीजे दिखते हैं। खोज बॉक्स इस्तेमाल कीजिए, या शीट डाउनलोड कीजिए।",
     "Mark only a person who is present in the room or on paper.": "केवल उसी व्यक्ति को दर्ज कीजिए जो कमरे में या कागज़ पर उपस्थित है।",

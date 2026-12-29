@@ -56,10 +56,10 @@ async function staffSession(r: Req): Promise<Session> {
   return s;
 }
 // Attendance routes and the signed audit trail accept both kinds of list; every other staff route is for a Voter List only and answers 404 for a roster upload list
-const staffAny = async (r: Req): Promise<StaffCtx> => { const c = await staffCtx(r.env, r.now, (await staffSession(r)).email, r.params.sid!); r.actor.societyId = c.society.id; return c; }; // a change is logged under a list only for a member of its team
+const staffAny = async (r: Req): Promise<StaffCtx> => { const c = await staffCtx(r.env, r.now, (await staffSession(r)).email, r.params.sid!); r.actor.societyId = c.society.id; r.env.requestSociety = c.society.id; return c; }; // a change is logged under a list only for a member of its team
 const staff = async (r: Req): Promise<StaffCtx> => { const c = await staffAny(r); if (c.society.purpose !== "voter_list") throw new HttpError(404, "Not found.", "not_found"); return c; };
 // a link of a list made only for attendance (from an uploaded Excel sheet) opens attendance and sign-in, nothing of the Voter List
-const anySlug = async (r: Req) => { const s = await societyBySlug(r.env, r.params.slug!); if (!s) throw new HttpError(404, "This link is not valid.", "not_found"); return s; };
+const anySlug = async (r: Req) => { const s = await societyBySlug(r.env, r.params.slug!); if (!s) throw new HttpError(404, "This link is not valid.", "not_found"); r.env.requestSociety = s.id; return s; };
 const liveSlug = async (r: Req) => { const s = await anySlug(r); if (s.erased_at) throw new HttpError(410, "This list has been closed and its details erased.", "erased"); return s; }; // the same answer as /start
 const slugList = async (r: Req) => { const s = await anySlug(r); if (s.purpose !== "voter_list") throw new HttpError(404, "This link is not valid.", "not_found"); return s; };
 // Results stay dark: until RESULTS_ENABLED is "1" every Results address answers "not found" before anything else is looked at (not even a missing sign-in is shown)
@@ -73,7 +73,7 @@ async function voter(r: Req): Promise<records.VoterCtx> {
   const society = await slugList(r);
   const s = await sessionFrom(r.env, cookies(r.req).vlm ?? null, r.now);
   if (!s || s.kind !== "member" || s.societyId !== society.id) throw new HttpError(401, "Please sign in with the code sent to the email address.", "signed_out");
-  r.actor.email = s.email; r.actor.societyId = society.id;
+  r.actor.email = s.email; r.actor.societyId = society.id; r.env.requestSociety = society.id;
   return { env: r.env, now: r.now, email: s.email, society };
 }
 // The email address of a voter signed in (with the emailed code) for this list's link, or null. It says only who signed in; the list itself decides whether they are on it.
@@ -166,7 +166,7 @@ route("POST", "/api/attendance/rosters", async (r) => { const s = await staffSes
 route("GET", "/api/attendance/rosters", async (r) => { const s = await staffSession(r); return json({ lists: (await r.env.DB.prepare("SELECT s.id, s.name, s.verify_slug FROM memberships m JOIN societies s ON s.id = m.society_id WHERE m.email = ? AND m.status = 'active' AND s.purpose = 'attendance_upload' ORDER BY s.created_at DESC LIMIT 200").bind(s.email).all<{ id: string; name: string; verify_slug: string }>()).results.map((x) => ({ id: x.id, name: x.name, link: `/v/${x.verify_slug}` })) }); });
 
 // ------------------------------------------------------------------------------------------------------------------ the Organizer's and Hosts' page
-route("POST", "/api/lists", async (r) => { const s = await staffSession(r); const b = await r.body(); const soc = await lists.createList(r.env, r.now, s.email, b as unknown as lists.ListInput); return json({ list: lists.viewList(soc) }, 201); });
+route("POST", "/api/lists", async (r) => { const s = await staffSession(r); const b = await r.body(); const soc = await lists.createList(r.env, r.now, s.email, b as unknown as lists.ListInput); r.actor.societyId = soc.id; return json({ list: lists.viewList(soc) }, 201); });
 route("GET", "/api/lists/:sid", async (r) => json(await overview(await staff(r))));
 route("PATCH", "/api/lists/:sid", async (r) => { const c = await staff(r); const soc = await lists.updateList(c, (await r.body()) as Partial<lists.ListInput> & { closeNow?: boolean }); return json({ list: lists.viewList(soc) }); });
 route("POST", "/api/lists/:sid/step/:what", async (r) => { const w = r.params.what; if (w !== "link_shared" && w !== "hosts_skipped") throw new HttpError(404, "Not found.", "not_found"); return json(await lists.markStep(await staff(r), w)); });
@@ -309,6 +309,7 @@ export async function handle(req: Request, env: Env, now: number = Date.now()): 
       // every transaction is logged: date and time, what was done (the address pattern, never what was sent), email ID and IP address
       const log = async (status: number) => {
         if (method === "GET" || method === "HEAD") return;
+        if (rt.path === "/api/lists/:sid/erase" && status < 300) return; // the list's lines have just been erased; the signed trail keeps that it was, and when
         const typed = actor.email ?? (typeof cached === "object" && cached && typeof (cached as Record<string, unknown>).email === "string" && rt.path.startsWith("/api/") && /\/(auth\/(start|verify)|start|verify)$/.test(rt.path) ? String((cached as Record<string, unknown>).email).trim().toLowerCase() : "");
         await logActivity(env, { ts: now, societyId: actor.societyId ?? "", action: `${method} ${rt.path}`, email: typed, ip, status });
       };

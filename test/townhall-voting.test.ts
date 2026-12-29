@@ -503,6 +503,21 @@ describe("a very large attendance", () => {
   });
 });
 
+describe("what the terms say about the log is true with voting switched off", () => {
+  test("emails about a list are under it, sign-in codes under none, and erasing the list leaves no line of it", async () => {
+    const h = await makeHarness({ LEGACY_VOTING: "", RETENTION_DAYS: "30" });
+    const { jar, sid } = await newList(h);
+    need(await h.call("POST", `/api/lists/${sid}/team`, { email: "co@sample.example" }, jar), 201);
+    const under = () => all<{ action: string }>(h, "SELECT action FROM activity_log WHERE society_id = ?", sid).map((x) => x.action);
+    expect(under().some((a) => a.startsWith("email ") && !a.includes("otp"))).toBe(true);
+    expect(under()).toContain("POST /api/lists");
+    expect(all(h, "SELECT 1 FROM activity_log WHERE society_id <> '' AND action LIKE 'email otp%'").length).toBe(0);
+    expect((await h.call("GET", `/api/lists/${sid}/activity.csv`, undefined, jar)).status).toBe(200);
+    need(await h.call("POST", `/api/lists/${sid}/erase`, { confirm: "ERASE" }, jar), 200);
+    expect(under()).toEqual([]);
+  });
+});
+
 describe("the 24 hour timer", () => {
   test("deletes a ballot copy once its time is over, and no other", async () => {
     const w = await world(); need(await open(w), 200);

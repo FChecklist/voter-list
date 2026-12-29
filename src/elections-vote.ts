@@ -134,8 +134,8 @@ async function usableProxy(m: MemberCtx, e: ElectionRow, proxyId: string): Promi
 
 // ------------------------------------------------------------------------------------------------------------------ step 1: a second code, just before the ballot
 export async function sendBallotCode(m: MemberCtx, eid: string, input: { rollId?: unknown; proxyId?: unknown }) {
-  refuseLegacyVoting(m.env);
   gate(m.env);
+  refuseLegacyVoting(m.env);
   if (m.society.erased_at) throw new HttpError(410, EL.erased, "erased");
   const e = await getElection(m.env, m.society.id, eid, m.now);
   assertVotingOpen(e, m.now); onlineOnly(e);
@@ -153,8 +153,8 @@ export async function sendBallotCode(m: MemberCtx, eid: string, input: { rollId?
 
 // ------------------------------------------------------------------------------------------------------------------ step 2: the code opens the ballot and gives a one-time ticket
 export async function openBallot(m: MemberCtx, eid: string, input: { code?: unknown; rollId?: unknown; proxyId?: unknown }) {
-  refuseLegacyVoting(m.env);
   gate(m.env);
+  refuseLegacyVoting(m.env);
   if (m.society.erased_at) throw new HttpError(410, EL.erased, "erased");
   const e = await getElection(m.env, m.society.id, eid, m.now);
   assertVotingOpen(e, m.now); onlineOnly(e);
@@ -184,8 +184,8 @@ export async function openBallot(m: MemberCtx, eid: string, input: { code?: unkn
 
 // ------------------------------------------------------------------------------------------------------------------ step 3: the vote
 export async function castVote(m: MemberCtx, eid: string, input: { ticket?: unknown; choices?: unknown; proxyId?: unknown }) {
-  refuseLegacyVoting(m.env);
   gate(m.env);
+  refuseLegacyVoting(m.env);
   if (m.society.erased_at) throw new HttpError(410, EL.erased, "erased");
   const e = await getElection(m.env, m.society.id, eid, m.now);
   assertVotingOpen(e, m.now); onlineOnly(e);
@@ -306,8 +306,8 @@ export async function findOnRoll(env: Env, now: number, society: SocietyRow, act
 
 /** A paper ballot is given to a person on the list who has not voted. It enters the register at once, so the same person cannot also vote online. */
 export async function issuePaper(env: Env, now: number, society: SocietyRow, actor: Actor, eid: string, input: { rollId?: unknown }) {
-  refuseLegacyVoting(env);
   gate(env); team(actor);
+  refuseLegacyVoting(env);
   const e = await getElection(env, society.id, eid, now);
   if (e.mode === "online") throw new HttpError(409, EL.paperNone, "no_paper");
   if (e.weighting === "by_list") throw new HttpError(409, EL.paperWeighted, "no_paper");

@@ -169,8 +169,8 @@ const teamOnly = (a: Actor) => { if (a.role !== "returning_officer" && a.role !=
 
 /** The inspector of elections or a counting agent counts the votes (first count) or counts again with a written reason (recount). */
 export async function runCount(env: Env, now: number, society: SocietyRow, actor: Actor, eid: string, input: { paper?: unknown; reason?: unknown }) {
-  refuseLegacyVoting(env);
   gate(env); teamOnly(actor);
+  refuseLegacyVoting(env);
   const e = await getElection(env, society.id, eid, now);
   assertNotCancelled(e);
   if (e.status === "declared") throw new HttpError(409, EL.declared, "declared");
