@@ -247,7 +247,7 @@ describe("what can go wrong", () => {
     expect((await submit(w, v, yna(w, "yes", "yes"))).json.code).toBe("cancelled");
     await end(w);
     const pub = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200);
-    expect(pub.result).toBeNull(); expect(pub.stateText).toContain("Cancelled");
+    expect(pub.result).toBeNull(); expect(pub.stateText).toContain("Canceled");
   });
   test("a link that cannot be sent does not cancel the one the voter has", async () => {
     const w = await world(); need(await open(w), 200);

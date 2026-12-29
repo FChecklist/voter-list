@@ -39,7 +39,7 @@
         code.row, act("Open voting", () => api("POST", base + "/polls/" + poll.id + "/open", { code: code.i.value }).then(async (r) => { const all = r.waiting > 0 && !r.problem ? await sendAll(() => api("POST", base + "/polls/" + poll.id + "/links", {})) : r; await load(); live.textContent = mailed({ ...all, sent: r.waiting > 0 && !r.problem ? r.sent + all.sent : r.sent }); }))));
     }
     if (poll && poll.state === "open") {
-      const unit = field("New link for one flat or house (the old link stops working)", "text");
+      const unit = field("New link for one home (the old link stops working)", "text");
       parts.push(card(el("h2", null, poll.stateText), el("p", null, "From " + poll.opensAt.replace("T", " ") + " to " + poll.closesAt.replace("T", " ")), el("p", null, "Allowed: " + poll.allowed + ". Emailed: " + poll.mailed + ". Voted: " + poll.voted + ".")));
       if (!poll.result) parts.push(card(act("Email links to those still waiting", () => sendAll(() => api("POST", base + "/polls/" + poll.id + "/links", {})).then(async (r) => { await load(); live.textContent = mailed(r); })), unit.row,
         act("Email a new link", () => api("POST", base + "/polls/" + poll.id + "/links", { unit: unit.i.value }).then((r) => { live.textContent = mailed(r); }))));

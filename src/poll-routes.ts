@@ -8,6 +8,8 @@ import * as vote from "./poll-vote";
 import { activityOf } from "./activity";
 import { toCsv } from "./csv";
 import { HttpError } from "./auth";
+import { meetingsOn } from "./meeting-core";
+import { electionsOn } from "./elections";
 import { msToLocal } from "./lists";
 import { tzOf } from "./tz";
 import type { Env } from "./db";
@@ -24,7 +26,11 @@ export interface PollMount {
 const NOINDEX = { "x-robots-tag": "noindex" };
 
 export function mountPolls(m: PollMount) {
-  const { route, json, file, staff } = m;
+  const { route, json, file } = m;
+  // switched off means "not found", before even a sign-in is looked at
+  const gated = (on: (env: Env) => boolean) => async (x: PollReq & { req: Request }) => { if (!on(x.env)) throw new HttpError(404, "Not found.", "not_found"); return m.staff(x); };
+  const either = (env: Env) => meetingsOn(env) || electionsOn(env);
+  const staff = gated(either), meetingStaff = gated(meetingsOn);
   const L = "/api/lists/:sid";
   route("POST", `${L}/polls`, async (r) => { const c = await staff(r); return json(await polls.setPoll(c, await r.body()), 201); });
   route("GET", `${L}/polls`, async (r) => json(await polls.findPoll(await staff(r), r.url.searchParams.get("kind"), r.url.searchParams.get("ref") ?? "")));
@@ -34,9 +40,9 @@ export function mountPolls(m: PollMount) {
   route("POST", `${L}/polls/:pid/links`, async (r) => { const c = await staff(r); return json(await polls.sendLinks(c, r.params.pid!, await r.body(), r.url.origin)); });
   route("POST", `${L}/attendance/sessions/:aid/links`, async (r) => { const c = await staff(r); await r.body(); return json(await links.sendAttendanceLinks(c, r.params.aid!, r.url.origin)); });
   route("POST", `${L}/attendance/sessions/:aid/checkin`, async (r) => { const c = await staff(r); return json(await links.checkInByTeam(c, r.params.aid!, (await r.body()).code)); });
-  route("POST", `${L}/meetings/:mid/agenda-links`, async (r) => { const c = await staff(r); await r.body(); return json(await links.sendAgendaLinks(c, r.params.mid!, r.url.origin)); });
+  route("POST", `${L}/meetings/:mid/agenda-links`, async (r) => { const c = await meetingStaff(r); await r.body(); return json(await links.sendAgendaLinks(c, r.params.mid!, r.url.origin)); });
   route("GET", `${L}/activity.csv`, async (r) => {
-    const c = await staff(r);
+    const c = await m.staff(r);
     if (c.role !== "organizer") throw new HttpError(403, "Only the Organizer can do this.", "forbidden");
     const rows = (await activityOf(c.env, c.society.id)).map((a) => [msToLocal(a.ts, tzOf(c.society)).replace("T", " "), a.action, a.email, a.ip, a.status || ""]);
     return file(toCsv([["Date and time", "Transaction", "Email", "IP address", "Status"], ...rows]), "text/csv; charset=utf-8", "activity-log.csv");
@@ -46,7 +52,13 @@ export function mountPolls(m: PollMount) {
   const byLink = async (r: PollReq, token: unknown) => { await vote.purgePdfs(r.env, r.now); const c = await vote.linkContext(r.env, token); r.actor.email = c.voter.email; r.actor.societyId = c.society.id; return c; };
   route("POST", "/api/ballot/view", async (r) => { const b = await r.body(); return json(await vote.viewBallot(await byLink(r, b.v), r.now), 200, NOINDEX); });
   route("POST", "/api/ballot/submit", async (r) => { const b = await r.body(); const c = await byLink(r, b.v); return json(await vote.submitBallot(r.env, r.now, c, String(b.v), b, r.url.origin), 201, NOINDEX); });
-  route("POST", "/api/ballot/pdf", async (r) => { const x = await vote.openPdf(r.env, r.now, (await r.body()).p); r.actor.societyId = x.societyId; r.actor.email = x.email; return file(x.bytes, "application/pdf", "ballot.pdf"); });
+  route("POST", "/api/ballot/pdf", async (r) => {
+    const body = await r.body();
+    const x = await vote.openPdf(r.env, r.now, body.p);
+    r.actor.societyId = x.societyId;
+    try { r.actor.email = (await vote.linkContext(r.env, body.v)).voter.email; } catch { /* the copy opens with its own key; without a current voting link the log line has no email ID */ }
+    return file(x.bytes, "application/pdf", "ballot.pdf");
+  });
   route("POST", "/api/ballot/attendance", async (r) => {
     const b = await r.body(); const x = await links.checkIn(r.env, r.now, b.a, b.mark === true);
     r.actor.email = x.email; r.actor.societyId = x.societyId;

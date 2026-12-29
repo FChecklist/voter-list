@@ -3,8 +3,9 @@
 (function () {
   const { el, api } = window.VL;
   const app = document.getElementById("app"), live = document.getElementById("live");
-  const m = /^#([vpag])=([0-9a-f]{32})$/.exec(location.hash || "");
+  const m = /^#([vpag])=([0-9a-f]{32})([0-9a-f]{32})?$/.exec(location.hash || "");
   const kind = m && m[1], id = m && m[2];
+  const voterId = m && (kind === "v" ? id : m[3]); // for the log of a ballot download
   const show = (...kids) => { app.textContent = ""; app.append(...kids); window.scrollTo(0, 0); };
   const card = (...kids) => el("section", { class: "card" }, ...kids);
   const fail = (e) => { live.textContent = e.message; };
@@ -12,7 +13,7 @@
 
   async function downloadPdf(key) {
     live.textContent = "Preparing the ballot...";
-    const res = await fetch("/api/ballot/pdf", { method: "POST", credentials: "same-origin", headers: { "x-vl": "1", "content-type": "application/json" }, body: JSON.stringify({ p: key }) });
+    const res = await fetch("/api/ballot/pdf", { method: "POST", credentials: "same-origin", headers: { "x-vl": "1", "content-type": "application/json" }, body: JSON.stringify({ p: key, v: voterId }) });
     if (!res.ok) { const j = await res.json().catch(() => null); throw new Error((j && j.error) || "The ballot could not be opened."); }
     const url = URL.createObjectURL(await res.blob());
     const a = el("a", { href: url, download: "ballot.pdf" }); document.body.append(a); a.click(); a.remove();
@@ -52,7 +53,7 @@
     paint();
     return box;
   }
-  const heading = (b) => [el("h1", null, b.title), el("p", null, b.society + " | Flat or house " + b.unit), el("p", { class: "muted" }, "Voting is from " + b.opensAt.replace("T", " ") + " to " + b.closesAt.replace("T", " ") + ". The vote is secret.")];
+  const heading = (b) => [el("h1", null, b.title), el("p", null, b.society + " | Home " + b.unit), el("p", { class: "muted" }, "Voting is from " + b.opensAt.replace("T", " ") + " to " + b.closesAt.replace("T", " ") + ". The vote is secret.")];
   const review = (b) => card(el("h2", null, "The choices"), b.questions.filter((q) => q.type !== "unopposed").map((q) => el("p", null, el("strong", null, q.title + ": "), words(q))));
 
   function choose(b) {
@@ -65,7 +66,7 @@
   // three checks before the final submit (the owner's rule)
   const CHECKS = [
     ["Check 1 of 3: are these the choices you meant to make?", "Yes, these choices are right"],
-    ["Check 2 of 3: after the final submit nothing can be changed, and no second vote is possible for this flat or house.", "I understand"],
+    ["Check 2 of 3: after the final submit nothing can be changed, and no second vote is possible for this home.", "I understand"],
     ["Check 3 of 3: submit this vote now? This is final.", "Submit the final vote"],
   ];
   function check(b, n) {
@@ -96,7 +97,7 @@
       show(el("h1", null, g.title), card(el("p", null, g.society + " | " + g.startsAt + (g.place ? " | " + g.place : "")), el("ol", null, g.items.map((x) => el("li", null, x))))); return;
     }
     const b = await api("POST", "/api/ballot/view", { v: id });
-    if (b.voted) show(...heading(b), card(el("p", null, "A vote for this flat or house has been submitted. It cannot be changed."))); else choose(b);
+    if (b.voted) show(...heading(b), card(el("p", null, "A vote for this home has been submitted. It cannot be changed."))); else choose(b);
   }
   window.addEventListener("hashchange", () => location.reload());
   start().catch((e) => { show(card(el("p", null, e.message))); });

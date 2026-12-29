@@ -48,7 +48,7 @@ export const MSG = {
   electionNotReady: "The candidates must be final before the vote can be set.",
   alreadyVoted: "Votes have already been cast in this election another way, so it cannot be moved to voting by link.",
   noFinalList: "Publish the final voter list first.",
-  twoVoters: (units: string) => `One flat has one vote. These have more than one authorised voter: ${units}. Please keep one for each, publish the final list again, then open voting.`,
+  twoVoters: (units: string) => `One home has one vote. These have more than one authorized voter: ${units}. Please keep one for each, publish the final list again, then open voting.`,
   over: "The voting end time has passed.",
   badCode: "That code is not right, or it has expired. Please ask for a new one.",
   notOpen: "Voting has not been opened.",
@@ -217,7 +217,7 @@ async function mailLinks(env: Env, society: SocietyRow, p: PollRow, origin: stri
     await env.DB.prepare("UPDATE pl_voters SET tried_at = ? WHERE poll_id = ? AND flat_key = ?").bind(now, p.id, r.flat_key).run();
     try {
       await sendMail(env, r.email, `Voting link: ${p.title}`,
-        `${society.name}\n${p.title}\nFlat or house: ${r.unit}\n\nVoting is from ${when(p.opens_at, society)} to ${when(p.closes_at, society)}.\n\nThe personal voting link (do not forward it; whoever has it can vote for this flat or house):\n${origin}/ballot/#v=${token}\n\nThe vote is secret. The choices are shown once more before the final submit, and after that they cannot be changed.\n\nWho was allowed to vote, and the result after voting ends:\n${results}\n\nTownhall Records`, "ballot-link", now, society.id);
+        `${society.name}\n${p.title}\nHome: ${r.unit}\n\nVoting is from ${when(p.opens_at, society)} to ${when(p.closes_at, society)}.\n\nThe personal voting link (do not forward it; whoever has it can vote for this home):\n${origin}/ballot/#v=${token}\n\nThe vote is secret. The choices are shown once more before the final submit, and after that they cannot be changed.\n\nWho was allowed to vote, and the result after voting ends:\n${results}\n\nTownhall Records`, "ballot-link", now, society.id);
     } catch (e) {
       problem = e instanceof HttpError ? e.message : "The email could not be sent.";
       if (e instanceof HttpError && e.code === "mail_failed") continue; // one address that fails does not hold up the others
@@ -243,7 +243,7 @@ export async function sendLinks(ctx: StaffCtx, pid: string, input: { unit?: unkn
   let flat: string | undefined;
   if (input.unit !== undefined && input.unit !== "") {
     const r = await ctx.env.DB.prepare("SELECT flat_key FROM pl_voters WHERE poll_id = ? AND upper(unit) = upper(?)").bind(p.id, String(input.unit).slice(0, 40)).first<{ flat_key: string }>();
-    if (!r) throw new HttpError(404, "That flat or house is not on the list of allowed voters.", "not_found");
+    if (!r) throw new HttpError(404, "That home is not on the list of allowed voters.", "not_found");
     flat = r.flat_key;
     await rateLimit(ctx.env, `poll-relink:${p.id}:${flat}`, 3, 3_600_000, ctx.now);
   }
@@ -320,7 +320,7 @@ async function collate(env: Env, society: SocietyRow, p: PollRow, now: number): 
     }
     return { id: q.id, title: q.title, type: q.type, outcome, figures };
   });
-  return { allowed, voted, withheld, note: sharesOnly ? "Only the outcome is published: too few flats share each weight, so figures could show how a flat voted." : weighted ? "Figures are shares of the weight of the votes." : "Figures are numbers of votes, one for each flat or house.", questions: results };
+  return { allowed, voted, withheld, note: sharesOnly ? "Only the outcome is published: too few homes share each weight, so figures could show how a home voted." : weighted ? "Figures are shares of the weight of the votes." : "Figures are numbers of votes, one for each home.", questions: results };
 }
 
 /** The published result: null until voting has ended. The first read after the end makes the software add up and write it, once. */
@@ -343,7 +343,7 @@ export async function resultOf(env: Env, society: SocietyRow, p: PollRow, now: n
   return result;
 }
 
-const CANCELLED = "Cancelled: the meeting or election was cancelled or its notice changed";
+const CANCELLED = "Canceled: the meeting or election was canceled or its notice changed";
 const stateText = (p: PollRow, now: number) => (p.state !== "open" ? (now >= p.closes_at ? "Ended without being opened" : "Not opened yet") : now < p.opens_at ? "Opened; voting has not started" : now < p.closes_at ? "Open for votes" : "Ended");
 const times = (p: PollRow, society: SocietyRow) => ({ opensAt: msToLocal(p.opens_at, tzOf(society)), closesAt: msToLocal(p.closes_at, tzOf(society)), openedAt: p.opened_at });
 

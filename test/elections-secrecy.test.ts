@@ -25,7 +25,10 @@ describe("the shape of the database", () => {
     for (const t of ["el_ballots", "el_receipts"]) expect(q(w, `PRAGMA foreign_key_list(${t})`).map((f) => f.table)).toEqual(["el_elections"]); // nothing points to a voter or to the register
     expect(q(w, "PRAGMA index_info(idx_el_ballots_post)").map((c) => c.name)).toEqual(["election_id", "post_id"]);
     // no other table has a place to put a ballot, a receipt or a choice
-    for (const t of tables(w).filter((x) => x !== "el_ballots" && x !== "el_receipts")) for (const c of cols(w, t)) expect([t, c, /ballot|receipt|sealed|choice|picked|selected/i.test(c)]).toEqual([t, c, false]);
+    // secret voting by emailed link has its own ballot box and its own short-lived sealed copies; neither has a column that names a voter
+    expect(cols(w, "pl_ballots")).toEqual(["id", "poll_id", "question_id", "sealed", "weight_milli"]);
+    expect(cols(w, "pl_pdfs")).toEqual(["expires_at", "id", "sealed", "society_id"]);
+    for (const t of tables(w).filter((x) => x !== "el_ballots" && x !== "el_receipts" && x !== "pl_ballots" && x !== "pl_pdfs")) for (const c of cols(w, t)) expect([t, c, /ballot|receipt|sealed|choice|picked|selected/i.test(c)]).toEqual([t, c, false]);
     // the register says who voted, and holds no choice
     expect(cols(w, "el_voted")).toEqual(["by_pid", "channel", "election_id", "roll_row_id", "voted_at"]);
   });

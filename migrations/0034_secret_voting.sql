@@ -82,7 +82,6 @@ CREATE INDEX idx_pl_ballots_poll ON pl_ballots(poll_id, question_id);
 CREATE TABLE pl_pdfs (
   id         TEXT PRIMARY KEY,                                           -- a hash of the key in the voter's link
   society_id TEXT NOT NULL,
-  email      TEXT NOT NULL COLLATE NOCASE,                                -- for the log when the copy is downloaded; the copy itself stays sealed
   sealed     TEXT NOT NULL,
   expires_at INTEGER NOT NULL
 ) WITHOUT ROWID;
