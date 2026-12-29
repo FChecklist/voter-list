@@ -59,7 +59,7 @@ async function staffSession(r: Req): Promise<Session> {
 const staffAny = async (r: Req): Promise<StaffCtx> => { const c = await staffCtx(r.env, r.now, (await staffSession(r)).email, r.params.sid!); if (!c.society.erased_at) { r.actor.societyId = c.society.id; r.env.requestSociety = c.society.id; } return c; }; // a change is logged under a list only for a member of its team
 const staff = async (r: Req): Promise<StaffCtx> => { const c = await staffAny(r); if (c.society.purpose !== "voter_list") throw new HttpError(404, "Not found.", "not_found"); return c; };
 // a link of a list made only for attendance (from an uploaded Excel sheet) opens attendance and sign-in, nothing of the Voter List
-const anySlug = async (r: Req) => { const s = await societyBySlug(r.env, r.params.slug!); if (!s) throw new HttpError(404, "This link is not valid.", "not_found"); r.env.requestSociety = s.id; return s; };
+const anySlug = async (r: Req) => { const s = await societyBySlug(r.env, r.params.slug!); if (!s) throw new HttpError(404, "This link is not valid.", "not_found"); if (!s.erased_at) r.env.requestSociety = s.id; return s; };
 const liveSlug = async (r: Req) => { const s = await anySlug(r); if (s.erased_at) throw new HttpError(410, "This list has been closed and its details erased.", "erased"); return s; }; // the same answer as /start
 const slugList = async (r: Req) => { const s = await anySlug(r); if (s.purpose !== "voter_list") throw new HttpError(404, "This link is not valid.", "not_found"); return s; };
 // Results stay dark: until RESULTS_ENABLED is "1" every Results address answers "not found" before anything else is looked at (not even a missing sign-in is shown)
@@ -292,6 +292,7 @@ export async function handle(req: Request, env: Env, now: number = Date.now()): 
       const params: Params = {}; rt.keys.forEach((k, i) => { params[k] = m[i + 1]!; });
       const actor: { email?: string; societyId?: string } = {};
       const ip = req.headers.get("cf-connecting-ip") ?? "local";
+      const reqEnv: Env = { ...env, requestIp: ip };
       let cached: Record<string, unknown> | null = null;
       const body = async (maxBytes: number = MAX_BODY) => {
         if (cached) return cached;
@@ -310,11 +311,15 @@ export async function handle(req: Request, env: Env, now: number = Date.now()): 
       const log = async (status: number) => {
         if (method === "GET" || method === "HEAD") return;
         if (rt.path === "/api/lists/:sid/erase" && status < 300) return; // the list's lines have just been erased; the signed trail keeps that it was, and when
-        const typed = actor.email ?? (typeof cached === "object" && cached && typeof (cached as Record<string, unknown>).email === "string" && rt.path.startsWith("/api/") && /\/(auth\/(start|verify)|start|verify)$/.test(rt.path) ? String((cached as Record<string, unknown>).email).trim().toLowerCase() : "");
-        await logActivity(env, { ts: now, societyId: actor.societyId ?? "", action: `${method} ${rt.path}`, email: typed, ip, status });
+        // a signer answers through an e-mailed link without signing in: the address they give counts once the answer is accepted
+        const gives = /\/(auth\/(start|verify)|start|verify)$/.test(rt.path) || (status < 300 && /signing\/(sign|decline)$/.test(rt.path));
+        const typed = actor.email ?? (gives && cached && typeof (cached as Record<string, unknown>).email === "string" ? String((cached as Record<string, unknown>).email).trim().toLowerCase() : "");
+        // TOWNHALL (CHG-TOWNHALL-20261229-SIGNLOG): what is done at a list's own address belongs to that list even without a sign-in (e-mailed links), so it is in its download and goes when the list is erased. Lines about signing in belong to no list.
+        const linkList = rt.path.startsWith("/api/v/:slug/") && !/:slug\/(start|verify|logout)$/.test(rt.path) ? reqEnv.requestSociety : undefined;
+        await logActivity(env, { ts: now, societyId: actor.societyId ?? linkList ?? "", action: `${method} ${rt.path}`, email: typed, ip, status });
       };
       try {
-        const res = await rt.h({ req, env: { ...env, requestIp: ip }, now, url, params, ip, body, actor });
+        const res = await rt.h({ req, env: reqEnv, now, url, params, ip, body, actor });
         await log(res.status);
         return await keepSignedIn(req, env, now, res);
       } catch (e) { await log(e instanceof HttpError ? e.status : 500); throw e; }
