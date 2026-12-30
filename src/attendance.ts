@@ -4,6 +4,7 @@
 import { logActivity } from "./activity";
 import { selfMarkAllowed } from "./voting-rule";
 import { noteFirstMark } from "./first-voter";
+import { currentChecks, TYPE_LABEL, typeTablesExist } from "./member-types";
 import { isZoneName, offsetAt, tzOf, usWhen, type Tz } from "./tz";
 import { ERR, badCountry, COUNTRY_TZ, MODE_WORDS, ROSTER_WHY, UPLOAD_ERRORS, rightsRefusal } from "./error-messages";
 import { HttpError, rateLimit, signupOpen, isListedOrganizer } from "./auth";
@@ -13,7 +14,7 @@ import { DEFAULT_US_ZONE, localToMs, msToLocal, noContactDetails } from "./lists
 import { parseUpload, rightsCheck } from "./importer";
 import { toCsv } from "./csv";
 import { need, seesFull, buildRoll, type SocietyRow, type StaffCtx } from "./store";
-import { cleanEmail, squeeze, stripPadding } from "./text";
+import { capLabel, cleanEmail, squeeze, stripPadding } from "./text";
 import { fromB64url, randomHex } from "./vendor/crypto";
 import { maskEmail, maskName } from "./vendor/masking";
 
@@ -21,6 +22,11 @@ export const MODES = ["in_person", "online", "offline"] as const;
 export type Mode = (typeof MODES)[number];
 const SELF_MARK_LATE_MS = 12 * 3_600_000; // and until 12 hours after it starts
 const SELF_MARK_EARLY_MS = 15 * 60_000; // a voter can mark themselves from 15 minutes before the start
+
+const HELPER_MS = 24 * 3_600_000;
+/** The attendance team works only from the start time of a session, for 24 hours at most, and not after it is closed. */
+const helperMay = (s: { status: string; starts_at: number }, now: number) => s.status === "open" && now >= s.starts_at && now < s.starts_at + HELPER_MS;
+const HELPER_WHEN = "The attendance team can open a session only from its start time, for 24 hours, while it is open.";
 
 interface SessionRow { id: string; society_id: string; title: string; starts_at: number; place: string; mode: Mode; status: "open" | "closed"; created_by: string; created_at: number; closed_at: number | null }
 
@@ -66,10 +72,11 @@ export async function createSession(ctx: StaffCtx, input: SessionInput) {
 }
 
 export async function listSessions(ctx: StaffCtx) {
-  need(ctx, "view");
+  need(ctx, "attendSee");
   const rs = await ctx.env.DB.prepare("SELECT * FROM att_sessions WHERE society_id = ? ORDER BY starts_at DESC, id LIMIT 200").bind(ctx.society.id).all<SessionRow>();
   const n = ctx.society.erased_at ? 0 : (await eligibleLines(ctx.env, ctx.society.id)).length;
-  const out = []; for (const s of rs.results) { const c = await counts(ctx.env, ctx.society, s.id, n); out.push(viewSession(s, tzOf(ctx.society), c.eligible, c.present)); }
+  // the attendance team sees only the sessions it may work on now
+  const out = []; for (const s of rs.results.filter((x) => ctx.role !== "attendance" || helperMay(x, ctx.now))) { const c = await counts(ctx.env, ctx.society, s.id, n); out.push(viewSession(s, tzOf(ctx.society), c.eligible, c.present)); }
   return { sessions: out };
 }
 
@@ -77,20 +84,33 @@ export async function listSessions(ctx: StaffCtx) {
 const idOf = (email: string) => cleanEmail(email).value.toLowerCase();
 const sameId = (a: string, b: string) => { const x = idOf(a); return x !== "" && x === idOf(b); };
 
-/** Which view a team member has: the Organizer sees names and email addresses in full, a co-organizer sees them partly hidden (the rule of the Voter List, `seesFull`). The page and the sheet both follow it. */
+/** Which view a team member has (`seesFull`): the Organizer and co-organizers see names and email addresses in full. The page and the sheet both follow it. */
 const viewOf = (ctx: Pick<StaffCtx, "role">): "full" | "limited" => (seesFull(ctx) ? "full" : "limited");
 
 /** One session for the team: counts, who is present (masked for a co-organizer), which view this is, and a find box. The Organizer finds a person by flat / member ID or name; a co-organizer by flat / member ID only, because a name typed into the box must not show which row holds it. */
 export async function openSession(ctx: StaffCtx, id: string, find = "") {
-  need(ctx, "view"); notErased(ctx.society);
+  need(ctx, "attendSee"); notErased(ctx.society);
   const s = await sessionOf(ctx.env, ctx.society.id, id);
-  const full = seesFull(ctx);
+  // the attendance team sees people only while marking is open and never afterwards; each look is limited in number
+  if (ctx.role === "attendance") {
+    if (!helperMay(s, ctx.now)) throw new HttpError(403, HELPER_WHEN, "not_now");
+    await rateLimit(ctx.env, `att-view:${ctx.society.id}:${ctx.email}`, 600, 3_600_000, ctx.now);
+  }
+  const marking = s.status === "open";
+  const full = seesFull(ctx) || marking;
   const marks = new Map((await ctx.env.DB.prepare("SELECT voter_id, method, marked_at, unit_at_mark FROM att_marks WHERE session_id = ?").bind(id).all<{ voter_id: string; method: string; marked_at: number; unit_at_mark: string | null }>()).results.map((m) => [m.voter_id, m]));
   const q = squeeze(find).toLowerCase();
   const lines = await eligibleLines(ctx.env, ctx.society.id);
   const shown = lines.filter((l) => !q || l.row.unit.toLowerCase().includes(q) || (full && l.row.name.toLowerCase().includes(q))).slice(0, 50)
     .map((l) => ({ voterId: l.voterId, unit: marks.get(l.voterId)?.unit_at_mark ?? l.row.unit, name: full ? l.row.name : maskName(l.row.name), email: full ? l.row.email : maskEmail(l.row.email), present: marks.has(l.voterId), method: marks.get(l.voterId)?.method ?? null, markedAt: marks.get(l.voterId)?.marked_at ?? null }));
-  return { session: viewSession(s, tzOf(ctx.society), lines.length, marks.size), people: shown, view: viewOf(ctx) };
+  if (!marking) return { session: viewSession(s, tzOf(ctx.society), lines.length, marks.size), people: shown, view: viewOf(ctx) };
+  // while marking is open: the mobile number and the type too, and the opening is written down
+  const checks = await currentChecks(ctx.env, ctx.society.id);
+  const byId = new Map(lines.map((l) => [l.voterId, l.row]));
+  const people = shown.map((p) => { const row = byId.get(p.voterId)!; const t = checks.get(p.voterId); return { ...p, mobile: row.mobile, type: t ? TYPE_LABEL[t.type]! : capLabel(row.capacity ?? "") }; });
+  await commit(ctx.env, ctx.society.id, [], "attendance.details_viewed", await staffActor(ctx.env, ctx.email, ctx.role), { session: s.id, people: people.length }, ctx.now);
+  await logActivity(ctx.env, { ts: ctx.now, societyId: ctx.society.id, email: ctx.email, ip: ctx.env.requestIp, action: `Full details opened for attendance marking by ${ctx.email}: ${people.length} people` });
+  return { session: viewSession(s, tzOf(ctx.society), lines.length, marks.size), people, view: "full" as const };
 }
 
 /** A simple attendance sheet for one session, as CSV: everyone who may attend, present or not. A co-organizer gets the limited view: names and email addresses partly hidden, said in the column names and in the file name. Every download leaves a row in the signed log. */
@@ -119,7 +139,11 @@ export async function myRows(env: Env, society: SocietyRow, email: string) {
 /** The lists an Organizer or co-organizer can run attendance for: Voter Lists and lists made from an uploaded sheet. `link` is the voter page for attendance. */
 export async function myLists(env: Env, email: string) {
   const rs = await env.DB.prepare("SELECT s.id, s.name, s.purpose, s.verify_slug, m.role FROM memberships m JOIN societies s ON s.id = m.society_id WHERE m.email = ? AND m.status = 'active' AND s.erased_at IS NULL ORDER BY s.created_at DESC LIMIT 200").bind(email).all<{ id: string; name: string; purpose: string; verify_slug: string; role: string }>();
-  return { email, countries: Object.keys(COUNTRY_TZ), lists: rs.results.map((x) => ({ id: x.id, name: x.name, kind: x.purpose === "attendance_upload" ? "sheet" : "voter_list", role: x.role === "organizer" ? "organizer" : "co-organizer", link: `/attend/${x.verify_slug}` })) };
+  // lists where this person is only on the attendance team (none until migration 0035 is applied)
+  const helping = (await typeTablesExist(env))
+    ? (await env.DB.prepare("SELECT s.id, s.name, s.purpose, s.verify_slug, 'attendance' AS role FROM att_team t JOIN societies s ON s.id = t.society_id WHERE t.email = ? AND t.removed_at IS NULL AND s.erased_at IS NULL AND s.id NOT IN (SELECT society_id FROM memberships WHERE email = ? AND status = 'active') ORDER BY s.created_at DESC LIMIT 200").bind(email, email).all<{ id: string; name: string; purpose: string; verify_slug: string; role: string }>()).results
+    : [];
+  return { email, countries: Object.keys(COUNTRY_TZ), lists: [...rs.results, ...helping].map((x) => ({ id: x.id, name: x.name, kind: x.purpose === "attendance_upload" ? "sheet" : "voter_list", role: x.role === "organizer" ? "organizer" : x.role === "attendance" ? "attendance-team" : "co-organizer", link: `/attend/${x.verify_slug}` })) };
 }
 
 async function mark(env: Env, society: SocietyRow, s: SessionRow, voterId: string, method: "email" | "organizer", actorEmail: string, actorRole: string, now: number) {
@@ -164,7 +188,9 @@ async function noteCorrection(env: Env, society: SocietyRow, now: number, sessio
 /** The Organizer or a co-organizer marks a person present (the way for in person and offline sessions). */
 export async function markByTeam(ctx: StaffCtx, sessionId: string, voterId: unknown) {
   need(ctx, "attendMark");
-  const r = await mark(ctx.env, ctx.society, await sessionOf(ctx.env, ctx.society.id, sessionId), String(voterId ?? "").slice(0, 60), "organizer", ctx.email, ctx.role, ctx.now);
+  const s = await sessionOf(ctx.env, ctx.society.id, sessionId);
+  if (ctx.role === "attendance" && !helperMay(s, ctx.now)) throw new HttpError(403, HELPER_WHEN, "not_now");
+  const r = await mark(ctx.env, ctx.society, s, String(voterId ?? "").slice(0, 60), "organizer", ctx.email, ctx.role, ctx.now);
   return { ...r, counts: await counts(ctx.env, ctx.society, sessionId) };
 }
 

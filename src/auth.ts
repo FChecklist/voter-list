@@ -197,7 +197,9 @@ export async function startCode(env: Env, rawEmail: string, purpose: "staff" | "
     // rule 1: strangers cannot make accounts. An unknown address gets the same answer and no mail.
     const standing = (env.PERMANENT_HOST_EMAIL ?? "host@townhall-records.com").trim().toLowerCase();
     const known = email === standing || !!(await env.DB.prepare("SELECT 1 AS x FROM users WHERE email = ? UNION ALL SELECT 1 FROM memberships WHERE email = ? AND status = 'active' LIMIT 1").bind(email, email).first());
-    if (!known && !signupOpen(env) && !isListedOrganizer(env, email)) { await dummy(); return; }
+    // a person the Organizer put on an attendance team may sign in too (once migration 0035 is applied)
+    const helper = async () => !!(await env.DB.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'att_team'").first()) && !!(await env.DB.prepare("SELECT 1 AS x FROM att_team WHERE email = ? AND removed_at IS NULL LIMIT 1").bind(email).first());
+    if (!known && !signupOpen(env) && !isListedOrganizer(env, email) && !(await helper())) { await dummy(); return; }
   }
   const code = String(randomInt(1_000_000)).padStart(6, "0");
   // earlier live codes stay valid (at most the 3 newest are checked), so a stranger asking for a code cannot break the real person's code

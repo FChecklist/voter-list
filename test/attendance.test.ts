@@ -66,13 +66,13 @@ describe("attendance sessions", () => {
     expect((await s.h.call("POST", `/api/lists/${s.sid}/attendance/sessions/${id}/close`, {}, s.jar)).status).toBe(409);
   });
 
-  test("masking for a co-organizer; the public count carries no personal data; the audit trail has codes only and still verifies", async () => {
+  test("a co-organizer sees names in full; the public count carries no personal data; the audit trail has codes only and still verifies", async () => {
     const s = await society(); const id = (await mk(s, "in_person")).json.session.id;
     await s.h.call("POST", `/api/lists/${s.sid}/attendance/sessions/${id}/mark`, { voterId: s.asha }, s.coJar);
     const open = `/api/lists/${s.sid}/attendance/sessions/${id}`;
     const host = (await s.h.call("GET", open, undefined, s.coJar)).json, org = (await s.h.call("GET", open, undefined, s.jar)).json;
     expect(org.people.find((p: any) => p.unit === "A-1")).toMatchObject({ name: "Asha Sample", email: "asha@sample.example", present: true });
-    const hp = host.people.find((p: any) => p.unit === "A-1"); expect(hp.name).not.toBe("Asha Sample"); expect(hp.email).not.toBe("asha@sample.example"); expect(hp.present).toBe(true);
+    expect(host.people.find((p: any) => p.unit === "A-1")).toMatchObject({ name: "Asha Sample", email: "asha@sample.example", present: true });
     const pub = await s.h.call("GET", `/api/v/${s.slug}/attendance`);
     expect(pub.status).toBe(200); expect(pub.json.sessions[0].counts).toEqual({ eligible: 2, present: 1 });
     for (const t of [pub.text, (await s.h.call("GET", `/api/v/${s.slug}/attendance/${id}`)).text]) for (const bad of ["Asha", "Bharat", "sample.example", "A-1", "9000000201", "voterId"]) expect(t).not.toContain(bad);

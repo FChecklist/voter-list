@@ -14,20 +14,21 @@ export interface SocietyRow {
   purpose: "voter_list" | "attendance_upload"; phase: "open" | "frozen"; cutoff_at: number | null; docs_required: number; link_shared_at: number | null; hosts_skipped: number; erased_at: number | null;
 }
 
-export type Role = "organizer" | "host";
+// "attendance" is a member of the attendance team (member-types.ts): attendance marking only, while a session is open
+export type Role = "organizer" | "host" | "attendance";
 export interface StaffCtx { env: Env; now: number; email: string; role: Role; permanent: boolean; society: SocietyRow }
 
 /** What each role may do. The Organizer may do everything. A Host checks and corrects records on the Organizer's behalf; settings, publishing, the team and full exports stay with the Organizer. */
 export const CAN: Record<string, Role[]> = {
   view: ["organizer", "host"], review: ["organizer", "host"], import: ["organizer", "host"], editRecords: ["organizer", "host"], undo: ["organizer", "host"], weights: ["organizer", "host"], authorize: ["organizer"],
-  settings: ["organizer"], publishDraft: ["organizer"], freeze: ["organizer"], team: ["organizer"], fullExport: ["organizer"], orders: ["organizer"], reopen: ["organizer"], shareLink: ["organizer"], attendSetup: ["organizer"], attendMark: ["organizer", "host"], results: ["organizer"],
+  settings: ["organizer"], publishDraft: ["organizer"], freeze: ["organizer"], team: ["organizer"], fullExport: ["organizer"], orders: ["organizer"], reopen: ["organizer"], shareLink: ["organizer"], attendSetup: ["organizer"], attendMark: ["organizer", "host", "attendance"], attendSee: ["organizer", "host", "attendance"], results: ["organizer"],
   elections: ["organizer"], electView: ["organizer", "host"], snapshot: ["organizer"], proxies: ["organizer"],
 };
 export function need(ctx: Pick<StaffCtx, "role">, action: keyof typeof CAN): void {
   if (!CAN[action]!.includes(ctx.role)) throw new HttpError(403, "This role cannot do this. Please ask the Organizer.", "forbidden");
 }
-/** Only the Organizer sees names, mobiles and email addresses unmasked in lists. A Host sees them masked and opens one record at a time (each opening is written to the signed log). */
-export const seesFull = (ctx: Pick<StaffCtx, "role">): boolean => CAN.fullExport!.includes(ctx.role);
+/** The owner's rule (30 Dec 2026): the Organizer and co-organizers see names, mobiles and email addresses in full. Full file exports stay with the Organizer (CAN.fullExport). */
+export const seesFull = (ctx: Pick<StaffCtx, "role">): boolean => ctx.role === "organizer" || ctx.role === "host";
 
 export function maskValue(field: string, v: string | null | undefined): string | null {
   if (v === null || v === undefined) return null;

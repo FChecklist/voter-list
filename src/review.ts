@@ -18,7 +18,7 @@ const frozenCheck = (ctx: StaffCtx) => { if (ctx.society.phase !== "open") throw
 /** After the closing time nobody new is added; the team can still check what was already sent. */
 const closedCheck = (ctx: StaffCtx) => { const c = ctx.society.cutoff_at; if (c !== null && ctx.now >= c) throw new HttpError(409, "The closing time has passed, so people can no longer be added. You can still check what was already sent.", "closed"); };
 const ph = (n: number) => Array.from({ length: n }, () => "?").join(",");
-const actorRole = (ctx: StaffCtx) => ctx.role;
+const actorRole = (ctx: StaffCtx) => ctx.role as Exclude<StaffCtx["role"], "attendance">; // the attendance team never reaches these addresses
 
 // ------------------------------------------------------------------------------------------------------------------ looking
 export async function listRecords(ctx: StaffCtx, o: { status?: string | null; q?: string; offset?: number; limit?: number }) {
@@ -56,7 +56,7 @@ export async function openRecord(ctx: StaffCtx, id: string) {
   need(ctx, "view");
   const v = await staffVoter(ctx, id);
   if (v.status === "removed") throw new HttpError(404, "Not found.", "not_found");
-  if (!seesFull(ctx)) {
+  if (ctx.role !== "organizer") {
     await rateLimit(ctx.env, `open:${ctx.society.id}:${ctx.email}`, 300, 3_600_000, ctx.now);
     await commit(ctx.env, ctx.society.id, [], "record.opened", await staffActor(ctx.env, ctx.email, ctx.role), { unit: pubUnit(v.unit) }, ctx.now);
   }
@@ -277,7 +277,7 @@ export async function importRecords(ctx: StaffCtx, input: ImportInput) {
     rights: { wouldRefuse, ...rightsFound },
     sample: add.slice(0, 5).map(({ r, email }) => ({ unit: r.unit, name: full ? r.name : maskName(r.name), capacity: r.capacity, email: full ? email : maskEmail(email) })) };
   if (input.dryRun) {
-    if (!full) await commit(ctx.env, ctx.society.id, [], "records.import_checked", await staffActor(ctx.env, ctx.email, ctx.role), { rows: parsed.rowsRead }, ctx.now); // a Host's check of a sheet is noted, counts only
+    if (ctx.role !== "organizer") await commit(ctx.env, ctx.society.id, [], "records.import_checked", await staffActor(ctx.env, ctx.email, ctx.role), { rows: parsed.rowsRead }, ctx.now); // a Host's check of a sheet is noted, counts only
     return { dryRun: true, ...report };
   }
   if (wouldRefuse) throw new HttpError(400, wouldRefuse, "bad_rights");   // a right that was lost, unreadable or in conflict must not become a right: nothing is stored

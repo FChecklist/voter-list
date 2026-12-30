@@ -43,6 +43,20 @@
     return [el("h3", {}, "Proxies you hold"), el("ul", { class: "small" }, rows.map((p) => el("li", {}, `${p.title || KIND[p.scopeKind]}: you act for the owner of ${p.principalUnit}, until ${window.VL.fmtDay(p.expiresOn)}.`)))];
   }
 
+  // for a first-named owner: proxies that a co-owner of the same home appointed
+  function coOwnerList(redraw) {
+    const reg = P.data.coOwnerProxies || [], own = P.data.coOwnerEntries || [];
+    if (!reg.length && !own.length) return null;
+    const row = (text, path) => el("li", {}, text, " ", el("button", { class: "btn ghost small", type: "button", on: { click: async () => {
+      if (!(await window.VL.confirm("Cancel this proxy?", "The person will no longer act for this home.", "Yes, cancel it"))) return;
+      try { await api("POST", A(path), {}); toast("The proxy was canceled."); await load(redraw); } catch (x) { fail(x); }
+    } } }, "Cancel this proxy"));
+    return [el("h3", {}, "Proxies appointed by co-owners of this home"), el("ul", { class: "small" }, [
+      ...reg.map((p) => row(`${p.unit}: ${p.holderEmail}, until ${window.VL.fmtDay(p.expiresOn)}.`, `/proxies/${p.id}/cancel`)),
+      ...own.map((p) => row(`${p.unit}: ${p.name}, until ${window.VL.fmtDay(p.validUntil)}.`, `/member-proxies/${p.id}/cancel`)),
+    ])];
+  }
+
   function form(redraw) {
     const d = P.data, r = d.rules, err = window.VL.err();
     if (!d.events.length) return el("p", { class: "muted" }, "There is no meeting or election open for proxies right now. When one is announced, it will appear here.");
@@ -86,9 +100,9 @@
     if (!P.data && !P.err) { load(ctx.redraw); return [el("p", { class: "muted" }, "Loading…")]; }
     if (P.err) return [el("p", { class: "note bad" }, P.err), el("div", { class: "row" }, el("button", { class: "btn ghost", type: "button", on: { click: () => { P.err = null; load(ctx.redraw); } } }, "Try again"))];
     const d = P.data;
-    if (!d.open) return [el("p", { class: "note" }, "The Organizer has not opened proxies for this list yet. When they do, you can appoint someone here."), heldList()];
+    if (!d.open) return [el("p", { class: "note" }, "The Organizer has not opened proxies for this list yet. When they do, you can appoint someone here."), heldList(), coOwnerList(ctx.redraw)];
     return [el("p", { class: "muted" }, "A proxy is a person you choose to act for you at one meeting or election. The Organizer checks the form, as with the records."),
-      rulesNote(d.rules), el("h3", {}, "Proxies you have appointed"), madeList(ctx.redraw), heldList(), el("h3", {}, "Appoint a proxy"), form(ctx.redraw)];
+      rulesNote(d.rules), el("h3", {}, "Proxies you have appointed"), madeList(ctx.redraw), heldList(), coOwnerList(ctx.redraw), el("h3", {}, "Appoint a proxy"), form(ctx.redraw)];
   }
 
   window.VLP = {

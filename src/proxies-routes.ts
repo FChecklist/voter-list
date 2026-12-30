@@ -25,6 +25,8 @@ export function mountProxies(M: Mount): void {
     return json(await px.lodge(c, { scopeKind: s(b.scopeKind, 12), scopeId: s(b.scopeId, 80), holderEmail: s(b.holderEmail, 200), holderRole: s(b.holderRole, 80), holderRoleChoice: s(b.holderRoleChoice, 40), appointedOn: s(b.appointedOn, 10), filename: s(b.filename, 120), mime: s(b.mime, 40), base64: s(b.base64, 600_000) }), 201);
   });
   route("POST", "/api/v/:slug/proxies/:pid/revoke", async (r) => { const c = await voter(r); const b = await r.body(); return json(await px.revokeMine(c, r.params.pid!, s(b.reason, 400))); });
+  route("POST", "/api/v/:slug/proxies/:pid/cancel", async (r) => { const c = await voter(r); await r.body(); return json(await px.cancelCoOwner(c, r.params.pid!)); });
+  route("POST", "/api/v/:slug/member-proxies/:vid/cancel", async (r) => { const c = await voter(r); await r.body(); return json(await px.cancelCoOwnerEntry(c, r.params.vid!)); });
   route("GET", "/api/v/:slug/proxies/:pid/form", async (r) => { const d = await px.myForm(await voter(r), r.params.pid!); return file(d.body, d.type, d.filename, true); });
   // the Organizer
   route("GET", "/api/lists/:sid/proxy-rules", async (r) => json(await px.showRules(await staff(r))));

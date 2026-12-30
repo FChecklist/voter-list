@@ -8,6 +8,7 @@ import { aesDecrypt, aesEncrypt, b64url, deriveKey32, fromB64url, randomHex, sha
 import { Doc } from "./vendor/pdfdoc";
 import { NOTA, YNA, linkHash, pollOn, sealKey, sourceStands, type PollRow, type Question } from "./polls";
 import { msToLocal } from "./lists";
+import { cancelCountSql, proxyStopped } from "./member-types";
 import { tzOf } from "./tz";
 import type { D1Stmt, Env } from "./db";
 import type { SocietyRow } from "./store";
@@ -15,6 +16,7 @@ import type { SocietyRow } from "./store";
 const PDF_LIFE_MS = 24 * 3_600_000, PAD = 8192, PAD_ANSWER = 1024;
 export const VOTE_MSG = {
   badLink: "This link is not valid. Please use the newest link sent to you.",
+  proxyStopped: "This proxy was canceled or has run out, so this link no longer works.",
   notStarted: "Voting has not started yet.",
   ended: "Voting has ended.",
   cancelled: "This vote was canceled: the meeting or election was canceled or its notice changed.",
@@ -33,10 +35,19 @@ export async function purgePdfs(env: Env, now: number): Promise<void> {
 }
 
 interface VoterLine { flat_key: string; unit: string; email: string; weight_milli: number }
-export interface LinkCtx { poll: PollRow; society: SocietyRow; voter: VoterLine; voted: boolean }
+export interface LinkCtx { poll: PollRow; society: SocietyRow; voter: VoterLine; voted: boolean; cancels?: { sql: string; n: number } }
+
+/** An unused link stops working when the proxy behind it is canceled or runs out. A vote already cast stays. */
+async function unusedLink(env: Env, now: number, c: LinkCtx): Promise<LinkCtx> {
+  if (c.voted) return c;
+  const sql = await cancelCountSql(env);
+  const n = sql ? (await env.DB.prepare(`SELECT ${sql} AS n`).bind(c.society.id).first<{ n: number }>())!.n : 0; // counted before the check, so a later cancel shows
+  if (await proxyStopped(env, c.society, c.poll.ref_id, c.voter.flat_key, c.voter.email, now)) throw new HttpError(409, VOTE_MSG.proxyStopped, "proxy_stopped");
+  return sql ? { ...c, cancels: { sql, n } } : c;
+}
 
 /** The voter and vote a link stands for. A wrong, old or switched-off link is the same answer. */
-export async function linkContext(env: Env, token: unknown): Promise<LinkCtx> {
+export async function linkContext(env: Env, token: unknown, now?: number): Promise<LinkCtx> {
   const bad = new HttpError(404, VOTE_MSG.badLink, "bad_link");
   const t = String(token ?? "");
   if (!/^[0-9a-f]{32}$/.test(t)) throw bad;
@@ -48,7 +59,8 @@ export async function linkContext(env: Env, token: unknown): Promise<LinkCtx> {
   if (!society || society.erased_at) throw bad;
   if (!(await sourceStands(env, poll))) throw new HttpError(409, VOTE_MSG.cancelled, "cancelled");
   const voted = !!(await env.DB.prepare("SELECT 1 AS x FROM pl_voted WHERE poll_id = ? AND flat_key = ?").bind(poll.id, row.flat_key).first());
-  return { poll, society, voter: row, voted };
+  const found = { poll, society, voter: row, voted };
+  return now === undefined ? found : unusedLink(env, now, found);
 }
 const assertWindow = (p: PollRow, now: number) => {
   if (now < p.opens_at) throw new HttpError(409, VOTE_MSG.notStarted, "too_early");
@@ -132,6 +144,8 @@ export async function submitBallot(env: Env, now: number, c: LinkCtx, token: str
   const stmts: D1Stmt[] = [
     guardExists(env, VOTE_MSG.ended, "SELECT 1 FROM pl_polls WHERE id = ? AND state = 'open' AND opens_at <= ? AND closes_at > ? AND results_json IS NULL", poll.id, now, now),
     guardExists(env, VOTE_MSG.badLink, "SELECT 1 FROM pl_voters WHERE poll_id = ? AND flat_key = ? AND link_hash = ?", poll.id, voter.flat_key, await linkHash(token)),
+    // a proxy canceled at the same moment: the submit is refused and the link is checked again on the next try
+    ...(c.cancels ? [guardExists(env, "Something changed at the same moment. Please try again.", `SELECT 1 WHERE ${c.cancels.sql} = ?2`, society.id, c.cancels.n)] : []),
     db.prepare("INSERT INTO pl_voted (poll_id, flat_key) VALUES (?, ?)").bind(poll.id, voter.flat_key),
     ...ballots.map((b) => db.prepare("INSERT INTO pl_ballots (id, poll_id, question_id, weight_milli, sealed) VALUES (?, ?, ?, ?, ?)").bind(b.id, poll.id, b.q, voter.weight_milli, b.sealed)),
     db.prepare("INSERT INTO pl_pdfs (id, society_id, sealed, expires_at) VALUES (?, ?, ?, ?)").bind(await pdfId(secret), society.id, sealedPdf, now + PDF_LIFE_MS),

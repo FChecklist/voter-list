@@ -3,7 +3,7 @@ import { HttpError, rateLimit, sendMail, signupOpen, isListedOrganizer } from ".
 import { commit, guardChanged, staffActor, pseudonym } from "./audit";
 import { uid, type D1Stmt, type Env } from "./db";
 import { RULES } from "./model";
-import { need, type SocietyRow, type StaffCtx } from "./store";
+import { need, type SocietyRow, type StaffCtx, seesFull } from "./store";
 import { cleanEmail, cleanMobile, dateExample, parseDate, squeeze } from "./text";
 import { isZoneName, msToLocal as msToLocalTz, offsetAt, tzOf, wallToMs, type Tz } from "./tz";
 import { randomHex } from "./vendor/crypto";
@@ -138,7 +138,7 @@ export async function markStep(ctx: StaffCtx, what: "link_shared" | "hosts_skipp
 export async function listTeam(ctx: StaffCtx) {
   need(ctx, "view");
   const rs = await ctx.env.DB.prepare("SELECT email, role, permanent, created_at FROM memberships WHERE society_id = ? AND status = 'active' ORDER BY (role = 'organizer') DESC, permanent, created_at").bind(ctx.society.id).all<{ email: string; role: string; permanent: number; created_at: number }>();
-  const full = ctx.role === "organizer";
+  const full = seesFull(ctx);
   return {
     max: MAX_HOSTS,
     team: rs.results.map((m) => ({ email: full || m.email === ctx.email || m.permanent ? m.email : m.email.replace(/^(.).*(@.*)$/, "$1****$2"), role: m.role, permanent: !!m.permanent, you: m.email === ctx.email, since: m.created_at })),

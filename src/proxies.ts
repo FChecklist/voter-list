@@ -10,8 +10,9 @@ import { uid, type Env } from "./db";
 import { HttpError } from "./errors";
 import { checkDoc, voterActor, type VoterCtx } from "./records";
 import { need, onList, type SocietyRow, type StaffCtx, type VoterRow } from "./store";
-import { cleanEmail } from "./text";
-import { maskEmail } from "./vendor/masking";
+import { cleanEmail, unitKey } from "./text";
+import { mask4 } from "./published";
+import { cancelByFirstOwner, coOwnerEntries, currentChecks, TYPE_LABEL } from "./member-types";
 import { addDays, checkLodge, checkRoleChoice, dayOf, inForceOn, NO_BARRED_ROLE, parseRules, PX, shownState, type ProxyRules, type StoredState } from "./proxies-core";
 import { proxyTablesExist, usedDocBytes } from "./proxy-tables";
 
@@ -85,7 +86,7 @@ const view = (s: SocietyRow, p: Full, now: number, who: "principal" | "organizer
   return {
     id: p.id, scopeKind: p.scope_kind, scopeId: p.scope_id, state: shown, stateText: STATE_TEXT[shown], appointedOn: p.appointed_on, expiresOn: p.expires_on, lodgedAt: p.lodged_at,
     holderRole: p.holder_role, hasForm: p.docs > 0, formName: who === "holder" ? null : p.docName, formSize: who === "holder" ? null : p.docSize, reason: p.state === "sent_back" || p.state === "revoked" ? p.reason : "",
-    ...(who === "holder" ? { principalUnit: p.principal_unit, principalEmail: maskEmail(p.principal_email) } : { holderEmail: p.holder_email }),
+    ...(who === "holder" ? { principalUnit: p.principal_unit, principalEmail: mask4(p.principal_email) } : { holderEmail: p.holder_email }),
     ...(who === "organizer" ? { principalEmail: p.principal_email, principalUnit: p.principal_unit, approvedAt: p.approvedTs, revokedAt: p.revokedTs, roleChoice: p.role_answer, roleDeclared: p.role_answer === "none" ? "None of the barred roles" : "Not asked (the rules barred no role then)" } : {}),
     canRevoke: who !== "holder" && (p.state === "sent" || p.state === "approved"),
   };
@@ -109,7 +110,10 @@ export async function mine(c: VoterCtx) {
   }
   const titles = new Map<string, string>();
   for (const p of [...made, ...held]) if (!titles.has(p.scope_id)) titles.set(p.scope_id, await titleOf(c.env, c.society, p));
+  // for a first owner: what the co-owners of the same home appointed, so it can be canceled
+  const co = await coOwnerProxies(c);
   return {
+    coOwnerProxies: co, coOwnerEntries: await coOwnerEntries(c.env, c.society.id, c.email),
     open: !!rules, today,
     rules: rules ? { maxPerHolder: rules.maxPerHolder, expiryDays: rules.expiryDays, lodgeHours: rules.lodgeHours, formRequired: rules.formRequired, formName: rules.formName, bannedRoles: rules.bannedRoles } : null,
     events: events.filter((x) => x.lodgeBy > c.now),
@@ -177,6 +181,30 @@ export async function revokeMine(c: VoterCtx, id: string, reason: string) {
     "proxy.revoked", await voterActor(c.env, c.email), { proxy: id, by: "principal" }, c.now);
   return (await mine(c)).made.find((x) => x.id === id)!;
 }
+/** The live proxies that co-owners appointed for a home where this person is checked as the first owner. */
+async function coOwnerProxies(c: VoterCtx) {
+  const checks = [...(await currentChecks(c.env, c.society.id)).values()];
+  const homes = new Set(checks.filter((x) => x.type === 1 && x.email === c.email.toLowerCase()).map((x) => x.unit_key));
+  const out: Array<{ id: string; unit: string; holderEmail: string; expiresOn: string }> = [];
+  for (const co of checks.filter((x) => x.type === 2 && homes.has(x.unit_key))) {
+    for (const p of await load(c.env, "n.society_id = ? AND lower(n.principal_email) = ? AND n.state IN ('sent','approved')", c.society.id, co.email)) {
+      if (unitKey(p.principal_unit) === co.unit_key && !out.some((x) => x.id === p.id)) out.push({ id: p.id, unit: co.unit, holderEmail: mask4(p.holder_email), expiresOn: p.expires_on });
+    }
+  }
+  return out;
+}
+/** A first owner cancels a proxy given by a co-owner of the same home. */
+export async function cancelCoOwner(c: VoterCtx, id: string) {
+  notErased(c.society);
+  if (!(await coOwnerProxies(c)).some((p) => p.id === id)) throw notFound();
+  await commit(c.env, c.society.id, [c.env.DB.prepare("INSERT INTO proxy_events (society_id, proxy_id, ts, kind, actor_email, actor_role, reason) VALUES (?, ?, ?, 'revoked', ?, 'principal', ?)").bind(c.society.id, id, c.now, c.email, "Canceled by the first-named owner of the home.")],
+    "proxy.revoked", await voterActor(c.env, c.email), { proxy: id, by: "first_owner" }, c.now);
+  return mine(c);
+}
+export async function cancelCoOwnerEntry(c: VoterCtx, voterId: string) {
+  await cancelByFirstOwner(c.env, c.now, c.society, c.email, voterId);
+  return mine(c);
+}
 /** Only the person who appointed the proxy can read the form (the holder and everyone else get "not found"). */
 export async function myForm(c: VoterCtx, id: string) {
   await ownProxy(c, id);
@@ -209,10 +237,11 @@ export async function list(ctx: StaffCtx, o: { state?: string | null; scopeId?: 
   const today = dayOf(ctx.now, tzOf(ctx.society));
   const titles = new Map<string, string>();
   const finalList = await finalListEmails(ctx.env, ctx.society.id); // null: no final list yet, so nobody can be said to be off it
+  const checked = [...(await currentChecks(ctx.env, ctx.society.id)).values()];
   const out = [];
   for (const p of rows) {
     if (o.scopeId && p.scope_id !== o.scopeId) continue;
-    const v = { ...view(ctx.society, p, ctx.now, "organizer"), holderOnFinalList: finalList === null ? null : finalList.has(p.holder_email.toLowerCase()) };
+    const v = { ...view(ctx.society, p, ctx.now, "organizer"), holderOnFinalList: finalList === null ? null : finalList.has(p.holder_email.toLowerCase()), appointedByType: TYPE_LABEL[checked.find((x) => x.email === p.principal_email.toLowerCase() && x.type <= 2)?.type ?? 0] ?? "" };
     if (o.state && o.state !== "all" && v.state !== o.state) continue;
     if (!titles.has(p.scope_id)) titles.set(p.scope_id, await titleOf(ctx.env, ctx.society, p));
     out.push({ ...v, title: titles.get(p.scope_id) ?? "" });

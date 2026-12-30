@@ -277,7 +277,7 @@ describe("officers, opening and the run of the meeting", () => {
     const full = (await w.h.call("GET", `${w.base}/${m.mid}`, undefined, w.jar)).json.people.find((p: any) => p.role === "chair");
     expect(full.email).toBe("chair@sample.example");
     const masked = shown.people.find((p: any) => p.role === "chair");
-    expect(masked.email).not.toBe("chair@sample.example"); expect(masked.name).not.toBe("Mr Chair Person");
+    expect(masked.email).toBe("chair@sample.example"); expect(masked.name).toBe("Mr Chair Person"); // co-organizers see all (30 Dec 2026)
     // a draft cannot be opened
     const d = need(await meeting(w, { title: "Another meeting" }), 201).meeting.id;
     expect((await w.h.call("POST", `${w.base}/${d}/open`, {}, w.jar)).json.code).toBe("not_noticed");
@@ -398,7 +398,7 @@ describe("motions and results (CP-214 to CP-219, CP-235, CP-236)", () => {
     expect((await w.h.call("POST", `${w.base}/${m.mid}/motions`, { itemId: m.items[1], text: "That the budget is approved.", majority: "simple", moverVoterId: w.v.asha, seconderVoterId: w.v.bharat }, w.coJar)).status).toBe(201);
     const two = (await w.h.call("GET", `${w.base}/${m.mid}/decisions`, undefined, w.coJar)).json.motions;
     expect(two.map((x: any) => x.n)).toEqual([1, 2]);
-    expect(two[0].mover.name).not.toBe("Asha Sample"); // masked for a co-organizer
+    expect(two[0].mover.name).toBe("Asha Sample"); // co-organizers see all (30 Dec 2026)
     expect((await w.h.call("GET", `${w.base}/${m.mid}/decisions`, undefined, w.jar)).json.motions[0].mover.name).toBe("Asha Sample");
     expect(() => w.h.raw.query("INSERT INTO mtg_motions (id, society_id, meeting_id, item_id, number, text, mover_voter_id, seconder_voter_id, majority, created_by, created_at) VALUES ('z', ?, ?, ?, 9, 'Same two', 'a', 'a', 'simple', 'p', 1)").run(w.sid, m.mid, m.items[1]!)).toThrow(/CHECK constraint failed/); // the database refuses mover = seconder as well
   });
@@ -468,7 +468,7 @@ describe("motions and results (CP-214 to CP-219, CP-235, CP-236)", () => {
     expect(d.result).toMatchObject({ method: "show_of_hands", methodText: "Show of hands", for: 2, against: 1, abstain: 0, outcome: "passed", outcomeText: "Passed", quorum: { eligible: 4, required: 2, present: 3 } });
     expect(d.result.countedBy).toEqual([{ name: "Mr Counter One", email: "counter1@sample.example" }]);
     const masked = (await w.h.call("GET", `${w.base}/${m.mid}/decisions`, undefined, w.coJar)).json.motions[0].result.countedBy[0];
-    expect(masked.email).not.toContain("counter1@sample.example"); expect(masked.name).not.toBe("Mr Counter One");
+    expect(masked.email).toBe("counter1@sample.example"); expect(masked.name).toBe("Mr Counter One"); // co-organizers see all (30 Dec 2026)
     expect((await result(w, m.mid, x.id)).json.code).toBe("motion_done");
     expect(() => w.h.raw.query("UPDATE mtg_results SET outcome = 'not_passed'").run()).toThrow(/append-only/);
     expect(() => w.h.raw.query("DELETE FROM mtg_results").run()).toThrow(/append-only/);
@@ -584,7 +584,7 @@ describe("action items", () => {
       expect((await add(bad)).status, JSON.stringify(bad)).toBe(bad.motionId ? 404 : 400);
     const r = need(await add({}, w.coJar), 201);
     expect(r.actions[0]).toMatchObject({ text: "Get three quotes for the roof repair", dueDate: "2026-12-31", status: "open", statusText: "Open" });
-    expect(r.actions[0].owner.email).not.toBe("owner@sample.example"); // a co-organizer sees it masked
+    expect(r.actions[0].owner.email).toBe("owner@sample.example"); // co-organizers see all (30 Dec 2026)
     const full = (await w.h.call("GET", `${w.base}/${m.mid}/actions`, undefined, w.jar)).json.actions[0];
     expect(full.owner).toEqual({ name: "Mr Owner Person", email: "owner@sample.example" });
     expect((await w.h.call("PATCH", `${w.base}/${m.mid}/actions/${full.id}`, { status: "finished" }, w.jar)).status).toBe(400);
@@ -633,8 +633,8 @@ describe("the end of the meeting: names, report and the public page", () => {
     expect(r.report.minutes.versions.length).toBe(1); expect(r.report.trail.seq).toBeGreaterThan(10);
     expect(audits(w.h, "meeting.report_taken")).toBe(1);
     const co = need(await w.h.call("GET", `${w.base}/${m.mid}/report.json`, undefined, w.coJar), 200);
-    expect(JSON.stringify(co.report)).not.toContain("counter1@sample.example"); expect(JSON.stringify(co.report)).not.toContain("owner@sample.example");
-    expect(co.fingerprint).not.toBe(r.fingerprint); expect(audits(w.h, "meeting.report_taken")).toBe(2);
+    expect(JSON.stringify(co.report)).toContain("counter1@sample.example"); expect(JSON.stringify(co.report)).toContain("owner@sample.example"); // co-organizers see all (30 Dec 2026)
+    expect(audits(w.h, "meeting.report_taken")).toBe(2);
     expect((await w.h.call("GET", `/api/lists/${w.sid}/audit/verify`, undefined, w.jar)).json.ok).toBe(true);
   });
 

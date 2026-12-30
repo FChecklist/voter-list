@@ -149,10 +149,10 @@ describe("attendance sheet (CSV)", () => {
     expect(rows[1]).toMatch(/^A-1,Asha Sample,asha@sample.example,Yes,Organizer or co-organizer,"[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d\d (AM|PM) UTC\+05:30"$/);
     expect(rows[2]).toBe("B-2,Bharat Sample,bharat@sample.example,No,,");
   });
-  test("a co-organizer gets masked names and email addresses", async () => {
+  test("a co-organizer sees names and email addresses in full (owner's rule, 30 Dec 2026)", async () => {
     const s = await society();
     const t = (await s.h.call("GET", `/api/lists/${s.sid}/attendance/sessions/${s.id}/sheet.csv`, undefined, s.coJar)).text;
-    expect(t).not.toContain("Asha Sample"); expect(t).not.toContain("asha@sample.example"); expect(t).not.toContain("bharat@sample.example");
+    expect(t).toContain("Asha Sample,asha@sample.example"); expect(t).toContain("bharat@sample.example");
     expect(rowsOf(t)).toHaveLength(3);
   });
   test("a person marked by email code shows that way; a closed session still downloads", async () => {

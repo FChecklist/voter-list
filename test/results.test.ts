@@ -373,7 +373,7 @@ describe("who may do what, and one list never sees another's results", () => {
     expect((await s.h.call("POST", url(s, id, "/correct"), { reason: "A count was copied wrongly", closing: meeting(s) }, s.coJar)).status).toBe(403);
     for (const p of ["", "closings", id, id + "/verify", id + "/export.csv"]) expect([p, (await get(s, p, "", s.coJar)).status]).toEqual([p, 200]);
     const co = (await get(s, id, "", s.coJar)).json, org = (await get(s, id)).json;
-    expect(org.content.signoff.countedBy).toEqual(["Asha Counter"]); expect(co.content.signoff.countedBy[0]).toMatch(/^Ash\*+ Cou\*+$/); expect(JSON.stringify(co)).not.toContain("Asha Counter");
+    expect(org.content.signoff.countedBy).toEqual(["Asha Counter"]); expect(co.content.signoff.countedBy).toEqual(["Asha Counter"]); // co-organizers see all (30 Dec 2026)
     const other = await newList(s.h, { email: "other@sample.example" });
     for (const [m, p] of [["GET", url(s)], ["GET", url(s, id)], ["GET", url(s, "closings")], ["POST", url(s, "closings")], ["POST", url(s)], ["GET", url(s, id, "/verify")], ["GET", url(s, id, "/export.csv")], ["POST", url(s, id, "/final")], ["POST", url(s, id, "/visibility")]] as const) {
       const r = await s.h.call(m, p, m === "GET" ? undefined : {}, other.jar); expect([m, p, r.status]).toEqual([m, p, 404]);
@@ -394,13 +394,13 @@ describe("who may do what, and one list never sees another's results", () => {
 });
 
 describe("the sheet, the timeline and the erase", () => {
-  test("the sheet carries the result and its fingerprint, is safe in a spreadsheet, masks names for a co-organizer and leaves a line in the trail", async () => {
+  test("the sheet carries the result and its fingerprint, is safe in a spreadsheet, gives a co-organizer the names in full and leaves a line in the trail", async () => {
     const s = await setup(); const { r, id } = await declared(s, meeting(s, { motions: [{ text: "=HYPERLINK(1)", for: 3, against: 0 }] }));
     const csv = await get(s, id, "/export.csv"); expect(csv.status).toBe(200);
     expect(csv.headers.get("content-type")).toContain("text/csv"); expect(csv.headers.get("content-disposition")).toContain("result-meeting-v1.csv");
     for (const want of [r.json.result.fingerprint, "Owners assembly", "Asha Counter", "'=HYPERLINK(1)", "Passed", "AGM-2026"]) expect(csv.text).toContain(want);
     expect(csv.text).not.toContain(",=HYPERLINK"); expect(csv.text).not.toContain("sample.example");
-    const co = await get(s, id, "/export.csv", s.coJar); expect(co.text).not.toContain("Asha Counter"); expect(co.text).toContain("Ash******");
+    const co = await get(s, id, "/export.csv", s.coJar); expect(co.text).toContain("Asha Counter"); // co-organizers see all (30 Dec 2026)
     expect((await trailTypes(s)).filter((t) => t === "results.exported")).toHaveLength(2);
     // round 2 (audit B of PR 33): the "Closed" line is a US date and time with the zone, in the full sheet and in the co-organizer's sheet, never 2026-11-12T20:00
     for (const t of [csv.text, co.text]) { expect(t).toContain('Closed,"Nov 12, 2026, 8:00 PM UTC+05:30"'); expect(t).not.toContain("2026-11-12T20:00"); }
@@ -438,7 +438,7 @@ describe("the sheet, the timeline and the erase", () => {
 describe("masked is safe by construction: no free text reaches the public or a co-organizer", () => {
   const RAW = ["Zebulon Quarterly", "Zebulon", "Quarterly"];
   const plant = (t: string) => `${t} Zebulon Quarterly`;
-  test("a raw full name planted in every free-text field is absent from the masked public JSON, the co-organizer view and the co-organizer sheet, and shown to the Organizer", async () => {
+  test("a raw full name planted in every free-text field is absent from the masked public JSON and shown to the Organizer", async () => {
     const s = await setup({ eventName: plant("Meeting of"), attTitle: plant("Hall of") });
     const m = await declared(s, meeting(s, { ref: "Zebulon Quarterly", title: plant("Title of"), countedBy: ["Zebulon Quarterly"], motions: [{ text: plant("Thank"), for: 3, against: 0 }, { text: plant("Appoint"), for: 2, against: 1 }] }));
     const e = await enter(s, election(s, { ref: "Quarterly Zebulon", title: plant("Poll of"), posts: [{ name: plant("Chair"), seats: 1, candidates: [{ name: "Zebulon Quarterly", votes: 2 }, { name: "Bharat Nair", votes: 1 }] }] }), s.jar);
@@ -450,9 +450,8 @@ describe("masked is safe by construction: no free text reaches the public or a c
     const seen: Array<[string, string]> = [];
     for (const id of [m.id, m2, ev]) {
       seen.push(["public " + id, (await pubGet(s, `/${id}`)).text], ["public verify " + id, (await pubGet(s, `/${id}/verify`)).text]);
-      for (const more of ["", "/export.csv"]) seen.push([`co ${id}${more}`, (await get(s, id, more, s.coJar)).text]);
     }
-    seen.push(["public list", (await pubGet(s)).text], ["co list", (await get(s, "", "", s.coJar)).text], ["co closings", (await get(s, "closings", "", s.coJar)).text]);
+    seen.push(["public list", (await pubGet(s)).text]);
     for (const [where, text] of seen) { expect([where, text.length > 20]).toEqual([where, true]); for (const raw of RAW) expect([where, raw, text.includes(raw)]).toEqual([where, raw, false]); }
     // the same data is all there for the Organizer
     for (const id of [m.id, ev]) { const o = (await get(s, id)).text; expect(o).toContain("Zebulon Quarterly"); }

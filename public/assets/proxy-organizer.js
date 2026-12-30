@@ -65,7 +65,7 @@
       try { await api("POST", `/api/lists/${sid}/proxies/${id}/revoke`, { reason: a.reason }); toast("Revoked."); await again(); } catch (x) { fail(x); }
     };
     return window.VL.table(["For", "Appointed by", "Acts for them", "Said about the role", "Form dated", "Counts until", "State", ""], list.proxies.map((p) => el("tr", {},
-      el("td", {}, `${KIND[p.scopeKind]}: ${p.title}`), el("td", {}, `${p.principalUnit}, ${p.principalEmail}`), el("td", {}, p.holderEmail, p.holderOnFinalList === false ? el("div", { class: "note bad tiny" }, "Not on the final list: this proxy will not show in the snapshot.") : p.holderOnFinalList === null ? el("div", { class: "tiny muted" }, "No final list yet.") : null),
+      el("td", {}, `${KIND[p.scopeKind]}: ${p.title}`), el("td", {}, `${p.principalUnit}, ${p.principalEmail}`, p.appointedByType ? el("div", { class: "tiny muted" }, p.appointedByType) : null), el("td", {}, p.holderEmail, p.holderOnFinalList === false ? el("div", { class: "note bad tiny" }, "Not on the final list: this proxy will not show in the snapshot.") : p.holderOnFinalList === null ? el("div", { class: "tiny muted" }, "No final list yet.") : null),
       el("td", {}, el("div", {}, el("b", {}, "Declared: "), p.roleDeclared), el("div", { class: "tiny" }, "Free words: ", p.holderRole || "none said")), el("td", {}, window.VL.fmtDay(p.appointedOn)), el("td", {}, window.VL.fmtDay(p.expiresOn)),
       el("td", {}, el("span", { class: "badge " + (p.state === "approved" ? "ok" : p.state === "sent" ? "info" : "bad") }, p.stateText), p.reason ? el("div", { class: "tiny" }, p.reason) : null),
       el("td", {}, el("div", { class: "row" },

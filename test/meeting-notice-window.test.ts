@@ -290,7 +290,7 @@ describe("who was entitled to each notice, and what happened to the email", () =
     const full = (await w.h.call("GET", `${w.base}/${mid}/notice-recipients`, undefined, w.jar)).text;
     expect(full).toContain("asha@sample.example"); expect(full).toContain("Asha Sample");
     const masked = (await w.h.call("GET", `${w.base}/${mid}/notice-recipients`, undefined, w.coJar)).text;
-    expect(masked).not.toContain("asha@sample.example"); expect(masked).not.toContain("Asha Sample"); expect(masked).toContain("delivery");
+    expect(masked).toContain("asha@sample.example"); expect(masked).toContain("Asha Sample"); expect(masked).toContain("delivery"); // co-organizers see all (30 Dec 2026)
     const shown = await w.h.call("GET", `${w.base}/${mid}`, undefined, w.coJar);
     expect(shown.json.notices[0].delivery).toEqual({ entitled: 3, sent: 0, failed: 0, notAttempted: 3 });
     expect(shown.text).not.toContain("asha@sample.example");
@@ -341,7 +341,7 @@ describe("posted on the notice board, recorded by hand", () => {
     need(await post(w, mid, "2026-11-11"), 201); // a second posting is another record; none is overwritten
     expect(need(await w.h.call("GET", `${w.base}/${mid}`, undefined, w.jar), 200).notices[0].postedOnBoard.map((x: any) => x.postedOn)).toEqual(["2026-11-11", "2026-11-11"]);
     const co = await w.h.call("GET", `${w.base}/${mid}`, undefined, w.coJar);
-    expect(co.text).not.toContain("organizer@sample.example"); expect(co.json.notices[0].postedOnBoard[0].recordedBy).toContain("*");
+    expect(co.json.notices[0].postedOnBoard[0].recordedBy).toBe("organizer@sample.example"); // co-organizers see all (30 Dec 2026)
     const pub = await w.h.call("GET", `/api/v/${w.slug}/meetings/${mid}`);
     expect(pub.status).toBe(200); expect(pub.text).not.toContain("organizer@sample.example"); expect(pub.text).not.toContain("postedOnBoard");
     expect(() => w.h.raw.query("UPDATE mtg_notice_posts SET posted_on = '2026-01-01'").run()).toThrow(/append-only/);

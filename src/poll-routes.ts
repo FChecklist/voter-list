@@ -64,7 +64,7 @@ export function mountPolls(m: PollMount) {
   });
 
   // the holder of a voting link
-  const byLink = async (r: PollReq, token: unknown) => { await vote.purgePdfs(r.env, r.now); const c = await vote.linkContext(r.env, token); r.actor.email = c.voter.email; r.actor.societyId = c.society.id; return c; };
+  const byLink = async (r: PollReq, token: unknown) => { await vote.purgePdfs(r.env, r.now); const c = await vote.linkContext(r.env, token, r.now); r.actor.email = c.voter.email; r.actor.societyId = c.society.id; return c; };
   route("POST", "/api/ballot/view", async (r) => { const b = await r.body(); return json(await vote.viewBallot(await byLink(r, b.v), r.now), 200, NOINDEX); });
   route("POST", "/api/ballot/submit", async (r) => { const b = await r.body(); const c = await byLink(r, b.v); return json(await vote.submitBallot(r.env, r.now, c, String(b.v), b, r.url.origin), 201, NOINDEX); });
   route("POST", "/api/ballot/pdf", async (r) => {

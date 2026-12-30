@@ -547,6 +547,13 @@
     "This email address is on more than one unit. It counts as one person, so it can mark one person present in each session. To mark someone else, please ask the Organizer or a co-organizer.": "यह ई-मेल आईडी एक से ज़्यादा फ़्लैट में है। यह एक व्यक्ति गिनी जाती है, इसलिए हर सत्र में एक व्यक्ति की उपस्थिति दर्ज कर सकती है। किसी और की उपस्थिति दर्ज कराने के लिए कृपया आयोजक या सह-आयोजक से कहिए।",
     "This page could not be opened just now. Nothing was changed. Please try again.": "यह पन्ना अभी खुल नहीं सका। कुछ भी नहीं बदला है। कृपया फिर कोशिश कीजिए।",
     "Try again": "फिर कोशिश कीजिए",
+    // member types and the attendance team (30 Dec 2026): drafts, not yet reviewed
+    "Attendance team": "उपस्थिति टीम",
+    "A session is shown here from its start time, for 24 hours, while it is open.": "सत्र यहाँ उसके शुरू होने के समय से 24 घंटे तक दिखता है, जब तक वह खुला है।",
+    "These people can sign in here to mark who is present. From a session's start time, for 24 hours, while it is open, they see each person's name, unit, email address, mobile number and type, and that is written down. They see nothing after it is closed.": "ये लोग यहाँ साइन इन करके उपस्थिति लगा सकते हैं। सत्र शुरू होने के समय से 24 घंटे तक, जब तक वह खुला है, उन्हें हर व्यक्ति का नाम, यूनिट, ईमेल पता, मोबाइल नंबर और प्रकार दिखता है, और यह दर्ज किया जाता है। सत्र बंद होने के बाद उन्हें कुछ नहीं दिखता।",
+    "Add to the attendance team": "उपस्थिति टीम में जोड़िए",
+    "Full details are shown only from the start time, for 24 hours, while this session is open. Each time they are opened is written down.": "पूरा विवरण केवल शुरू होने के समय से 24 घंटे तक दिखता है, जब तक यह सत्र खुला है। हर बार खोलना दर्ज किया जाता है।",
+    "Type": "प्रकार",
   },
   patterns: [
     [/^Please choose a country from the list: (.+)\.$/, (c) => "कृपया सूची में से देश चुनिए: " + c.split(", ").map((x) => window.VL.tr(x)).join(", ") + "।"],

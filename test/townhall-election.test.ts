@@ -21,7 +21,7 @@ async function world(open = true) {
   if (!open) return { w, pid, aid };
   need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/publish-attendance`, {}, w.jar), 200);
   need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/code`, {}, w.jar), 200);
-  need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/open`, { code: w.h.code(w.organizer) }, w.jar), 200);
+  need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/open`, { code: w.h.code(w.organizer), ackWarnings: true }, w.jar), 200);
   need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/links`, {}, w.jar), 200);
   need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/links`, {}, w.jar), 200);
   return { w, pid, aid };
@@ -48,7 +48,7 @@ describe("an election by the emailed link", () => {
     need(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions/${aid}/mark`, { voterId: late }, w.jar), 200);
     need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/publish-attendance`, {}, w.jar), 200);
   need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/code`, {}, w.jar), 200);
-    expect(need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/open`, { code: w.h.code(w.organizer) }, w.jar), 200).waiting).toBe(7);
+    expect(need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/open`, { code: w.h.code(w.organizer), ackWarnings: true }, w.jar), 200).waiting).toBe(7);
     for (let i = 0; i < 2; i++) need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/links`, {}, w.jar), 200);
     need(await w.h.call("POST", "/api/ballot/submit", { v: linkOf(w, "late@sample.example"), answers: { [w.posts[0]!.id]: [cand(w, 0)] }, confirm: "FINAL" }), 201);
     expect((await add({ email: emailOf(0) })).json.code).toBe("opened");

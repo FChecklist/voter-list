@@ -193,8 +193,8 @@
   OR.extras = function () {
     if (!S.ov) return [];
     const mk = (key, title, body) => el("details", { class: "card", open: X.open === key, on: { toggle: (e) => { if (e.target.open) { X.open = key; load(key); } } } }, el("summary", { style: "cursor:pointer;font-weight:600" }, title), el("div", { id: "x-" + key }, X.open === key ? body() : null));
-    const load = async (k) => { const n = document.getElementById("x-" + k); if (!n || n.dataset.done) return; n.dataset.done = "1"; try { if (k === "audit") await paintAudit(n); else if (k === "proxies" && OR.paintProxies) await OR.paintProxies(n); else await paintErase(n); } catch (e) { fail(e); } };
-    return [el("h2", { style: "margin-top:24px" }, "More"), mk("audit", "The signed trail: who did what", () => null), ...(OR.paintProxies && OR.isOrg() ? [mk("proxies", "Proxies: who may act for whom", () => null)] : []), mk("erase", "How the details are kept", () => null), ...(OR.isOrg() ? [el("p", { class: "small" }, el("a", { href: `/api/lists/${S.sid}/activity.csv` }, "Download the activity log"))] : [])];
+    const load = async (k) => { const n = document.getElementById("x-" + k); if (!n || n.dataset.done) return; n.dataset.done = "1"; try { if (k === "audit") await paintAudit(n); else if (k === "proxies" && OR.paintProxies) await OR.paintProxies(n); else if (k === "types" && OR.paintTypes) await OR.paintTypes(n); else await paintErase(n); } catch (e) { fail(e); } };
+    return [el("h2", { style: "margin-top:24px" }, "More"), mk("audit", "The signed trail: who did what", () => null), ...(OR.paintProxies && OR.isOrg() ? [mk("proxies", "Proxies: who may act for whom", () => null)] : []), ...(OR.paintTypes ? [mk("types", "Member types: who is who, and who may vote", () => null)] : []), mk("erase", "How the details are kept", () => null), ...(OR.isOrg() ? [el("p", { class: "small" }, el("a", { href: `/api/lists/${S.sid}/activity.csv` }, "Download the activity log"))] : [])];
   };
   async function paintAudit(n) {
     const a = await api("GET", `/api/lists/${S.sid}/audit`);

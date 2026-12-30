@@ -10,7 +10,7 @@ import { uid, type D1Stmt, type Env } from "./db";
 import { EL, MODE_WORDS } from "./election-messages";
 import { attendanceSessionExists } from "./elections-links";
 import { localToMs, msToLocal, noContactDetails } from "./lists";
-import { need, type SocietyRow, type StaffCtx } from "./store";
+import { need, type SocietyRow, type StaffCtx, seesFull } from "./store";
 import { cleanEmail, squeeze } from "./text";
 import { canonical } from "./vendor/canonical";
 import { randomHex, sha256Hex } from "./vendor/crypto";
@@ -336,8 +336,8 @@ export async function staffView(ctx: StaffCtx, eid: string) {
     ...baseView(e, posts, ctx.society), next: overdue ? (await staffStands(ctx.env, ctx.society.id, e.id)
       ? "The voting time is over and no vote is taken, but the election has NOT closed: a person who runs this election (the Organizer or a co-organizer) has a nomination that still stands. Remove that person from the team or have the nomination withdrawn; the next visit then closes it at the stated closing time."
       : "The voting time is over and no vote is taken, but the close could not be recorded just now. It is tried again on every visit; if this stays, ask whoever looks after the system.") : NEXT[e.status],
-    officials: officials.map((o) => ({ role: o.role, name: o.name, email: ctx.role === "organizer" ? o.email : maskEmail(o.email) })),
-    nominations: noms.map((n) => ({ ...nomView(n, true), ...(ctx.role === "organizer" ? {} : { email: maskEmail(n.email) }) })), // a co-organizer sees nominees' email addresses masked, as in nominationsForTeam
+    officials: officials.map((o) => ({ role: o.role, name: o.name, email: seesFull(ctx) ? o.email : maskEmail(o.email) })),
+    nominations: noms.map((n) => ({ ...nomView(n, true), ...(seesFull(ctx) ? {} : { email: maskEmail(n.email) }) })),
     turnout: e.status === "draft" || e.status === "notice" || e.status === "candidates_final" || e.status === "cancelled" ? null : await counts(ctx.env, e),
     scheduleHistory: await scheduleHistory(ctx.env, e.id, tzOf(ctx.society)),
     // EL-7: present only when a signing rule or request exists, so every older election keeps exactly the shape it had (the module is loaded only then)
@@ -556,7 +556,7 @@ export async function decideAppeal(ctx: StaffCtx, eid: string, nid: string, inpu
 export async function nominationsForTeam(ctx: StaffCtx, eid: string) {
   gate(ctx.env); need(ctx, "electView");
   const e = await getElection(ctx.env, ctx.society.id, eid, ctx.now);
-  return { nominations: (await nominationsOf(ctx.env, e.id)).map((n) => ({ ...nomView(n, true), ...(ctx.role === "organizer" ? {} : { email: maskEmail(n.email) }) })) };
+  return { nominations: (await nominationsOf(ctx.env, e.id)).map((n) => ({ ...nomView(n, true), ...(seesFull(ctx) ? {} : { email: maskEmail(n.email) }) })) };
 }
 
 /** The people named for the election see every nomination. Only the inspector of elections sees the email addresses in full. */

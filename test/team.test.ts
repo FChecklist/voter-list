@@ -45,12 +45,12 @@ describe("the team", () => {
     expect((await h.call("GET", `/api/lists/${sid}`)).status).toBe(401);
   });
 
-  test("the standing host works on the Organizer's behalf, sees records masked, and every opening is on the signed log", async () => {
+  test("the standing host works on the Organizer's behalf, sees records in full, and every opening is on the signed log", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
     await enrolVoter(h, slug, "asha@sample.example", { name: "Asha Sample" });
     const host = await h.staff(PERM);
     const list = (await h.call("GET", `/api/lists/${sid}/records`, undefined, host)).json;
-    expect(list.masked).toBe(true); expect(list.records[0].name).not.toContain("Sample"); expect(list.records[0].email).not.toContain("asha@");
+    expect(list.masked).toBe(false); expect(list.records[0].name).toBe("Asha Sample"); expect(list.records[0].email).toBe("asha@sample.example"); // co-organizers see all (30 Dec 2026)
     const w = list.records.map((x: any) => ({ id: x.id, rev: x.revision }));
     const open = await h.call("GET", `/api/lists/${sid}/records/${w[0].id}`, undefined, host);
     expect(open.status).toBe(200); expect(JSON.stringify(open.json)).toContain("Asha Sample");

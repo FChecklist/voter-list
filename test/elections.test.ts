@@ -29,7 +29,7 @@ describe("elections are dark until switched on", () => {
 });
 
 describe("setting up an election", () => {
-  test("only the Organizer makes one; a co-organizer can read it, with the officials' email addresses masked", async () => {
+  test("only the Organizer makes one; a co-organizer can read it, with the officials' email addresses in full", async () => {
     const b = await base({ voters: 6 });
     const body = { title: "Committee election", mode: "online", schedule: SCHED, posts: [{ title: "President", seats: 1 }], officials: OFFICIALS };
     expect((await b.h.call("POST", `/api/lists/${b.sid}/elections`, body, b.coJar)).status).toBe(403);
@@ -38,7 +38,7 @@ describe("setting up an election", () => {
     expect(r.json.election).toMatchObject({ status: "draft", mode: "online", rules: { fixed: false, nota: false, randomOrder: true, weighting: "equal" }, schedule: { timeZone: "UTC+05:30", nominationsOpen: SCHED.nominationsOpen } });
     expect(r.json.election.officials.find((o: any) => o.role === "returning_officer").email).toBe(RO);
     const co = await b.h.call("GET", `/api/lists/${b.sid}/elections/${r.json.election.id}`, undefined, b.coJar); expect(co.status).toBe(200);
-    expect(co.json.officials.find((o: any) => o.role === "returning_officer").email).toMatch(/^\*{8}.*@sample\.example$/);
+    expect(co.json.officials.find((o: any) => o.role === "returning_officer").email).toBe(RO); // owner's rule, 30 Dec 2026: co-organizers see all
     expect((await b.h.call("GET", `/api/lists/${b.sid}/elections`, undefined, b.coJar)).json.elections).toHaveLength(1);
     // the signed trail and the election's own trail both have the line, and the trail line holds no email address
     expect(rows(b.h, "SELECT type FROM audit_entries WHERE type = 'election.created'")).toHaveLength(1);
