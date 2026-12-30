@@ -116,7 +116,7 @@ describe("Owner / 1st Name in Registration, and several people in one unit", () 
     const hostJar = await h.staff("hostx@sample.example");
     expect((await h.call("POST", `/api/lists/${sid}/units/choose`, { unit: "C-1", voterId: a }, hostJar)).status).toBe(403);
     const hv = (await h.call("GET", `/api/lists/${sid}/checks`, undefined, hostJar)).json;
-    expect(JSON.stringify(hv.flats)).not.toContain("Olga Owner"); // a Host sees the flat's people in the short form
+    expect(JSON.stringify(hv.flats)).toContain("Olga Owner"); // co-organizers see all (30 Dec 2026)
     expect(hv.flats[0].people).toHaveLength(2);
     // frozen: no change any more
     for (const id of [a, b]) await h.call("POST", `/api/lists/${sid}/units/choose`, { unit: "C-1", voterId: id }, jar);

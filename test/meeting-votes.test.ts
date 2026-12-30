@@ -412,7 +412,7 @@ describe("what the public sees, the signed log, and erasing the list", () => {
     const staff = need(await w.h.call("GET", xurl(w, x, "/vote"), undefined, w.jar), 200).vote;
     expect(staff.votes.map((v: any) => [v.name, v.choice])).toEqual([["Asha Sample", "for"], ["Bharat Sample", "for"], ["Chitra Sample", "against"]]); // the Organizer sees who voted which way: it is not secret
     const co = need(await w.h.call("GET", xurl(w, x, "/vote"), undefined, w.coJar), 200).vote;
-    for (const v of co.votes) expect(v.name).not.toMatch(/Asha Sample|Bharat Sample|Chitra Sample/); // masked for a co-organizer
+    expect(co.votes.map((v: any) => v.name)).toEqual(["Asha Sample", "Bharat Sample", "Chitra Sample"]); // co-organizers see all (30 Dec 2026)
   });
 
   test("every step is one signed entry, the chain verifies, and no entry holds an email address", async () => {

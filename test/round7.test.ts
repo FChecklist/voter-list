@@ -339,13 +339,13 @@ describe("audit round 13 fixes", () => {
 });
 
 describe("audit round 14 fixes", () => {
-  test("M1: a Host's unit checks show masked names, with nothing opened", async () => {
+  test("M1: a Host's unit checks show names in full (30 Dec 2026), with nothing opened", async () => {
     const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
     await enrolVoter(h, slug, "a1@sample.example", { unit: "C-9", name: "Rajesh Kumar Sharma" }); await enrolVoter(h, slug, "a2@sample.example", { unit: "C-9", name: "Sunita Sharma Verma" });
     await h.call("POST", `/api/lists/${sid}/records/decide`, { items: await waiting(h, sid, jar), decision: "approve" }, jar);
     const host = await h.staff(PERM);
     const asHost = (await h.call("GET", `/api/lists/${sid}/checks`, undefined, host)).text;
-    expect(asHost).not.toContain("Rajesh Kumar Sharma"); expect(asHost).not.toContain("Sunita Sharma Verma");
+    expect(asHost).toContain("Rajesh Kumar Sharma"); expect(asHost).toContain("Sunita Sharma Verma"); // co-organizers see all (30 Dec 2026)
     expect((await h.call("GET", `/api/lists/${sid}/checks`, undefined, jar)).text).toContain("Rajesh Kumar Sharma"); // the Organizer sees names
   });
 

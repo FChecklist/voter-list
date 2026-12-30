@@ -277,7 +277,7 @@ export async function importRecords(ctx: StaffCtx, input: ImportInput) {
     rights: { wouldRefuse, ...rightsFound },
     sample: add.slice(0, 5).map(({ r, email }) => ({ unit: r.unit, name: full ? r.name : maskName(r.name), capacity: r.capacity, email: full ? email : maskEmail(email) })) };
   if (input.dryRun) {
-    if (!full) await commit(ctx.env, ctx.society.id, [], "records.import_checked", await staffActor(ctx.env, ctx.email, ctx.role), { rows: parsed.rowsRead }, ctx.now); // a Host's check of a sheet is noted, counts only
+    if (ctx.role !== "organizer") await commit(ctx.env, ctx.society.id, [], "records.import_checked", await staffActor(ctx.env, ctx.email, ctx.role), { rows: parsed.rowsRead }, ctx.now); // a Host's check of a sheet is noted, counts only
     return { dryRun: true, ...report };
   }
   if (wouldRefuse) throw new HttpError(400, wouldRefuse, "bad_rights");   // a right that was lost, unreadable or in conflict must not become a right: nothing is stored

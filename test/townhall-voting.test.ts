@@ -434,7 +434,7 @@ describe("the Organizer decides who votes and with what weight, until voting ope
     await w.h.call("POST", `/api/lists/${w.sid}/team`, { email: "co@sample.example" }, w.jar);
     const co = await w.h.staff("co@sample.example");
     const seen = need(await w.h.call("GET", purl(w, "/homes"), undefined, co), 200);
-    expect(seen.mayChange).toBe(false); expect(JSON.stringify(seen)).not.toContain(mail("asha"));
+    expect(seen.mayChange).toBe(false); expect(JSON.stringify(seen)).toContain(mail("asha")); // co-organizers see all (30 Dec 2026)
     expect((await w.h.call("PUT", purl(w, "/homes"), { unit: "A-1", choice: "none" }, co)).status).toBe(403);
   });
   test("choosing the second of a home overrides the first marked", async () => {
