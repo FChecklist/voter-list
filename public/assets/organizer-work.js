@@ -51,7 +51,7 @@
     // TH-03: one button for the Organizer to approve everyone brought in by upload, after a plain confirmation.
     const invited = ov.counts.invited || 0;
     const approveAll = open && ov.role === "organizer" && invited ? el("div", { class: "row" }, el("button", { class: "btn brass", type: "button", on: { click: async () => {
-      if (!(await window.VL.confirm("Approve all uploaded people?", "They have not signed in or confirmed their details. You are vouching for your own sheet, and the history records it that way.", "Yes, approve them"))) return;
+      if (!(await window.VL.confirm("Approve all uploaded people?", "They have not signed in or confirmed their details. Approving vouches for the uploaded sheet, and the history records it that way.", "Yes, approve them"))) return;
       let done = 0;
       try { let x; do { x = await api("POST", `/api/lists/${S.sid}/records/approve-uploaded`, {}); done += x.applied; } while (x.left > 0); toast(`${done} approved from the upload.`); }
       catch (e) { fail(e); }

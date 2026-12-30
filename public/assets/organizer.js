@@ -28,10 +28,10 @@
   }
   OR.reload = reload;
   // TH-01: a new committee is not set up yet, so both sign-in screens offer a one-tap way to ask (the contacts already published on townhall-records.com).
-  const ASK = "Please set up my society on Voter List. Society name: ";
+  const ASK = "Please set up an association on Voter List. Association name: ";
   const askBox = () => el("div", { class: "note" }, el("p", {}, "New to Voter List? Townhall Records sets up each Organizer first."),
-    el("div", { class: "row" }, el("a", { class: "btn ghost", href: "https://wa.me/919650397480?text=" + encodeURIComponent(ASK), target: "_blank", rel: "noopener" }, "Ask us on WhatsApp to set up my society"),
-      el("a", { class: "btn ghost", href: "mailto:grievance@townhall-records.com?subject=" + encodeURIComponent("Set up my society") + "&body=" + encodeURIComponent(ASK) }, "Ask us by email")));
+    el("div", { class: "row" }, el("a", { class: "btn ghost", href: "https://wa.me/919650397480?text=" + encodeURIComponent(ASK), target: "_blank", rel: "noopener" }, "Ask us on WhatsApp to set up an association"),
+      el("a", { class: "btn ghost", href: "mailto:grievance@townhall-records.com?subject=" + encodeURIComponent("Set up an association") + "&body=" + encodeURIComponent(ASK) }, "Ask us by email")));
   function drawSignIn() {
     const err = window.VL.err(); const web = [];
     if (!S.codeSent) {

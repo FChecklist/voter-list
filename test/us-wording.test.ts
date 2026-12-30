@@ -43,6 +43,7 @@ function allowed(file: string, text: string): boolean {
   if (SQL.test(text)) return true;                                             // SQL names the real table societies / society_id
   if (/^[A-Za-z_]+$/.test(text) && !/^(Flat|Flats)$/.test(text)) return true; // keys, stored values, header aliases
   if (/societ|society/.test(text) && /\$\{[^}]*society/.test(text) && !INDIA.test(text.replace(/\$\{[^}]*\}/g, " "))) return true; // ${society.name} is code, not words
+  if (file === "public/assets/organizer.js" && text === "Co-operative society") return true; // TH-02: an Indian list is offered this stored kind
   if (file === "src/lists.ts" && /^(RWA|AOA|Co-operative society|India)$/.test(text)) return true; // stored kind values (a CHECK in migration 0001) and the country list
   if (text === "Society ID") return true;                                      // the stored document type (a CHECK in the database); pages show it as "Association ID" through VL.docLabel
   if (file === "src/synthetic.ts") return true;                                // invented sample rows for the seed script and tests, never shown to a visitor
@@ -135,6 +136,7 @@ function allowedBanned(file: string, text: string): boolean {
   if (/^(STATUS:|CANCELLED$)/.test(text)) return true;                                   // the iCalendar protocol keyword (STATUS:CANCELLED), read by calendar programs, not by a person
   if (text === "Society ID") return true;                                                // the stored document type (the database allows only this word); pages show "HOA welcome letter"
   if (file === "src/synthetic.ts" || file === "src/orders.ts") return true;             // invented sample rows; the payment slot is off and untouched
+  if (file === "public/assets/organizer.js" && text === "Co-operative society") return true; // TH-02: an Indian list is offered this stored kind
   if (file === "src/lists.ts" && /^(RWA|AOA|Co-operative society|India)$/.test(text)) return true; // stored kind values
   if (/^src\/(text|attendance)\.ts$/.test(file) && /India/.test(text)) return true;      // the India branch for lists that really are in India
   if (/societ|society/.test(text) && /\$\{[^}]*society/.test(text) && !BANNED_RE.test(text.replace(/\$\{[^}]*\}/g, " "))) return true; // ${society.name} is code, not words
