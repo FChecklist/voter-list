@@ -13,11 +13,11 @@ const mk = async (o: { mode?: string; voters?: number } = {}) => draft(await bas
 const SCH = (m: string) => ({ nominationsOpen: `2026-${m}-12T10:00`, nominationsClose: `2026-${m}-14T18:00`, withdrawalClose: `2026-${m}-15T18:00`, votingOpen: `2026-${m}-20T09:00`, votingClose: `2026-${m}-20T18:00` });
 
 describe("roles: the page draws only what the role may use, and the server's own refusal is shown word for word", () => {
-  test("a co-organizer reads everything and cannot change anything; email addresses of nominees are masked", async () => {
+  test("a co-organizer reads everything and cannot change anything; email addresses of nominees are shown in full", async () => {
     const w = await mk(); expect((await notice(w)).status).toBe(200); w.h.clock.now = at("2026-11-12T11:00"); expect((await nominate(w, 0, 0)).status).toBe(201);
     const p = await staffPage(w, w.coJar);
     expect(p.text()).toContain("Co-organizer");
-    await stepOpen(p, "nominations"); expect(p.text()).toMatch(/Email address: [*]+1@sample[.]example/); expect(p.text()).not.toContain("v1@sample.example");
+    await stepOpen(p, "nominations"); expect(p.text()).toContain("v1@sample.example");
     expect(p.all().some((e) => e.tagName === "button" && /^(nm-|ap-)/.test(e.attrs.id ?? ""))).toBe(false);
     for (const id of ["notice-go", "final-go", "open-go", "close-go", "extend-go", "g-go", "d-go", "cancel-go", "postpone-go"]) expect(p.by(id), id).toBeNull();
     expect(posts(p)).toEqual([]);

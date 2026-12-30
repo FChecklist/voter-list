@@ -119,7 +119,7 @@ describe("a 401 in the middle of a visit forgets the person", () => {
   });
 });
 
-describe("a co-organizer sees nominees' email addresses masked", () => {
+describe("a co-organizer sees nominees' email addresses in full", () => {
   async function story() {
     const w = await base({ voters: 8 }).then((b) => draft(b)); expect((await notice(w)).status).toBe(200);
     w.h.clock.now = at("2026-11-12T11:00");
@@ -127,22 +127,15 @@ describe("a co-organizer sees nominees' email addresses masked", () => {
     const emails = q(w, "SELECT DISTINCT email FROM el_nominations").map((r) => r.email as string); expect(emails.length).toBeGreaterThan(2);
     return { w, emails };
   }
-  test("GET election: the Organizer reads full email addresses, a co-organizer reads them masked, exactly as the nominations list does", async () => {
+  // the owner's rule of 30 Dec 2026: co-organizers see all
+  test("GET election: the Organizer and a co-organizer read full email addresses, exactly as the nominations list does", async () => {
     const { w, emails } = await story();
     const org = await w.h.call("GET", staffUrl(w), undefined, w.jar), co = await w.h.call("GET", staffUrl(w), undefined, w.coJar);
     expect([org.status, co.status]).toEqual([200, 200]);
     expect(org.json.nominations.map((n: any) => n.email).sort()).toEqual(q(w, "SELECT email FROM el_nominations").map((r) => r.email as string).sort());
-    for (const e of emails) { expect(co.text).not.toContain(e); expect(org.text).toContain(e); }
+    for (const e of emails) { expect(co.text).toContain(e); expect(org.text).toContain(e); }
     const list = (await w.h.call("GET", staffUrl(w, "/nominations"), undefined, w.coJar)).json.nominations as any[];
     const byId = (a: any[]) => Object.fromEntries(a.map((n) => [n.id, n.email]));
     expect(byId(co.json.nominations)).toEqual(byId(list));
-    for (const n of co.json.nominations) expect(n.email).toMatch(/\*\*\*\*/);
-  });
-  test("no other staff answer carries a nominee's email address to a co-organizer", async () => {
-    const { w, emails } = await story();
-    const reads = [staffUrl(w), staffUrl(w, "/nominations"), staffUrl(w, "/signing"), `/api/lists/${w.sid}/elections`];
-    for (const u of reads) { const r = await w.h.call("GET", u, undefined, w.coJar); expect([u, r.status]).toEqual([u, 200]); for (const e of emails) expect([u, r.text.includes(e)]).toEqual([u, false]); }
-    const patch = await w.h.call("PATCH", staffUrl(w), { title: "Committee election 2027" }, w.coJar);
-    for (const e of emails) expect(patch.text.includes(e)).toBe(false);
   });
 });

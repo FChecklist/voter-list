@@ -10,6 +10,7 @@ import { couldShowAChoice, type Figures } from "./secrecy";
 import { aesDecrypt, deriveKey32, hmacHex, randomHex, randomInt, sha256Hex, timingSafeEqual } from "./vendor/crypto";
 import { assertNotCancelled, electionsOn, getElection, nominationsOf, postsOf } from "./elections";
 import { presentInSession } from "./elections-links";
+import { ranked, standings } from "./member-types";
 import { itemsOf, mayGoOn, meetingOf, meetingsOn, quorumOf, ruleOf } from "./meeting-core";
 import { passes } from "./meeting-motions";
 import { localToMs, msToLocal } from "./lists";
@@ -181,7 +182,7 @@ export async function pollLines(env: Env, pid: string, pubId: string): Promise<L
  * Organizer's record), or nobody; and a weight of the Organizer's own. Without a choice, the authorized voter marked present first votes. Any doubt about attendance is an error, never "present".
  * The weight of each line that comes back is the weight that vote carries. `choices` says where the default chose among several.
  */
-async function presentVoters(env: Env, societyId: string, pid: string, sessionId: string, lines: Line[], listWeighted: boolean): Promise<{ voters: Line[]; choices: Chosen[]; missing: string[] }> {
+async function presentVoters(env: Env, societyId: string, pid: string, sessionId: string, lines: Line[], listWeighted: boolean, now: number): Promise<{ voters: Line[]; choices: Chosen[]; missing: string[] }> {
   const decided = await choicesOf(env, pid);
   const homes = new Map<string, Line[]>();
   for (const l of lines) { const h = homes.get(l.unit_key); if (h) h.push(l); else homes.set(l.unit_key, [l]); }
@@ -191,23 +192,36 @@ async function presentVoters(env: Env, societyId: string, pid: string, sessionId
   const byHome = new Map<string, Mark[]>();
   if (local) for (const m of await marksOf(env, societyId, sessionId)) { const a = byHome.get(m.unitKey); if (a) a.push(m); else byHome.set(m.unitKey, [m]); }
   const both: string[] = [];
+  // member types: who may vote at all, and who goes before whom (member-types.ts). Without them every line stands alike.
+  const poll = await env.DB.prepare("SELECT kind, ref_id FROM pl_polls WHERE id = ?").bind(pid).first<{ kind: string; ref_id: string }>();
+  const standing = await standings(env, societyId, poll ? { kind: poll.kind, id: poll.ref_id } : null, now);
+  const of = (l: Line) => standing(l.unit_key, l.email);
+  const mail = (l: Line) => l.email.trim().toLowerCase();
   for (const [key, h] of homes) {
     const c = decided.get(key);
     if (c?.kind === "none") continue;
-    if (c?.kind === "proxy") { voters.push(weighed({ ...h[0]!, name: c.name, email: c.email }, c)); continue; }
-    const wanted = c?.kind === "voter" ? h.filter((l) => l.email.trim().toLowerCase() === c.email.toLowerCase()) : h;
-    const emails = wanted.map((l) => l.email.trim().toLowerCase());
-    if (!local) { // the separate Attendance service answers yes or no, without the time: a home with two authorized voters present cannot be decided there
-      const here: Line[] = [];
-      for (const l of wanted) if (await presentInSession(env, societyId, sessionId, l.unit_key, l.email, l.unit)) here.push(l);
-      if (here.length > 1) both.push(here[0]!.unit); else if (here.length) voters.push(weighed(here[0]!, c));
-      continue;
+    // who is marked present, earliest first. The separate Attendance service answers yes or no, without the time.
+    const here: Line[] = [];
+    if (local) for (const m of byHome.get(key) ?? []) { const l = h.find((x) => mail(x) === m.email); if (l) here.push(l); }
+    else for (const l of h) if (await presentInSession(env, societyId, sessionId, l.unit_key, l.email, l.unit)) here.push(l);
+    const court = here.find((l) => of(l).court && of(l).mayVote); // a court's proxy goes before the Organizer's choice too
+    const owner = c?.kind === "proxy" ? here.find((l) => of(l).firstOwner && of(l).mayVote) : undefined; // the first owner goes before a proxy
+    if (c?.kind === "proxy" && !court && !owner) { voters.push(weighed({ ...h[0]!, name: c.name, email: c.email }, c)); continue; }
+    const chosen = c?.kind === "voter" ? c.email.toLowerCase() : "";
+    let line = court ?? owner;
+    if (!line && chosen) line = here.find((l) => mail(l) === chosen);
+    if (!line && !chosen) {
+      const can = here.filter((l) => of(l).mayVote);
+      // without times two people of one home cannot be put in order, unless the types alone decide it
+      const byType = can.some((l) => of(l).firstOwner) && can.every((l) => of(l).firstOwner || of(l).proxy);
+      if (!local && can.length > 1 && !byType) { both.push(can[0]!.unit); continue; }
+      line = ranked(here, of);
     }
-    const mark = (byHome.get(key) ?? []).find((m) => emails.includes(m.email));
-    if (!mark) { if (c?.kind === "voter") missing.push(h[0]!.unit); continue; }
-    const line = wanted[emails.indexOf(mark.email)]!;
+    if (!line) { if (chosen) missing.push(h[0]!.unit); continue; }
     voters.push(weighed(line, c));
-    if (c?.kind !== "voter" && h.length > 1) choices.push({ unit: line.unit, email: mark.email, mark, excluded: h.map((l) => l.email.trim().toLowerCase()).filter((e) => e !== mark.email) });
+    const email = mail(line);
+    const mark = (byHome.get(key) ?? []).find((m) => m.email === email);
+    if (mark && email !== chosen && h.length > 1) choices.push({ unit: line.unit, email, mark, excluded: h.map(mail).filter((e) => e !== email), ...(here[0] === line ? {} : { byType: true }) });
   }
   if (both.length) throw new HttpError(409, MSG.twoVoters(both.slice(0, 20).join(", ")), "two_voters");
   return { voters, choices, missing };
@@ -376,7 +390,7 @@ export async function openPoll(ctx: StaffCtx, pid: string, input: { code?: unkno
   const stamp = await env.DB.prepare("SELECT (SELECT COUNT(*) || ':' || IFNULL(MAX(set_at), 0) || ':' || IFNULL(SUM(IFNULL(weight_milli, 0) + length(kind) + length(email)), 0) FROM pl_choices WHERE poll_id = ?) AS v").bind(p.id).first<{ v: string }>();
   const marks = await env.DB.prepare("SELECT (SELECT COUNT(*) || ':' || IFNULL(SUM(marked_at), 0) FROM att_marks WHERE session_id = ?) AS v").bind(p.attendance_session_id).first<{ v: string }>();
   const lines = await pollLines(env, p.id, pub.id);
-  const { voters: present, choices, missing } = await presentVoters(env, society.id, p.id, p.attendance_session_id, lines, listWeighted);
+  const { voters: present, choices, missing } = await presentVoters(env, society.id, p.id, p.attendance_session_id, lines, listWeighted, ctx.now);
   const attendance = await attendanceAtOpening(env, society.id, p.id, p.attendance_session_id, lines, present);
   // weighted when the list says so, or when the Organizer gave some home a weight of its own
   const weighted = listWeighted || [...(await choicesOf(env, p.id)).values()].some((c) => c.weight_milli !== null && c.weight_milli !== 1000);
@@ -434,7 +448,7 @@ export async function sendLinks(ctx: StaffCtx, pid: string, input: { unit?: unkn
   if (p.state !== "open") throw new HttpError(409, MSG.notOpen, "not_open");
   if (ctx.now >= p.closes_at) throw new HttpError(409, MSG.over, "too_late");
   const src = p.kind === "election" ? (await getElection(ctx.env, ctx.society.id, p.ref_id, ctx.now)).weighting === "by_list" : (await ctx.env.DB.prepare("SELECT weight_mode FROM publications WHERE id = ?").bind(p.pub_id).first<{ weight_mode: string }>())?.weight_mode === "unequal";
-  const { voters: present, choices } = await presentVoters(ctx.env, ctx.society.id, p.id, p.attendance_session_id, await pollLines(ctx.env, p.id, p.pub_id!), src);
+  const { voters: present, choices } = await presentVoters(ctx.env, ctx.society.id, p.id, p.attendance_session_id, await pollLines(ctx.env, p.id, p.pub_id!), src, ctx.now);
   const have = new Set((await ctx.env.DB.prepare("SELECT flat_key FROM pl_voters WHERE poll_id = ?").bind(p.id).all<{ flat_key: string }>()).results.map((r) => r.flat_key));
   const fresh = present.filter((l) => !have.has(l.unit_key));
   if (fresh.length) {

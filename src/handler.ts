@@ -7,6 +7,7 @@ import { auditAll, auditEntries, auditHead, pseudonym, verifyAudit, verifySegmen
 import { checkTurnstile, endSession, HttpError, renewSession, sessionFrom, startCode, verifyCode, MEMBER_SESSION_MS, STAFF_SESSION_MS, type Session } from "./auth";
 import type { Env } from "./db";
 import * as attendance from "./attendance";
+import * as types from "./member-types";
 import { serviceConfig, statusOf } from "./attendance-service";
 import { eraseList, eraseStatus } from "./erase";
 import { mountElections } from "./elections-routes";
@@ -20,7 +21,7 @@ import * as publish from "./publish";
 import * as records from "./records";
 import * as results from "./results";
 import * as review from "./review";
-import { societyBySlug, staffCtx, type SocietyRow, type StaffCtx } from "./store";
+import { societyBySlug, staffCtx, type SocietyRow, type StaffCtx, getSociety } from "./store";
 import { buildTemplateXlsx, TEMPLATE_CSV } from "./xlsx";
 import { publicKeyFromPrivate } from "./vendor/crypto";
 
@@ -59,6 +60,17 @@ async function staffSession(r: Req): Promise<Session> {
 // Attendance routes and the signed audit trail accept both kinds of list; every other staff route is for a Voter List only and answers 404 for a roster upload list
 const staffAny = async (r: Req): Promise<StaffCtx> => { const c = await staffCtx(r.env, r.now, (await staffSession(r)).email, r.params.sid!); if (!c.society.erased_at) { r.actor.societyId = c.society.id; r.env.requestSociety = c.society.id; } return c; }; // a change is logged under a list only for a member of its team
 const staff = async (r: Req): Promise<StaffCtx> => { const c = await staffAny(r); if (c.society.purpose !== "voter_list") throw new HttpError(404, "Not found.", "not_found"); return c; };
+// the three attendance addresses a member of the attendance team may use (their list, its open sessions, marking). Everyone else needs a team membership.
+const attendCtx = async (r: Req): Promise<StaffCtx> => {
+  try { return await staffAny(r); }
+  catch (e) {
+    if (!(e instanceof HttpError) || e.status !== 404) throw e;
+    const email = (await staffSession(r)).email, society = await getSociety(r.env, r.params.sid!);
+    if (!society || society.erased_at || !(await types.onAttTeam(r.env, society.id, email))) throw e;
+    r.actor.societyId = society.id; r.env.requestSociety = society.id;
+    return { env: r.env, now: r.now, email, role: "attendance", permanent: false, society };
+  }
+};
 // a link of a list made only for attendance (from an uploaded Excel sheet) opens attendance and sign-in, nothing of the Voter List
 const anySlug = async (r: Req) => { const s = await societyBySlug(r.env, r.params.slug!); if (!s) throw new HttpError(404, "This link is not valid.", "not_found"); if (!s.erased_at) r.env.requestSociety = s.id; return s; };
 const liveSlug = async (r: Req) => { const s = await anySlug(r); if (s.erased_at) throw new HttpError(410, "This list has been closed and its details erased.", "erased"); return s; }; // the same answer as /start
@@ -219,11 +231,20 @@ mountPublished({ route, json, file, slug: slugList });
 
 // attendance sessions (Voter List or uploaded list): create, list, open, mark present, close
 route("POST", "/api/lists/:sid/attendance/sessions", async (r) => json(await attendance.createSession(await staffAny(r), await r.body()), 201));
-route("GET", "/api/lists/:sid/attendance/sessions", async (r) => json(await attendance.listSessions(await staffAny(r))));
-route("GET", "/api/lists/:sid/attendance/sessions/:aid", async (r) => json(await attendance.openSession(await staffAny(r), r.params.aid!, r.url.searchParams.get("find") ?? "")));
+route("GET", "/api/lists/:sid/attendance/sessions", async (r) => json(await attendance.listSessions(await attendCtx(r))));
+route("GET", "/api/lists/:sid/attendance/sessions/:aid", async (r) => json(await attendance.openSession(await attendCtx(r), r.params.aid!, r.url.searchParams.get("find") ?? "")));
 route("GET", "/api/lists/:sid/attendance/sessions/:aid/sheet.csv", async (r) => { const x = await attendance.sheetCsv(await staffAny(r), r.params.aid!); return file(x.body, x.type, x.filename); });
-route("POST", "/api/lists/:sid/attendance/sessions/:aid/mark", async (r) => { const c = await staffAny(r); const b = await r.body(); return json(await attendance.markByTeam(c, r.params.aid!, b.voterId)); });
+route("POST", "/api/lists/:sid/attendance/sessions/:aid/mark", async (r) => { const c = await attendCtx(r); const b = await r.body(); return json(await attendance.markByTeam(c, r.params.aid!, b.voterId)); });
 route("POST", "/api/lists/:sid/attendance/sessions/:aid/close", async (r) => { const c = await staffAny(r); await r.body(); return json(await attendance.closeSession(c, r.params.aid!)); });
+
+// member types, which of them may vote, and the attendance team (member-types.ts)
+route("GET", "/api/lists/:sid/member-types", async (r) => json(await types.overview(await staff(r))));
+route("PUT", "/api/lists/:sid/member-types/rules", async (r) => { const c = await staff(r); return json(await types.setVoteTypes(c, (await r.body()).voteTypes)); });
+route("POST", "/api/lists/:sid/member-types/:vid", async (r) => { const c = await staff(r); return json(await types.checkType(c, r.params.vid!, (await r.body()) as types.CheckInput)); });
+route("POST", "/api/lists/:sid/member-types/:vid/cancel", async (r) => { const c = await staff(r); await r.body(); return json(await types.cancelByTeam(c, r.params.vid!)); });
+route("GET", "/api/lists/:sid/attendance-team", async (r) => json(await types.listAttTeam(await staffAny(r))));
+route("POST", "/api/lists/:sid/attendance-team", async (r) => { const c = await staffAny(r); return json(await types.changeAttTeam(c, (await r.body()).email, true)); });
+route("POST", "/api/lists/:sid/attendance-team/remove", async (r) => { const c = await staffAny(r); return json(await types.changeAttTeam(c, (await r.body()).email, false)); });
 
 // elections (dark unless ELECTIONS_ENABLED is "1"): the addresses are in elections-routes.ts
 mountElections({ route, json, staff, voter, slug: slugList, publicCache: PUBLIC_CACHE });

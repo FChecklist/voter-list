@@ -179,33 +179,26 @@ describe("3. the co-organizer's view: CSV, find box and the page", () => {
   const detail = (s: S, id: string, jar: object, find = "") => s.h.call("GET", `/api/lists/${s.sid}/attendance/sessions/${id}?find=${encodeURIComponent(find)}`, undefined, jar);
   const csvOf = (s: S, id: string, jar: object) => s.h.call("GET", `/api/lists/${s.sid}/attendance/sessions/${id}/sheet.csv`, undefined, jar);
 
-  test("the session says which view it is: full for the Organizer, limited for a co-organizer", async () => {
+  // the owner's rule of 30 Dec 2026: co-organizers see all, so the server now gives them the same view as the Organizer
+  test("the session says which view it is: full for the Organizer and for a co-organizer", async () => {
     const s = await society(); const id = (await mk(s, "in_person")).json.session.id;
     expect((await detail(s, id, s.jar)).json.view).toBe("full");
-    expect((await detail(s, id, s.coJar)).json.view).toBe("limited");
+    expect((await detail(s, id, s.coJar)).json.view).toBe("full");
   });
 
-  test("the co-organizer's sheet is the limited view and says so in its column names and file name; the Organizer's sheet is as before", async () => {
+  test("the co-organizer's sheet is the same full sheet as the Organizer's, and the trail records it", async () => {
     const s = await society(); const id = (await mk(s, "in_person")).json.session.id;
-    const full = await csvOf(s, id, s.jar), limited = await csvOf(s, id, s.coJar);
-    const head = (t: string) => t.split("\r\n")[0];
-    expect(head(full.text)).toBe("Unit / House / Member ID,Name,Email address,Present,Marked how,Marked at");
-    expect(full.headers.get("content-disposition")).toContain('filename="attendance-sheet.csv"');
+    const full = await csvOf(s, id, s.jar), co = await csvOf(s, id, s.coJar);
+    expect(co.text).toBe(full.text);
+    expect(co.headers.get("content-disposition")).toContain('filename="attendance-sheet.csv"');
     expect(full.text).toContain("Asha Sample,asha@sample.example");
-    expect(head(limited.text)).toBe("Unit / House / Member ID,Name (partly hidden),Email address (partly hidden),Present,Marked how,Marked at");
-    expect(limited.headers.get("content-disposition")).toContain('filename="attendance-sheet-limited.csv"');
-    for (const hidden of ["Asha Sample", "asha@sample.example", "Bharat Sample", "family@sample.example", "Chitra", "Dev Family"]) expect(limited.text).not.toContain(hidden);
-    expect(limited.text.trim().split("\r\n")).toHaveLength(5); // the head and the four people, as before
     const trail = s.h.raw.query("SELECT entry_json FROM audit_entries WHERE type = 'attendance.sheet_exported' ORDER BY seq").all() as { entry_json: string }[];
-    expect(trail.map((r) => JSON.parse(r.entry_json).payload.full)).toEqual([true, false]); // the signed log records which view each download was
+    expect(trail.map((r) => JSON.parse(r.entry_json).payload.full)).toEqual([true, true]);
   });
 
-  test("a co-organizer finds a person by unit or member ID only, not by name; the Organizer can use both", async () => {
+  test("a co-organizer finds a person by name as the Organizer does", async () => {
     const s = await society(); const id = (await mk(s, "in_person")).json.session.id;
-    expect((await detail(s, id, s.coJar, "asha")).json.people).toEqual([]); // typing a name must not show which row holds it
-    expect((await detail(s, id, s.coJar, "sample")).json.people).toEqual([]);
-    const byFlat = (await detail(s, id, s.coJar, "A-1")).json.people; expect(byFlat).toHaveLength(1); expect(byFlat[0].unit).toBe("A-1"); expect(byFlat[0].name).not.toContain("Asha Sample");
-    expect((await detail(s, id, s.jar, "asha")).json.people.map((p: any) => p.unit)).toEqual(["A-1"]);
+    expect((await detail(s, id, s.coJar, "asha")).json.people.map((p: any) => p.unit)).toEqual(["A-1"]);
     expect((await detail(s, id, s.jar, "A-1")).json.people).toHaveLength(1);
   });
 

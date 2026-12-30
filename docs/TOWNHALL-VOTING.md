@@ -58,6 +58,10 @@ The named open vote, the typed show of hands, code sign-in ballots, paper ballot
 
 A ballot copy cannot be opened after 24 hours. It is deleted by the timer in `cron/ballot-purge` once that is created (a free scheduled Worker bound to the same database), and until then on the next ballot request or daily housekeeping.
 
+## Member types (30 Dec 2026, migration 0035)
+
+The list team records each person's type and the proof seen on the Organizer page. Among the people of one home marked present when voting opens: a court's proxy votes; otherwise the first marked, except that the first owner goes before a proxy. A type the Organizer does not let vote is passed over. A proxy entry counts only for its own meeting or election, up to its last day, and until it is canceled. These rules apply to voting by emailed link only.
+
 ## Not built
 
 - The proxy register (forms lodged by voters) is not read by link voting: the Organizer records who votes for which home.

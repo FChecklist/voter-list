@@ -6,6 +6,8 @@
   const S = { me: null, sid: null, sessions: [], sid2: null, detail: null, find: "", codeSent: false, email: "", open: "list", sheet: null };
   const list = () => (S.me ? S.me.lists.find((l) => l.id === S.sid) || null : null);
   const isOrg = () => !!list() && list().role === "organizer";
+  const isHelper = () => !!list() && list().role === "attendance-team";
+  const roleName = (r) => (r === "organizer" ? "Organizer" : r === "attendance-team" ? "Attendance team" : "Co-organizer");
   const base = () => `/api/lists/${S.sid}/attendance/sessions`;
   const maskMail = (e) => (/@[^@.]+$/.test(e) ? e.replace(/^(.)[^@]*@/, "$1****@") : e.replace(/^(.).*(@)(.).*(\..+)$/, "$1****$2$3****$4"));
   const when = (s) => window.VL.localTime(s);
@@ -76,7 +78,7 @@
       { key: "sessions", short: "Sessions", title: "Step 2. Sessions", state: !l ? "locked" : S.sessions.length ? "done" : "now", summary: l ? window.VL.plural(S.sessions.length, "session") : "", open: S.open === "sessions", lockedNote: "Opens after a list is chosen", body: sessionsBody },
       { key: "mark", short: "Mark", title: "Step 3. Mark present, close and download", state: !S.detail ? "locked" : "now", summary: S.detail ? S.detail.session.title : "", open: S.open === "mark", lockedNote: "Opens after a session is chosen", body: markBody },
     ];
-    root.replaceChildren(el("div", { class: "page" }, el("div", { class: "hero" }, el("h1", {}, "Attendance"), l ? el("p", { class: "muted" }, l.name, " (", l.role === "organizer" ? "Organizer" : "Co-organizer", ")") : null), window.VL.stepbar(steps, go), window.VL.stepcards(steps, go)));
+    root.replaceChildren(el("div", { class: "page" }, el("div", { class: "hero" }, el("h1", {}, "Attendance"), l ? el("p", { class: "muted" }, l.name, " (", roleName(l.role), ")") : null), window.VL.stepbar(steps, go), window.VL.stepcards(steps, go)));
   }
 
   function listBody() {
@@ -131,13 +133,30 @@
   function sessionsBody() {
     const l = list(); const out = [];
     if (l) out.push(el("p", { class: "small" }, "The Organizer or a co-organizer marks who is present. Voters see the sessions at this link: ", el("a", { href: l.link, target: "_blank", rel: "noopener" }, location.origin + l.link), " ", el("button", { class: "btn ghost small", type: "button", on: { click: () => window.VL.copy(location.origin + l.link) } }, "Copy the link")));
-    if (isOrg()) out.push(newSession());
+    if (isOrg()) out.push(newSession(), teamBox());
+    else if (isHelper()) out.push(el("p", { class: "note" }, "A session is shown here while it is open for marking."));
     else out.push(el("p", { class: "note" }, "Only the Organizer makes or closes a session. A co-organizer can mark people present."));
     if (!S.sessions.length) out.push(el("p", { class: "muted" }, "There is no session yet."));
     else out.push(window.VL.table(["Title", "Date and time", "Place", "How", "Status", "Present", ""], S.sessions.map((s) => el("tr", {},
       el("td", {}, s.title), el("td", {}, when(s.startsAt)), el("td", {}, s.place), el("td", {}, s.modeText), el("td", {}, s.status === "open" ? "Open for marking" : "Closed"), el("td", {}, s.counts.present + " of " + s.counts.eligible),
       el("td", {}, el("button", { class: "btn ghost small", type: "button", on: { click: async () => { S.find = ""; await loadDetail(s.id); S.open = "mark"; draw(); window.VL.focusStep("mark"); } } }, "Open"))))));
     return out;
+  }
+
+  // the Organizer's attendance team: they may only mark attendance, while a session is open
+  function teamBox() {
+    const box = el("div"); const url = `/api/lists/${S.sid}/attendance-team`;
+    const paint = (d) => {
+      if (!d.ready) return;
+      const em = el("input", { id: "at-em", type: "email", maxlength: "200", placeholder: "name@example.com" });
+      const change = async (path, email) => { try { paint(await api("POST", url + path, { email })); } catch (e) { fail(e); } };
+      window.VL.fill(box, el("h3", {}, "Attendance team"),
+        el("p", { class: "small" }, "These people can sign in here to mark who is present. While a session is open for marking they see each person's name, unit, email address, mobile number and type, and that is written down. They see nothing after it is closed."),
+        ...d.people.map((e) => el("div", { class: "row" }, el("span", {}, e), el("button", { class: "btn ghost small", type: "button", on: { click: () => change("/remove", e) } }, "Remove"))),
+        el("label", { for: "at-em" }, "Email address"), em, el("div", { class: "row" }, el("button", { class: "btn small", type: "button", on: { click: () => change("", em.value) } }, "Add to the attendance team")));
+    };
+    api("GET", url).then(paint).catch(fail);
+    return box;
   }
 
   function newSession() {
@@ -159,14 +178,15 @@
     out.push(el("p", {}, el("b", {}, s.title), " | ", when(s.startsAt), " | ", s.modeText, " | ", open ? "Open for marking" : "Closed"), el("p", {}, s.counts.present + " of " + s.counts.eligible + " present."));
     // which view this is comes from the server (the Organizer sees names and email addresses in full, a co-organizer partly hidden); the sheet and the find box follow it
     const limited = (d.view || (isOrg() ? "full" : "limited")) === "limited";
-    out.push(el("p", { class: "note" }, limited ? "Limited view: names and email addresses are partly hidden, here and in the downloaded sheet. Only the Organizer sees them in full." : "Full view: names and email addresses are shown in full, here and in the downloaded sheet."));
+    out.push(el("p", { class: "note" }, isHelper() ? "Full details are shown only while this session is open for marking. Each time they are opened is written down." : limited ? "Limited view: names and email addresses are partly hidden, here and in the downloaded sheet. Only the Organizer sees them in full." : "Full view: names and email addresses are shown in full, here and in the downloaded sheet."));
     const find = el("input", { id: "fd", type: "search", value: S.find, maxlength: "60", placeholder: limited ? "Unit / House / Member ID" : "Unit / House / Member ID or Name" });
     out.push(el("form", { on: { submit: async (e) => { e.preventDefault(); S.find = find.value; await loadDetail(s.id); draw(); } } }, el("label", { for: "fd" }, "Find a person"), find, el("div", { class: "row" }, el("button", { class: "btn small", type: "submit" }, "Find"))));
-    out.push(window.VL.table(["Unit / House / Member ID", "Name", "Email address", "Status", ""], d.people.map((p) => el("tr", {}, el("td", {}, p.unit), el("td", {}, p.name), el("td", {}, p.email), el("td", {}, p.present ? "Present" : "Not marked"),
+    const more = d.people.some((p) => p.type !== undefined); // the mobile number and type come only while marking is open
+    out.push(window.VL.table(["Unit / House / Member ID", "Name", "Email address", ...(more ? ["Mobile number", "Type"] : []), "Status", ""], d.people.map((p) => el("tr", {}, el("td", {}, p.unit), el("td", {}, p.name), el("td", {}, p.email), ...(more ? [el("td", {}, p.mobile), el("td", {}, p.type)] : []), el("td", {}, p.present ? "Present" : "Not marked"),
       el("td", {}, !p.present && open ? el("button", { class: "btn small", type: "button", "aria-label": "Mark present: " + p.unit, on: { click: () => markOne(s.id, p.voterId) } }, "Mark present") : null)))));
     if (d.people.length >= 50) out.push(el("p", { class: "tiny muted" }, "Only the first 50 matches are shown. Use the find box, or download the sheet."));
     out.push(el("p", { class: "tiny muted" }, "Mark only a person who is present in the room or on paper."), el("p", { class: "tiny muted" }, "By pressing Mark present, the entry is recorded under the ", terms(), "."));
-    const row = el("div", { class: "row" }, el("a", { class: "btn ghost", href: `/api/lists/${S.sid}/attendance/sessions/${s.id}/sheet.csv` }, "Download the sheet (CSV)"));
+    const row = el("div", { class: "row" }, isHelper() ? null : el("a", { class: "btn ghost", href: `/api/lists/${S.sid}/attendance/sessions/${s.id}/sheet.csv` }, "Download the sheet (CSV)"));
     if (isOrg() && open) row.append(el("button", { class: "btn", type: "button", on: { click: () => closeIt(s) } }, "Close the session"));
     if (isOrg()) row.append(el("a", { class: "btn ghost", href: `/api/lists/${S.sid}/activity.csv` }, "Download the activity log"));
     out.push(row);
