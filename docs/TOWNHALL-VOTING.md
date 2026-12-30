@@ -19,7 +19,7 @@ At `/published/#list=<list>` a member, the Organizer or a co-organizer types the
 
 - the voter list: flat, weight, verified voter, verified by, verified date and time, email ID as `*****` with its last 4 characters and domain (none of them when 4 or fewer);
 - the attendance of each vote whose attendance is published, yes and no. It follows the marks until voting opens and is frozen then; a later mark is shown as later;
-- after voting closes, whether each flat voted and when, never what it chose. This is left out, with one sentence saying why, when the figures could show how a unit voted: on any point or post fewer than 3 voted, an option has 100% or every option 0%, or with unequal weights some voter's option can be worked out (or there are too many combinations to check). Unequal weights: the weight of those who voted is then left out too. Percentages are always published;
+- after voting closes, whether each flat voted and when, never what it chose. This is left out, with one sentence saying why, when the figures could show how a unit voted: on any point or post fewer than 3 voted, an option has 100% or every option 0%, or with unequal weights some voter's choice (a blank one too) or option can be worked out, or more than 7 voted, or there are too many combinations to check. Unequal weights: the weight of those who voted is then left out too. Percentages are always published;
 - the result, and totals of flats and weight on the list, attended and voted.
 
 Each can be downloaded as a PDF that names the email ID it was downloaded with; each download is logged. IP addresses are never published. The ballot copy carries no email ID.

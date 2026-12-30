@@ -524,7 +524,8 @@ async function collate(env: Env, society: SocietyRow, p: PollRow, now: number): 
     return [q.type === "yna" ? { options: 3, max: 1, alone: -1, blank: false, percent } : { options: percent.length, max: q.max, alone: q.nota ? q.options.length : -1, blank: true, percent }];
   });
   const first = questions.find((q) => q.type !== "unopposed");
-  const hideWho = couldShowAChoice(opened.filter((b) => b.q === first?.id).map((b) => b.w), asked);
+  let hideWho = true; // the check must never stand between the votes and the saved result: whatever goes wrong, who voted is left out
+  try { hideWho = couldShowAChoice(opened.filter((b) => b.q === first?.id).map((b) => b.w), asked); } catch { console.error("who-voted check failed"); }
   return { hideWho, allowed, voted, note: weighted ? "Figures are shares of the weight of the votes." : "Figures are numbers of votes, one for each home.", questions: results };
 }
 

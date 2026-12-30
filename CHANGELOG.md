@@ -8,7 +8,7 @@ Newest first. Dates are in IST. Every deployed change gets a new version here, i
 - Each PDF of these says which email ID downloaded it, and each download is logged. The secret ballot PDF is unchanged.
 - Voting cannot be opened until the Organizer has published the attendance. A mark made after opening is shown and logged as later.
 - `/api/v/<link>/list` (and `.pdf`, `.csv`) now answer only the signed-in team; the vote address holds the result only and answers only the signed-in team: members read the result through their personal link.
-- Who voted is left out when the figures could show how a unit voted (fewer than 3 voters, a figure covering everybody, or unequal weights that give a choice away).
+- Who voted is left out when the figures could show how a unit voted (fewer than 3 voters, a figure covering everybody, or unequal weights that give a choice away or more than 7 voters).
 - No database migration. No switch is changed.
 
 ## Unreleased - 29 Dec 2026 (legal wording; not deployed)

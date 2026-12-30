@@ -688,6 +688,42 @@ describe("the published records are for members only", () => {
     expect((await ask(w, "result", { l, poll: w.pid })).result.voted).toBe(3);
     expect((await pdf(w, "result", l, w.pid)).status).toBe(200);
   });
+  test("a blank choice that is the only one that fits is a choice: the auditor's case, and every small weighted post", () => {
+    const post = (max: number, percent: number[]) => ({ options: percent.length, max, alone: -1, blank: true, percent });
+    expect(couldShowAChoice([5000, 1000, 1000], [post(1, [14.3, 14.3])])).toBe(true); // the weight of 5 can only have left the post blank
+    // checked against every way of voting: whenever the guard shows, no voter has just one filling-in that fits the figures
+    const all = [[1, 1, 2], [1, 1, 5], [1, 2, 3], [1, 2, 4], [2, 2, 3], [1, 1, 1, 2], [1, 2, 2, 3]];
+    for (const [names, max] of [[2, 1], [3, 2]] as const) {
+      const ballots: number[][] = [[]];
+      for (let m = 1; m < 1 << names; m++) { const b = [...Array(names).keys()].filter((o) => m & (1 << o)); if (b.length <= max) ballots.push(b); }
+      for (const w of all) {
+        const total = w.reduce((a, b) => a + b, 0), seen = new Map<string, Array<Set<number>>>();
+        const go = (i: number, chosen: number[]) => {
+          if (i < w.length) { ballots.forEach((_, k) => go(i + 1, [...chosen, k])); return; }
+          const key = [...Array(names).keys()].map((o) => Math.round((chosen.reduce((t, k, v) => t + (ballots[k]!.includes(o) ? w[v]! : 0), 0) / total) * 1000) / 10).join(",");
+          const at = seen.get(key) ?? w.map(() => new Set<number>()); chosen.forEach((k, v) => at[v]!.add(k)); seen.set(key, at);
+        };
+        go(0, []);
+        for (const [key, at] of seen) if (!couldShowAChoice(w.map((x) => x * 1000), [post(max, key.split(",").map(Number))])) expect([w, key, at.every((s) => s.size > 1)]).toEqual([w, key, true]);
+      }
+    }
+  });
+  test("the check takes a few thousandths of a second at the very most, whatever the vote", () => {
+    const yn = (percent: number[]) => ({ options: 3, max: 1, alone: -1, blank: false, percent });
+    const post = (percent: number[]) => ({ options: percent.length, max: 3, alone: -1, blank: true, percent });
+    const cases: Array<[number[], ReturnType<typeof yn>[]]> = [];
+    for (const n of [3, 5, 7, 8, 9, 10, 20, 300]) cases.push([Array.from({ length: n }, (_, i) => 1000 + i * 137), Array(3).fill(yn([40, 35, 25]))]);
+    for (const n of [7, 20, 100, 300]) cases.push([Array.from({ length: n }, (_, i) => [850, 1000, 1200][i % 3]!), Array(3).fill(yn([55.5, 44.5, 0]))]);
+    for (const n of [3, 5, 7]) cases.push([Array.from({ length: n }, (_, i) => 1000 + i * 137), [post([50, 40, 30, 20, 10, 10])]]);
+    cases.push([[1000, 2000, 3000], Array(100).fill(yn([50, 50, 0]))]);
+    for (const [w, q] of cases) {
+      let best = Infinity; // the best of several runs: a busy test machine must not decide it
+      for (let i = 0; i < 5; i++) { const from = performance.now(); couldShowAChoice(w, q); best = Math.min(best, performance.now() - from); }
+      expect([w.length, q.length, best < 8]).toEqual([w.length, q.length, true]);
+    }
+    expect(couldShowAChoice(Array(5000).fill(1000), [yn([60, 40, 0])])).toBe(false); // equal weights stay exact at any size
+    expect(couldShowAChoice(Array.from({ length: 8 }, (_, i) => (i % 2 ? 2000 : 1000)), [yn([50, 50, 0])])).toBe(true);
+  });
   test("the check itself: what gives a choice away and what does not", () => {
     const yn = (...percent: number[]) => ({ options: 3, max: 1, alone: -1, blank: false, percent });
     expect(couldShowAChoice([1000, 1000], [yn(50, 50, 0)])).toBe(true);
