@@ -2,6 +2,10 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## Unreleased - 30 Dec 2026 (step logo; not deployed)
+
+- The page header shows the new figures-and-steps mark, with "Step by Step. Voter List. Meetings. Elections." on computers, and the red steps as the tab icon.
+
 ## Unreleased - 29 Dec 2026 (legal wording; not deployed)
 
 - Legal pages say they were drafted with AI and reviewed by the management of IT Services by Rajat Agarwal. Wording only; no price, setting, database or behaviour change.
