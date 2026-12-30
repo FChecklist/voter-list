@@ -175,6 +175,7 @@ route("POST", "/api/lists/:sid/step/:what", async (r) => { const w = r.params.wh
 route("GET", "/api/lists/:sid/records", async (r) => { const c = await staff(r); const sp = r.url.searchParams; return json(await review.listRecords(c, { status: sp.get("status"), q: sp.get("q") ?? "", offset: intq(sp.get("offset"), 0), limit: intq(sp.get("limit"), 50) })); });
 route("POST", "/api/lists/:sid/records", async (r) => json(await review.addRecord(await staff(r), (await r.body()) as never), 201));
 route("POST", "/api/lists/:sid/records/decide", async (r) => { const b = await r.body(); const items = Array.isArray(b.items) ? (b.items as Array<{ id: unknown; rev: unknown }>).filter((i) => i && typeof i === "object").map((i) => ({ id: str(i.id, 60), rev: Number(i.rev) })) : []; return json(await review.decide(await staff(r), items, str(b.decision, 12) as review.Decision, str(b.reason, 400))); });
+route("POST", "/api/lists/:sid/records/approve-uploaded", async (r) => json(await review.approveUploaded(await staff(r))));
 route("POST", "/api/lists/:sid/records/remove", async (r) => { const b = await r.body(); return json(await review.removeRecords(await staff(r), Array.isArray(b.ids) ? (b.ids as unknown[]).map((x) => str(x, 60)) : [], str(b.reason, 400))); });
 route("POST", "/api/lists/:sid/records/import", async (r) => json(await review.importRecords(await staff(r), (await r.body()) as unknown as review.ImportInput)));
 route("GET", "/api/lists/:sid/records/:rid", async (r) => json(await review.openRecord(await staff(r), r.params.rid!)));

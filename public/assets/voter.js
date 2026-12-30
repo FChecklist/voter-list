@@ -46,7 +46,7 @@
     if (i.cutoffLocal) return el("p", { class: "note" }, "Enrollment and changes are open until ", el("b", {}, window.VL.localTime(i.cutoffLocal)), ".");
     return null;
   }
-  async function signOut() { try { await api("POST", A("/logout"), {}); } catch { /* already out */ } if (window.VLP) window.VLP.reset(); S.me = null; S.codeSent = false; S.open = null; draw(); }
+  async function signOut() { window.VL.forgetDrafts(); try { await api("POST", A("/logout"), {}); } catch { /* already out */ } if (window.VLP) window.VLP.reset(); S.me = null; S.codeSent = false; S.open = null; draw(); }
 
   // ------------------------------------------------------------------------------------------------ the seven steps
   function buildSteps() {

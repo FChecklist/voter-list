@@ -98,7 +98,8 @@ describe("US formats", () => {
   });
   test("a new list is created as a United States list, offered HOA first, and editing never resets the country", () => {
     const s = read("public/assets/organizer.js");
-    expect(s).toContain('country: "United States"');
+    expect(s).toContain('? "India" : "United States"'); // TH-02: the country is chosen, preset from the browser's time zone
+    expect(s).toContain("country: f.country.value");
     expect(s).not.toContain('country: "India"');
     expect(s).toContain('k === "HOA"');
     expect(s).toContain("(creating ? {");

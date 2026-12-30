@@ -128,6 +128,21 @@ export async function decide(ctx: StaffCtx, items: DecideItem[], decision: Decis
   return { applied: done.length, skipped, batch };
 }
 
+/** TH-03: the Organizer vouches for people brought in by upload. The history says the member did not confirm; Undo puts them back to invited.
+ *  Works in groups of MAX_BULK (the page repeats until none are left). The Organizer's own record still needs the member's confirmation and another check. */
+export async function approveUploaded(ctx: StaffCtx) {
+  need(ctx, "review"); frozenCheck(ctx);
+  if (ctx.role !== "organizer") throw new HttpError(403, "Only the Organizer can approve all uploaded people.", "forbidden");
+  const where = "society_id = ? AND status = 'invited' AND source = 'upload' AND lower(email) <> ?";
+  const rows = (await ctx.env.DB.prepare(`SELECT * FROM voters WHERE ${where} ORDER BY unit_key, id LIMIT ?`).bind(ctx.society.id, ctx.email, MAX_BULK).all<VoterRow>()).results;
+  if (!rows.length) throw new HttpError(409, "There is no uploaded person waiting to be approved.", "nothing_new");
+  const batch = uid("bat");
+  const stmts = rows.flatMap((v) => mutation(ctx.env, ctx.now, v, { status: "approved", reason: "", decided_by: ctx.email, decided_at: ctx.now }, { kind: "approved", actorEmail: ctx.email, actorRole: actorRole(ctx), reason: "Approved by the Organizer from the uploaded list; the member has not confirmed", batch }).stmts);
+  await commit(ctx.env, ctx.society.id, stmts, "records.approved", await staffActor(ctx.env, ctx.email, ctx.role), { count: rows.length, batch, uploaded: true }, ctx.now);
+  const left = (await ctx.env.DB.prepare(`SELECT COUNT(*) AS n FROM voters WHERE ${where}`).bind(ctx.society.id, ctx.email).first<{ n: number }>())?.n ?? 0;
+  return { applied: rows.length, left };
+}
+
 // ------------------------------------------------------------------------------------------------------------------ corrections, adding, removing
 export interface StaffPatch { unit?: string; name?: string; capacity?: string; mobile?: string; proxyFor?: string; weight?: string | number | null; canAttend?: boolean; canVote?: boolean; notAllowedReason?: string; notAllowedNote?: string; duesPaidOn?: string | null }
 /** A person stays "not allowed" while the Organizer has not authorized them (is_voter 0) or "can vote" is switched off. */

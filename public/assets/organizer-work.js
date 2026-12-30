@@ -48,12 +48,21 @@
       } catch (e) { if (e.code === "changed") { toast("A record changed while you were looking. Nothing was approved. Please look again.", true); R.sel.clear(); await OR.reload("review"); } else fail(e); }
     }
     load();
+    // TH-03: one button for the Organizer to approve everyone brought in by upload, after a plain confirmation.
+    const invited = ov.counts.invited || 0;
+    const approveAll = open && ov.role === "organizer" && invited ? el("div", { class: "row" }, el("button", { class: "btn brass", type: "button", on: { click: async () => {
+      if (!(await window.VL.confirm("Approve all uploaded people?", "They have not signed in or confirmed their details. You are vouching for your own sheet, and the history records it that way.", "Yes, approve them"))) return;
+      let done = 0;
+      try { let x; do { x = await api("POST", `/api/lists/${S.sid}/records/approve-uploaded`, {}); done += x.applied; } while (x.left > 0); toast(`${done} approved from the upload.`); }
+      catch (e) { fail(e); }
+      await OR.reload("review");
+    } } }, "Approve all uploaded")) : null;
     const add = open ? el("div", { class: "row" }, el("button", { class: "btn ghost", type: "button", on: { click: async () => {
       const caps = ov.rules.find((r) => r.code === ov.list.ruleCode).capacities;
       const a = await window.VL.ask("Add a person", el("span", {}, "Added people are approved straight away. The person will see this record when they sign in with this email address, under the ", el("a", { href: "/terms/", target: "_blank", rel: "noopener" }, "Terms and Conditions"), "."), [{ name: "unit", label: "Unit or house number" }, { name: "name", label: "Name" }, { name: "capacity", type: "select", label: "Role", options: caps.map((c) => ({ value: c, label: window.VL.cap(c) })) }, { name: "mobile", label: "Mobile number" }, { name: "email", label: "Email address", type: "email" }], "Add");
       if (a) { try { await api("POST", `/api/lists/${S.sid}/records`, a); toast("Added."); await OR.reload("review"); } catch (e) { fail(e); } }
     } } }, "Add a person")) : null;
-    return [el("p", { class: "muted" }, "Open a record, check it, then Approve it or send it back with a reason. The voter fixes it and sends it again, and it comes back here."), undo, box, add, el("p", { class: "tiny muted" }, "What happens next: when nothing is waiting, go on to the final checks.")];
+    return [el("p", { class: "muted" }, "Open a record, check it, then Approve it or send it back with a reason. The voter fixes it and sends it again, and it comes back here."), approveAll, undo, box, add, el("p", { class: "tiny muted" }, "What happens next: when nothing is waiting, go on to the final checks.")];
   };
   const actionWords = (a) => `${({ approved: "Approved", sent_back: "Sent back", removed: "Removed", imported: "Uploaded", added: "Added", corrected: "Corrected", voter_chosen: "Authorized or un-authorized a person to vote", weight: "Set a weight" })[a.kind] || a.kind} ${a.count > 1 ? a.count + " records" : ""}`.trim();
 
