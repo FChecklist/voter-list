@@ -193,8 +193,7 @@ async function presentVoters(env: Env, societyId: string, pid: string, sessionId
   if (local) for (const m of await marksOf(env, societyId, sessionId)) { const a = byHome.get(m.unitKey); if (a) a.push(m); else byHome.set(m.unitKey, [m]); }
   const both: string[] = [];
   // member types: who may vote at all, and who goes before whom (member-types.ts). Without them every line stands alike.
-  const poll = await env.DB.prepare("SELECT kind, ref_id FROM pl_polls WHERE id = ?").bind(pid).first<{ kind: string; ref_id: string }>();
-  const standing = await standings(env, societyId, poll ? { kind: poll.kind, id: poll.ref_id } : null, now);
+  const standing = await standings(env, societyId, pid, now);
   const of = (l: Line) => standing(l.unit_key, l.email);
   const mail = (l: Line) => l.email.trim().toLowerCase();
   for (const [key, h] of homes) {
@@ -204,10 +203,14 @@ async function presentVoters(env: Env, societyId: string, pid: string, sessionId
     const here: Line[] = [];
     if (local) for (const m of byHome.get(key) ?? []) { const l = h.find((x) => mail(x) === m.email); if (l) here.push(l); }
     else for (const l of h) if (await presentInSession(env, societyId, sessionId, l.unit_key, l.email, l.unit)) here.push(l);
-    const court = here.find((l) => of(l).court && of(l).mayVote); // a court's proxy goes before the Organizer's choice too
-    const owner = c?.kind === "proxy" ? here.find((l) => of(l).firstOwner && of(l).mayVote) : undefined; // the first owner goes before a proxy
-    if (c?.kind === "proxy" && !court && !owner) { voters.push(weighed({ ...h[0]!, name: c.name, email: c.email }, c)); continue; }
-    const chosen = c?.kind === "voter" ? c.email.toLowerCase() : "";
+    const court = here.find((l) => of(l).court && of(l).mayVote); // a court's proxy goes before any choice of the Organizer
+    // a chosen voter or typed proxy the rules do not let vote is passed over, and the home is decided as if nothing had been chosen
+    const picked = c?.kind === "voter" ? h.find((l) => mail(l) === c.email.toLowerCase()) : undefined;
+    const chosen = picked && of(picked).mayVote ? mail(picked) : "";
+    const typed = c?.kind === "proxy" && standing(key, c.email).mayVote;
+    // the first owner goes before a proxy, also one the Organizer picked by hand
+    const owner = typed || (chosen && of(picked!).proxy) ? here.find((l) => of(l).firstOwner && of(l).mayVote) : undefined;
+    if (typed && !court && !owner) { voters.push(weighed({ ...h[0]!, name: c!.name, email: c!.email }, c)); continue; }
     let line = court ?? owner;
     if (!line && chosen) line = here.find((l) => mail(l) === chosen);
     if (!line && !chosen) {

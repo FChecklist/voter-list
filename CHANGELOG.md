@@ -5,10 +5,10 @@ Newest first. Dates are in IST. Every deployed change gets a new version here, i
 ## Unreleased - 30 Dec 2026 (member types and attendance team; not deployed)
 
 - CHG-TOWNHALL-20261230-MEMBERTYPES: the list team records each person's type (owner, co-owner, first or other tenant, proxy of the first owner, of a co-owner, or of a court) with the proof seen, who checked it and when. The Organizer chooses which types may vote; the others may only attend.
-- One vote per home: the person marked present first votes, except that a court's proxy goes before everyone and the first owner goes before a proxy. A first owner can cancel a proxy given by a co-owner.
-- The Organizer can name an attendance team. It sees name, unit, email address, mobile number and type only while a session is open for marking, and each opening is logged.
-- Co-organizers see names, email addresses and mobile numbers in full. Full file exports stay with the Organizer.
-- Database migration `0035_member_types.sql` (way back in `migrations-down/`), not applied. Without it the new screens say they are not set up and everything else works as before. No switch is changed.
+- One vote per home: the person marked present first votes, except that a court's proxy goes before everyone and the first owner goes before a proxy. A first owner can cancel a proxy given by a co-owner of the same unit. Once types are limited, a person with no checked type does not vote; a canceled or expired proxy never votes. A document checked as proof cannot be deleted by the member.
+- The Organizer can name an attendance team. It sees name, unit, email address, mobile number and type only from the start time of a session, for 24 hours at most, while it is open, and each opening is logged.
+- Co-organizers see all, as the owner decided: names, email addresses and mobile numbers in full on the team's screens, and in the attendance sheet and result files they download. Only the full export of the voter list stays with the Organizer.
+- Database migration `0035_member_types.sql` (way back in `migrations-down/`), not applied. Without it the new screens say they are not set up and voting works as before; the co-organizer change and the log line for each opening of an open session apply without it. No switch is changed.
 
 ## Unreleased - 29 Dec 2026 (published records for members only; not deployed)
 

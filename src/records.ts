@@ -2,11 +2,12 @@
 // Every change is ONE batch: the guarded UPDATE (it only applies to the revision that was read), its history event, and the signed audit entry.
 // Two people at once (a voter editing while a host approves) therefore cannot both win: the loser gets a plain 409 and nothing of theirs is written.
 import { HttpError, rateLimit, sendMail } from "./auth";
-import { looksPrivate, commit, guardChanged, pseudonym, pubUnit } from "./audit";
+import { looksPrivate, commit, guardChanged, guardMissing, pseudonym, pubUnit } from "./audit";
 import { uid, type D1Stmt, type Env } from "./db";
 import { ruleOf } from "./model";
 import { runChecks } from "./checks";
 import { usedDocBytes } from "./proxy-tables";
+import { typeTablesExist } from "./member-types";
 import { buildRoll, enrolOpen, getVoter, onList, ownedOf, settingsOf, type Owned, type SocietyRow, type VoterRow } from "./store";
 import { formatPhone, capLabel, cleanEmail, cleanMobile, cleanName, squeeze, unitDisplay, unitKey, parseCapacity, type Capacity } from "./text";
 import { scanPublic } from "./vendor/masking";
@@ -196,7 +197,9 @@ export async function withdrawRecord(c: VoterCtx, id: string) {
   if (c.society.phase !== "open" || c.society.erased_at) throw new HttpError(409, "This list is final now, so a record can no longer be withdrawn here. Please ask the Organizer.", "frozen");
   const v = await ownRow(c, id);
   const m = mutation(c.env, c.now, v, { status: "removed", reason: "" }, { kind: "withdrawn", actorEmail: c.email, actorRole: "voter" });
-  await commit(c.env, c.society.id, [...m.stmts, c.env.DB.prepare("DELETE FROM voter_docs WHERE voter_id = ?").bind(id)], "record.withdrawn", await voterActor(c.env, c.email), { unit: pubUnit(v.unit) }, c.now);
+  // a paper the list team checked stays with the withdrawn record until the record itself is cleared (30 days)
+  const keepChecked = (await typeTablesExist(c.env)) ? " AND id NOT IN (SELECT proof_doc_id FROM member_types)" : "";
+  await commit(c.env, c.society.id, [...m.stmts, c.env.DB.prepare("DELETE FROM voter_docs WHERE voter_id = ?" + keepChecked).bind(id)], "record.withdrawn", await voterActor(c.env, c.email), { unit: pubUnit(v.unit) }, c.now);
   return { id, status: "removed" };
 }
 
@@ -245,7 +248,14 @@ export async function removeDoc(c: VoterCtx, id: string, did: string) {
       throw new HttpError(409, "The record is with the list team, which needs this document. Please add the new one first, then remove this one.", "doc_needed");
   }
   const touch = mutation(c.env, c.now, v, {}, { kind: "doc_removed", actorEmail: c.email, actorRole: "voter", reason: d.doc_type });
-  await commit(c.env, c.society.id, [c.env.DB.prepare("DELETE FROM voter_docs WHERE id = ? AND voter_id = ?").bind(did, id), guardChanged(c.env, "That document was already removed."), ...touch.stmts], "doc.removed", await voterActor(c.env, c.email), { unit: pubUnit(v.unit), type: d.doc_type }, c.now);
+  // a paper the list team checked as proof cannot be taken away or swapped by the member
+  const KEPT = "The list team checked this document as proof, so it is kept.";
+  const guard = [] as ReturnType<typeof guardMissing>[];
+  if (await typeTablesExist(c.env)) {
+    if (await c.env.DB.prepare("SELECT 1 AS x FROM member_types WHERE proof_doc_id = ?").bind(did).first()) throw new HttpError(409, KEPT, "checked_proof");
+    guard.push(guardMissing(c.env, KEPT, "SELECT 1 FROM member_types WHERE proof_doc_id = ?", did)); // checked at the same moment
+  }
+  await commit(c.env, c.society.id, [...guard, c.env.DB.prepare("DELETE FROM voter_docs WHERE id = ? AND voter_id = ?").bind(did, id), guardChanged(c.env, "That document was already removed."), ...touch.stmts], "doc.removed", await voterActor(c.env, c.email), { unit: pubUnit(v.unit), type: d.doc_type }, c.now);
   return viewMine(c, (await getVoter(c.env, c.society.id, id))!);
 }
 

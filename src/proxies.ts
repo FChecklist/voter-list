@@ -10,7 +10,7 @@ import { uid, type Env } from "./db";
 import { HttpError } from "./errors";
 import { checkDoc, voterActor, type VoterCtx } from "./records";
 import { need, onList, type SocietyRow, type StaffCtx, type VoterRow } from "./store";
-import { cleanEmail } from "./text";
+import { cleanEmail, unitKey } from "./text";
 import { mask4 } from "./published";
 import { cancelByFirstOwner, coOwnerEntries, currentChecks, TYPE_LABEL } from "./member-types";
 import { addDays, checkLodge, checkRoleChoice, dayOf, inForceOn, NO_BARRED_ROLE, parseRules, PX, shownState, type ProxyRules, type StoredState } from "./proxies-core";
@@ -188,7 +188,7 @@ async function coOwnerProxies(c: VoterCtx) {
   const out: Array<{ id: string; unit: string; holderEmail: string; expiresOn: string }> = [];
   for (const co of checks.filter((x) => x.type === 2 && homes.has(x.unit_key))) {
     for (const p of await load(c.env, "n.society_id = ? AND lower(n.principal_email) = ? AND n.state IN ('sent','approved')", c.society.id, co.email)) {
-      if (!out.some((x) => x.id === p.id)) out.push({ id: p.id, unit: co.unit, holderEmail: mask4(p.holder_email), expiresOn: p.expires_on });
+      if (unitKey(p.principal_unit) === co.unit_key && !out.some((x) => x.id === p.id)) out.push({ id: p.id, unit: co.unit, holderEmail: mask4(p.holder_email), expiresOn: p.expires_on });
     }
   }
   return out;

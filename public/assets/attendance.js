@@ -134,7 +134,7 @@
     const l = list(); const out = [];
     if (l) out.push(el("p", { class: "small" }, "The Organizer or a co-organizer marks who is present. Voters see the sessions at this link: ", el("a", { href: l.link, target: "_blank", rel: "noopener" }, location.origin + l.link), " ", el("button", { class: "btn ghost small", type: "button", on: { click: () => window.VL.copy(location.origin + l.link) } }, "Copy the link")));
     if (isOrg()) out.push(newSession(), teamBox());
-    else if (isHelper()) out.push(el("p", { class: "note" }, "A session is shown here while it is open for marking."));
+    else if (isHelper()) out.push(el("p", { class: "note" }, "A session is shown here from its start time, for 24 hours, while it is open."));
     else out.push(el("p", { class: "note" }, "Only the Organizer makes or closes a session. A co-organizer can mark people present."));
     if (!S.sessions.length) out.push(el("p", { class: "muted" }, "There is no session yet."));
     else out.push(window.VL.table(["Title", "Date and time", "Place", "How", "Status", "Present", ""], S.sessions.map((s) => el("tr", {},
@@ -151,7 +151,7 @@
       const em = el("input", { id: "at-em", type: "email", maxlength: "200", placeholder: "name@example.com" });
       const change = async (path, email) => { try { paint(await api("POST", url + path, { email })); } catch (e) { fail(e); } };
       window.VL.fill(box, el("h3", {}, "Attendance team"),
-        el("p", { class: "small" }, "These people can sign in here to mark who is present. While a session is open for marking they see each person's name, unit, email address, mobile number and type, and that is written down. They see nothing after it is closed."),
+        el("p", { class: "small" }, "These people can sign in here to mark who is present. From a session's start time, for 24 hours, while it is open, they see each person's name, unit, email address, mobile number and type, and that is written down. They see nothing after it is closed."),
         ...d.people.map((e) => el("div", { class: "row" }, el("span", {}, e), el("button", { class: "btn ghost small", type: "button", on: { click: () => change("/remove", e) } }, "Remove"))),
         el("label", { for: "at-em" }, "Email address"), em, el("div", { class: "row" }, el("button", { class: "btn small", type: "button", on: { click: () => change("", em.value) } }, "Add to the attendance team")));
     };
@@ -178,7 +178,7 @@
     out.push(el("p", {}, el("b", {}, s.title), " | ", when(s.startsAt), " | ", s.modeText, " | ", open ? "Open for marking" : "Closed"), el("p", {}, s.counts.present + " of " + s.counts.eligible + " present."));
     // which view this is comes from the server (the Organizer sees names and email addresses in full, a co-organizer partly hidden); the sheet and the find box follow it
     const limited = (d.view || (isOrg() ? "full" : "limited")) === "limited";
-    out.push(el("p", { class: "note" }, isHelper() ? "Full details are shown only while this session is open for marking. Each time they are opened is written down." : limited ? "Limited view: names and email addresses are partly hidden, here and in the downloaded sheet. Only the Organizer sees them in full." : "Full view: names and email addresses are shown in full, here and in the downloaded sheet."));
+    out.push(el("p", { class: "note" }, isHelper() ? "Full details are shown only from the start time, for 24 hours, while this session is open. Each time they are opened is written down." : limited ? "Limited view: names and email addresses are partly hidden, here and in the downloaded sheet. Only the Organizer sees them in full." : "Full view: names and email addresses are shown in full, here and in the downloaded sheet."));
     const find = el("input", { id: "fd", type: "search", value: S.find, maxlength: "60", placeholder: limited ? "Unit / House / Member ID" : "Unit / House / Member ID or Name" });
     out.push(el("form", { on: { submit: async (e) => { e.preventDefault(); S.find = find.value; await loadDetail(s.id); draw(); } } }, el("label", { for: "fd" }, "Find a person"), find, el("div", { class: "row" }, el("button", { class: "btn small", type: "submit" }, "Find"))));
     const more = d.people.some((p) => p.type !== undefined); // the mobile number and type come only while marking is open

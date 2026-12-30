@@ -60,7 +60,7 @@ A ballot copy cannot be opened after 24 hours. It is deleted by the timer in `cr
 
 ## Member types (30 Dec 2026, migration 0035)
 
-The list team records each person's type and the proof seen on the Organizer page. Among the people of one home marked present when voting opens: a court's proxy votes; otherwise the first marked, except that the first owner goes before a proxy. A type the Organizer does not let vote is passed over. A proxy entry counts only for its own meeting or election, up to its last day, and until it is canceled. These rules apply to voting by emailed link only.
+The list team records each person's type and the proof seen on the Organizer page. Among the people of one home marked present when voting opens: a court's proxy votes; otherwise the first marked, except that the first owner goes before a proxy. A type the Organizer does not let vote is passed over, also when the Organizer picked that person. Once types are limited, a person with no checked type is passed over too. A proxy entry counts only for its own meeting or election, up to its last day, and until it is canceled. A court's proxy and the first owner go before a proxy picked by hand. These rules apply to voting by emailed link only.
 
 ## Not built
 

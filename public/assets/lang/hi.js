@@ -549,10 +549,10 @@
     "Try again": "फिर कोशिश कीजिए",
     // member types and the attendance team (30 Dec 2026): drafts, not yet reviewed
     "Attendance team": "उपस्थिति टीम",
-    "A session is shown here while it is open for marking.": "सत्र यहाँ तब तक दिखता है जब तक उस पर उपस्थिति लगाई जा सकती है।",
-    "These people can sign in here to mark who is present. While a session is open for marking they see each person's name, unit, email address, mobile number and type, and that is written down. They see nothing after it is closed.": "ये लोग यहाँ साइन इन करके उपस्थिति लगा सकते हैं। सत्र खुला रहने तक उन्हें हर व्यक्ति का नाम, यूनिट, ईमेल पता, मोबाइल नंबर और प्रकार दिखता है, और यह दर्ज किया जाता है। सत्र बंद होने के बाद उन्हें कुछ नहीं दिखता।",
+    "A session is shown here from its start time, for 24 hours, while it is open.": "सत्र यहाँ उसके शुरू होने के समय से 24 घंटे तक दिखता है, जब तक वह खुला है।",
+    "These people can sign in here to mark who is present. From a session's start time, for 24 hours, while it is open, they see each person's name, unit, email address, mobile number and type, and that is written down. They see nothing after it is closed.": "ये लोग यहाँ साइन इन करके उपस्थिति लगा सकते हैं। सत्र शुरू होने के समय से 24 घंटे तक, जब तक वह खुला है, उन्हें हर व्यक्ति का नाम, यूनिट, ईमेल पता, मोबाइल नंबर और प्रकार दिखता है, और यह दर्ज किया जाता है। सत्र बंद होने के बाद उन्हें कुछ नहीं दिखता।",
     "Add to the attendance team": "उपस्थिति टीम में जोड़िए",
-    "Full details are shown only while this session is open for marking. Each time they are opened is written down.": "पूरा विवरण तभी दिखता है जब इस सत्र पर उपस्थिति लगाई जा सकती है। हर बार खोलना दर्ज किया जाता है।",
+    "Full details are shown only from the start time, for 24 hours, while this session is open. Each time they are opened is written down.": "पूरा विवरण केवल शुरू होने के समय से 24 घंटे तक दिखता है, जब तक यह सत्र खुला है। हर बार खोलना दर्ज किया जाता है।",
     "Type": "प्रकार",
   },
   patterns: [

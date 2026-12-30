@@ -23,6 +23,11 @@ export type Mode = (typeof MODES)[number];
 const SELF_MARK_LATE_MS = 12 * 3_600_000; // and until 12 hours after it starts
 const SELF_MARK_EARLY_MS = 15 * 60_000; // a voter can mark themselves from 15 minutes before the start
 
+const HELPER_MS = 24 * 3_600_000;
+/** The attendance team works only from the start time of a session, for 24 hours at most, and not after it is closed. */
+const helperMay = (s: { status: string; starts_at: number }, now: number) => s.status === "open" && now >= s.starts_at && now < s.starts_at + HELPER_MS;
+const HELPER_WHEN = "The attendance team can open a session only from its start time, for 24 hours, while it is open.";
+
 interface SessionRow { id: string; society_id: string; title: string; starts_at: number; place: string; mode: Mode; status: "open" | "closed"; created_by: string; created_at: number; closed_at: number | null }
 
 /** One session as a page reads it. The title and the place are free text typed by the Organizer, so `withText` false leaves both out (the time, how, state and counts stay). */
@@ -70,8 +75,8 @@ export async function listSessions(ctx: StaffCtx) {
   need(ctx, "attendSee");
   const rs = await ctx.env.DB.prepare("SELECT * FROM att_sessions WHERE society_id = ? ORDER BY starts_at DESC, id LIMIT 200").bind(ctx.society.id).all<SessionRow>();
   const n = ctx.society.erased_at ? 0 : (await eligibleLines(ctx.env, ctx.society.id)).length;
-  // the attendance team sees only the sessions where marking is open
-  const out = []; for (const s of rs.results.filter((x) => ctx.role !== "attendance" || x.status === "open")) { const c = await counts(ctx.env, ctx.society, s.id, n); out.push(viewSession(s, tzOf(ctx.society), c.eligible, c.present)); }
+  // the attendance team sees only the sessions it may work on now
+  const out = []; for (const s of rs.results.filter((x) => ctx.role !== "attendance" || helperMay(x, ctx.now))) { const c = await counts(ctx.env, ctx.society, s.id, n); out.push(viewSession(s, tzOf(ctx.society), c.eligible, c.present)); }
   return { sessions: out };
 }
 
@@ -86,8 +91,11 @@ const viewOf = (ctx: Pick<StaffCtx, "role">): "full" | "limited" => (seesFull(ct
 export async function openSession(ctx: StaffCtx, id: string, find = "") {
   need(ctx, "attendSee"); notErased(ctx.society);
   const s = await sessionOf(ctx.env, ctx.society.id, id);
-  // the attendance team sees people only while marking is open, never afterwards
-  if (ctx.role === "attendance" && s.status !== "open") throw new HttpError(403, ERR.closed, "closed");
+  // the attendance team sees people only while marking is open and never afterwards; each look is limited in number
+  if (ctx.role === "attendance") {
+    if (!helperMay(s, ctx.now)) throw new HttpError(403, HELPER_WHEN, "not_now");
+    await rateLimit(ctx.env, `att-view:${ctx.society.id}:${ctx.email}`, 600, 3_600_000, ctx.now);
+  }
   const marking = s.status === "open";
   const full = seesFull(ctx) || marking;
   const marks = new Map((await ctx.env.DB.prepare("SELECT voter_id, method, marked_at, unit_at_mark FROM att_marks WHERE session_id = ?").bind(id).all<{ voter_id: string; method: string; marked_at: number; unit_at_mark: string | null }>()).results.map((m) => [m.voter_id, m]));
@@ -180,7 +188,9 @@ async function noteCorrection(env: Env, society: SocietyRow, now: number, sessio
 /** The Organizer or a co-organizer marks a person present (the way for in person and offline sessions). */
 export async function markByTeam(ctx: StaffCtx, sessionId: string, voterId: unknown) {
   need(ctx, "attendMark");
-  const r = await mark(ctx.env, ctx.society, await sessionOf(ctx.env, ctx.society.id, sessionId), String(voterId ?? "").slice(0, 60), "organizer", ctx.email, ctx.role, ctx.now);
+  const s = await sessionOf(ctx.env, ctx.society.id, sessionId);
+  if (ctx.role === "attendance" && !helperMay(s, ctx.now)) throw new HttpError(403, HELPER_WHEN, "not_now");
+  const r = await mark(ctx.env, ctx.society, s, String(voterId ?? "").slice(0, 60), "organizer", ctx.email, ctx.role, ctx.now);
   return { ...r, counts: await counts(ctx.env, ctx.society, sessionId) };
 }
 

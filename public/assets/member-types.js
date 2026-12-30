@@ -21,7 +21,7 @@
     const btn = el("button", { class: "btn brass", type: "button", on: { click: async () => {
       try { show(await api("PUT", `/api/lists/${sid}/member-types/rules`, { voteTypes: boxes.filter((b) => b.box.value === "yes").map((b) => b.t) })); toast("Saved."); } catch (e) { fail(e); }
     } } }, "Save who may vote");
-    return el("div", {}, el("h3", {}, "Which types may vote"), el("p", { class: "small" }, "Each home has one vote."),
+    return el("div", {}, el("h3", {}, "Which types may vote"), el("p", { class: "small" }, "Each home has one vote. Once a type is set to attend only, a person whose type is not recorded cannot vote."),
       ...boxes.map((b) => el("div", {}, el("label", { for: "mt-v" + b.t }, b.label), b.box)), el("div", { class: "row" }, btn));
   }
 
