@@ -167,7 +167,7 @@
     const attendanceFile = frozen && ov.role === "organizer" && pubs.length ? el("div", { class: "row" }, el("button", { class: "btn", type: "button", on: { click: async () => {
       const day = String([...pubs].sort((a, b) => b.seq - a.seq)[0].cutoffLocal || "").slice(0, 10);
       try {
-        const file = await api("GET", `/api/v/${String(L.link).split("/").pop()}/snapshot?asOf=${day}`);
+        const file = await api("GET", `/api/v/${String(L.link).split("/").pop()}/snapshot?asOf=${day}&snapshotVersion=3`);
         const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(file)], { type: "application/json" })), download: `voter-list-final-${day}.json` });
         document.body.append(a); a.click(); URL.revokeObjectURL(a.href); a.remove();
       } catch (x) { fail(x); }
