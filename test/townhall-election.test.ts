@@ -19,6 +19,7 @@ async function world(open = true) {
   for (const r of w.h.raw.query("SELECT id FROM voters WHERE status = 'approved'").all() as Array<{ id: string }>) need(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions/${aid}/mark`, { voterId: r.id }, w.jar), 200);
   const pid = need(await w.h.call("POST", `/api/lists/${w.sid}/polls`, { kind: "election", refId: w.eid, opensAt: "2026-11-20T09:00", closesAt: "2026-11-21T18:00", attendanceSessionId: aid }, w.jar), 201).id as string;
   if (!open) return { w, pid, aid };
+  need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/publish-attendance`, {}, w.jar), 200);
   need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/code`, {}, w.jar), 200);
   need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/open`, { code: w.h.code(w.organizer) }, w.jar), 200);
   need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/links`, {}, w.jar), 200);
@@ -45,7 +46,8 @@ describe("an election by the emailed link", () => {
     expect((w.h.raw.query("SELECT COUNT(*) AS n FROM activity_log WHERE action LIKE 'Voter added to the election%'").get() as { n: number }).n).toBe(1);
     const late = (w.h.raw.query("SELECT id FROM voters WHERE email = 'late@sample.example'").get() as { id: string }).id;
     need(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions/${aid}/mark`, { voterId: late }, w.jar), 200);
-    need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/code`, {}, w.jar), 200);
+    need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/publish-attendance`, {}, w.jar), 200);
+  need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/code`, {}, w.jar), 200);
     expect(need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/open`, { code: w.h.code(w.organizer) }, w.jar), 200).waiting).toBe(7);
     for (let i = 0; i < 2; i++) need(await w.h.call("POST", `/api/lists/${w.sid}/polls/${pid}/links`, {}, w.jar), 200);
     need(await w.h.call("POST", "/api/ballot/submit", { v: linkOf(w, "late@sample.example"), answers: { [w.posts[0]!.id]: [cand(w, 0)] }, confirm: "FINAL" }), 201);
@@ -62,7 +64,7 @@ describe("an election by the emailed link", () => {
     for (const [i, ids] of [[0, [cand(w, 0)]], [1, [cand(w, 0)]], [2, [cand(w, 1)]], [3, []]] as Array<[number, string[]]>) need(await vote(i, ids), 201);
     expect((await vote(0, [cand(w, 1)])).json.code).toBe("already_voted");
     w.h.clock.now = at("2026-11-21T18:00");
-    const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${pid}`), 200).result;
+    const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${pid}`, undefined, w.jar), 200).result;
     expect(res.voted).toBe(4);
     expect(res.questions[0].outcome).toBe("Elected: Asha Sample");
   });

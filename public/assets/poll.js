@@ -58,6 +58,7 @@
     if (poll && poll.state === "set") {
       const code = field("Code from the email", "text"); code.i.setAttribute("inputmode", "numeric"); code.i.setAttribute("autocomplete", "one-time-code");
       parts.push(card(el("h2", null, "2. Open voting"), el("p", null, "Only those marked present get a voting link. Once opened, the times cannot be changed."),
+        poll.attendancePublished ? el("p", null, "The attendance is published to members.") : act("Publish the attendance to members", () => api("POST", base + "/polls/" + poll.id + "/publish-attendance", {}).then(load)),
         act("Email the code to me", () => api("POST", base + "/polls/" + poll.id + "/code", {}).then(() => { live.textContent = "The code was emailed."; })),
         code.row, act("Open voting", () => api("POST", base + "/polls/" + poll.id + "/open", { code: code.i.value }).then(async (r) => { const all = await sendAll(() => api("POST", base + "/polls/" + poll.id + "/links", {})); await load(); live.textContent = mailed(all) + (r.noLink.length ? " The chosen voter is not marked present for: " + r.noLink.join(", ") + "." : ""); }))));
     }
@@ -70,6 +71,7 @@
     }
     if (poll && poll.state === "set") parts.push(await homesCard(poll));
     if (poll && poll.state === "open") parts.push(card(el("p", null, el("a", { href: poll.link }, "Public page: who was allowed to vote, and the result"))));
+    if (poll && poll.attendancePublished) parts.push(card(el("p", null, el("a", { href: poll.membersLink }, "Members' page: voter list, attendance and voting record"))));
     if (poll && !poll.result) {
       const att = base + "/attendance/sessions/" + encodeURIComponent(poll.attendanceSessionId);
       const seen = field("Attendance link or ID shown at the venue", "text");

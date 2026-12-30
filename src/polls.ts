@@ -1,11 +1,12 @@
 // TOWNHALL secret voting by emailed link (CHG-TOWNHALL-20261229-SECRETVOTING, 29 Dec 2026). The Organizer's side.
 //   * The Organizer sets voting from (date and time) to (date and time), then opens it by hand with a code emailed to them. There is no other time limit, and no extension.
 //   * Only a flat or house that is on the final voter list, may vote, and is marked present gets a link: one for each flat, to its one authorised voter.
-//   * The list of who was allowed to vote is published. The software adds up the sealed ballots after voting ends; nothing is added up before.
+//   * What is published is for members only (published.ts). The software adds up the sealed ballots after voting ends; nothing is added up before.
 // Dark with the product it belongs to: a meeting's vote needs MEETINGS_ENABLED, an election's needs ELECTIONS_ENABLED.
 import { HttpError, rateLimit, sendMail } from "./auth";
 import { commit, guardExists, guardMissing, pseudonym, pubUnit, staffActor } from "./audit";
 import { lineOf, marksOf, trailOf, type Chosen, type Mark } from "./first-voter";
+import { couldShowAChoice, type Figures } from "./secrecy";
 import { aesDecrypt, deriveKey32, hmacHex, randomHex, randomInt, sha256Hex, timingSafeEqual } from "./vendor/crypto";
 import { assertNotCancelled, electionsOn, getElection, nominationsOf, postsOf } from "./elections";
 import { presentInSession } from "./elections-links";
@@ -13,7 +14,7 @@ import { itemsOf, mayGoOn, meetingOf, meetingsOn, quorumOf, ruleOf } from "./mee
 import { passes } from "./meeting-motions";
 import { localToMs, msToLocal } from "./lists";
 import { cleanEmail } from "./text";
-import { pubName } from "./publish";
+import { logActivity } from "./activity";
 import { need, seesFull } from "./store";
 import { maskEmail, maskName } from "./vendor/masking";
 import { tzOf } from "./tz";
@@ -53,6 +54,7 @@ export const MSG = {
   over: "The voting end time has passed.",
   badCode: "That code is not right, or it has expired. Please ask for a new one.",
   notOpen: "Voting has not been opened.",
+  publishAttendance: "Publish the attendance first: members see it before voting begins.",
   organizerOnly: "Only the Organizer can do this.",
 } as const;
 
@@ -156,9 +158,9 @@ const eligibleLines = async (env: Env, pubId: string) =>
   (await env.DB.prepare("SELECT unit, unit_key, name, email, weight_milli FROM publication_rows WHERE publication_id = ? AND is_voter = 1 AND can_vote = 1 ORDER BY seq").bind(pubId).all<Line>()).results;
 
 interface Choice { flat_key: string; unit: string; kind: "first" | "voter" | "proxy" | "none"; name: string; email: string; weight_milli: number | null }
-const choicesOf = async (env: Env, pid: string): Promise<Map<string, Choice>> => new Map((await env.DB.prepare("SELECT flat_key, unit, kind, name, email, weight_milli FROM pl_choices WHERE poll_id = ?").bind(pid).all<Choice>()).results.map((c) => [c.flat_key, c]));
+export const choicesOf = async (env: Env, pid: string): Promise<Map<string, Choice>> => new Map((await env.DB.prepare("SELECT flat_key, unit, kind, name, email, weight_milli FROM pl_choices WHERE poll_id = ?").bind(pid).all<Choice>()).results.map((c) => [c.flat_key, c]));
 /** An election votes on the list its notice fixed; a meeting on the newest final list. */
-const listOf = async (env: Env, societyId: string, kind: PollKind, refId: string) => {
+export const listOf = async (env: Env, societyId: string, kind: PollKind, refId: string) => {
   if (kind === "election") {
     const e = await env.DB.prepare("SELECT roll_pub_id, weighting FROM el_elections WHERE id = ? AND society_id = ?").bind(refId, societyId).first<{ roll_pub_id: string | null; weighting: string }>();
     return e?.roll_pub_id ? { id: e.roll_pub_id, weighted: e.weighting === "by_list" } : null;
@@ -169,7 +171,7 @@ const listOf = async (env: Env, societyId: string, kind: PollKind, refId: string
 const latestList = (env: Env, societyId: string) => env.DB.prepare("SELECT id, weight_mode FROM publications WHERE society_id = ? AND kind = 'frozen' ORDER BY seq DESC LIMIT 1").bind(societyId).first<{ id: string; weight_mode: "equal" | "unequal" }>();
 
 /** The voters of one vote: those of its list, and those the Organizer added to an election after its notice. */
-async function pollLines(env: Env, pid: string, pubId: string): Promise<Line[]> {
+export async function pollLines(env: Env, pid: string, pubId: string): Promise<Line[]> {
   const added = (await env.DB.prepare("SELECT unit, flat_key AS unit_key, name, email, weight_milli FROM pl_added WHERE poll_id = ? ORDER BY added_at, email").bind(pid).all<Line>()).results;
   return [...(await eligibleLines(env, pubId)), ...added];
 }
@@ -322,6 +324,36 @@ const addVoters = (env: Env, pid: string, lines: Line[], now: number) => Array.f
   env.DB.prepare("INSERT OR IGNORE INTO pl_voters (poll_id, flat_key, unit, name, email, weight_milli, added_at) SELECT ?, json_extract(j.value,'$[0]'), json_extract(j.value,'$[1]'), json_extract(j.value,'$[2]'), json_extract(j.value,'$[3]'), json_extract(j.value,'$[4]'), ? FROM json_each(?) j")
     .bind(pid, now, JSON.stringify(lines.slice(i * 400, i * 400 + 400).map((l) => [l.unit_key, l.unit, l.name, l.email.trim().toLowerCase(), l.weight_milli]))));
 
+/** One line of the attendance as it stood when voting opened: home, the voter's private code, when marked (0 when the separate service does not say), by whom (private code), and how. */
+export type SheetMark = [string, string, number, string, "email" | "organizer" | "service"];
+/** Only verified voters of the list this vote stands on: nobody else is kept. */
+async function attendanceAtOpening(env: Env, societyId: string, pid: string, sessionId: string, lines: Line[], present: Line[]): Promise<SheetMark[]> {
+  const of = async (l: Line, ts: number, by: string, how: SheetMark[4]): Promise<SheetMark> => [pubUnit(l.unit), await pseudonym(env, l.email.trim().toLowerCase()), ts, by, how];
+  if (await env.DB.prepare("SELECT 1 AS x FROM att_sessions WHERE id = ? AND society_id = ?").bind(sessionId, societyId).first()) {
+    const byKey = new Map(lines.map((l) => [`${l.unit_key}|${l.email.trim().toLowerCase()}`, l]));
+    const out: SheetMark[] = [];
+    for (const m of await marksOf(env, societyId, sessionId)) { const l = byKey.get(`${m.unitKey}|${m.email}`); if (l) out.push(await of(l, m.at, m.by, m.method)); }
+    return out;
+  }
+  const proxied = new Set([...(await choicesOf(env, pid)).values()].filter((c) => c.kind === "proxy").map((c) => c.flat_key));
+  return Promise.all(present.filter((l) => !proxied.has(l.unit_key)).map((l) => of(l, 0, "", "service")));
+}
+
+/** When the Organizer published the attendance of a vote, or null. Kept in the signed trail, so it cannot be changed or taken back. */
+export const attendancePublishedAt = async (env: Env, societyId: string, pid: string): Promise<number | null> =>
+  (await env.DB.prepare("SELECT ts FROM audit_entries WHERE society_id = ? AND type = 'poll.attendance_published' AND json_extract(entry_json, '$.payload.poll') = ? ORDER BY seq LIMIT 1").bind(societyId, pid).first<{ ts: number }>())?.ts ?? null;
+
+/** The Organizer publishes the attendance to members, before voting begins. What they see follows the marks until voting is opened, and is frozen then. */
+export async function publishAttendance(ctx: StaffCtx, pid: string) {
+  const p = await pollById(ctx.env, ctx.society.id, pid); organizer(ctx);
+  if ((await attendancePublishedAt(ctx.env, ctx.society.id, p.id)) !== null) return showPoll(ctx, p.id);
+  if (p.state === "open") throw new HttpError(409, MSG.opened, "opened");
+  if (!(await listOf(ctx.env, ctx.society.id, p.kind, p.ref_id))) throw new HttpError(409, MSG.noFinalList, "no_final_list");
+  await commit(ctx.env, ctx.society.id, [], "poll.attendance_published", await staffActor(ctx.env, ctx.email, ctx.role), { poll: p.id }, ctx.now);
+  await logActivity(ctx.env, { ts: ctx.now, societyId: ctx.society.id, email: ctx.email, ip: ctx.env.requestIp, action: `Attendance published to members: ${p.title}` });
+  return showPoll(ctx, p.id);
+}
+
 /** The Organizer types the code: voting is opened, what is asked is fixed, the list of who is allowed is drawn from attendance, and the first links are mailed. */
 export async function openPoll(ctx: StaffCtx, pid: string, input: { code?: unknown }) {
   const p = await pollById(ctx.env, ctx.society.id, pid); organizer(ctx);
@@ -334,6 +366,7 @@ export async function openPoll(ctx: StaffCtx, pid: string, input: { code?: unkno
   if (!row || row.expires_at <= ctx.now || row.attempts >= 5) throw bad;
   if (!/^\d{6}$/.test(code) || !timingSafeEqual(row.code_hash, await codeHash(env, p.id, code))) { await env.DB.prepare("UPDATE pl_codes SET attempts = attempts + 1 WHERE poll_id = ?").bind(p.id).run(); throw bad; }
 
+  if ((await attendancePublishedAt(env, society.id, p.id)) === null) throw new HttpError(409, MSG.publishAttendance, "publish_attendance");
   const src = await sourceOf(ctx, p.kind, p.ref_id, JSON.parse(p.majorities_json) as Record<string, unknown>);
   const pub = await listOf(env, society.id, p.kind, p.ref_id);
   if (!pub) throw new HttpError(409, MSG.noFinalList, "no_final_list");
@@ -342,7 +375,9 @@ export async function openPoll(ctx: StaffCtx, pid: string, input: { code?: unkno
   // read as the database writes it and handed back unchanged: large sums must never pass through a JavaScript number
   const stamp = await env.DB.prepare("SELECT (SELECT COUNT(*) || ':' || IFNULL(MAX(set_at), 0) || ':' || IFNULL(SUM(IFNULL(weight_milli, 0) + length(kind) + length(email)), 0) FROM pl_choices WHERE poll_id = ?) AS v").bind(p.id).first<{ v: string }>();
   const marks = await env.DB.prepare("SELECT (SELECT COUNT(*) || ':' || IFNULL(SUM(marked_at), 0) FROM att_marks WHERE session_id = ?) AS v").bind(p.attendance_session_id).first<{ v: string }>();
-  const { voters: present, choices, missing } = await presentVoters(env, society.id, p.id, p.attendance_session_id, await pollLines(env, p.id, pub.id), listWeighted);
+  const lines = await pollLines(env, p.id, pub.id);
+  const { voters: present, choices, missing } = await presentVoters(env, society.id, p.id, p.attendance_session_id, lines, listWeighted);
+  const attendance = await attendanceAtOpening(env, society.id, p.id, p.attendance_session_id, lines, present);
   // weighted when the list says so, or when the Organizer gave some home a weight of its own
   const weighted = listWeighted || [...(await choicesOf(env, p.id)).values()].some((c) => c.weight_milli !== null && c.weight_milli !== 1000);
   const told = await choiceRecords(ctx, pub.id, choices);
@@ -357,7 +392,7 @@ export async function openPoll(ctx: StaffCtx, pid: string, input: { code?: unkno
     ...told.stmts,
     env.DB.prepare("UPDATE pl_polls SET state = 'open', title = ?, pub_id = ?, source_version = ?, weight_mode = ?, questions_json = ?, opened_at = ?, opened_by = ? WHERE id = ? AND state = 'set'")
       .bind(src.title, pub.id, await versionOf(env, society.id, p.kind, p.ref_id), weighted ? "unequal" : "equal", JSON.stringify(src.questions), ctx.now, await pseudonym(env, ctx.email), p.id),
-  ], "poll.opened", await staffActor(env, ctx.email, ctx.role), { poll: p.id, kind: p.kind, ref: p.ref_id, list: pub.id, allowed: present.length, ...told.trail }, ctx.now);
+  ], "poll.opened", await staffActor(env, ctx.email, ctx.role), { poll: p.id, kind: p.kind, ref: p.ref_id, list: pub.id, allowed: present.length, listWeighted, attendance, ...told.trail }, ctx.now);
   return { opened: true, sent: 0, waiting: present.length, noLink: missing };
 }
 
@@ -421,7 +456,7 @@ export const sealKey = (env: Env, p: Pick<PollRow, "id" | "seal_salt">) => deriv
 
 interface Figure { label: string; votes?: number; percent: number | null }
 export interface QuestionResult { id: string; title: string; type: Question["type"]; outcome: string; figures: Figure[] }
-export interface PollResult { allowed: number; voted: number; note: string; questions: QuestionResult[] }
+export interface PollResult { allowed: number; voted: number; note: string; questions: QuestionResult[]; hideWho?: boolean /* the figures could show how a unit voted, so who voted is not published (secrecy.ts) */ }
 
 /** Adds up the sealed ballots. Only ever called after voting has ended, and its answer is written once. */
 async function collate(env: Env, society: SocietyRow, p: PollRow, now: number): Promise<PollResult> {
@@ -482,7 +517,16 @@ async function collate(env: Env, society: SocietyRow, p: PollRow, now: number): 
     }
     return { id: q.id, title: q.title, type: q.type, outcome, figures };
   });
-  return { allowed, voted, note: weighted ? "Figures are shares of the weight of the votes." : "Figures are numbers of votes, one for each home.", questions: results };
+  // decided once, with the figures, from the figures and the weights of those who voted
+  const asked = questions.flatMap((q, k): Figures[] => {
+    if (q.type === "unopposed") return [];
+    const percent = results[k]!.figures.map((f) => f.percent ?? 0);
+    return [q.type === "yna" ? { options: 3, max: 1, alone: -1, blank: false, percent } : { options: percent.length, max: q.max, alone: q.nota ? q.options.length : -1, blank: true, percent }];
+  });
+  const first = questions.find((q) => q.type !== "unopposed");
+  let hideWho = true; // the check must never stand between the votes and the saved result: whatever goes wrong, who voted is left out
+  try { hideWho = couldShowAChoice(opened.filter((b) => b.q === first?.id).map((b) => b.w), asked); } catch { console.error("who-voted check failed"); }
+  return { hideWho, allowed, voted, note: weighted ? "Figures are shares of the weight of the votes." : "Figures are numbers of votes, one for each home.", questions: results };
 }
 
 /** The published result: null until voting has ended. The first read after the end makes the software add up and write it, once. */
@@ -519,7 +563,7 @@ export async function showPoll(ctx: StaffCtx, pid: string) {
   const n = await ctx.env.DB.prepare("SELECT COUNT(*) AS allowed, COUNT(v.sent_at) AS mailed, SUM(CASE WHEN v.sent_at IS NULL THEN 1 ELSE 0 END) AS waiting, (SELECT COUNT(*) FROM pl_voted d WHERE d.poll_id = ?) AS voted FROM pl_voters v WHERE v.poll_id = ?").bind(p.id, p.id).first<{ allowed: number; mailed: number; voted: number; waiting: number }>();
   const stands = !!p.results_json || (await sourceStands(ctx.env, p));
   const link = `/results/#list=${ctx.society.verify_slug}&vote=${p.id}`;
-  return { id: p.id, link, kind: p.kind, refId: p.ref_id, attendanceSessionId: p.attendance_session_id, title: p.title, state: p.state, stateText: stands ? stateText(p, ctx.now) : CANCELLED, ...times(p, ctx.society), allowed: n?.allowed ?? 0, mailed: n?.mailed ?? 0, voted: n?.voted ?? 0, waiting: n?.waiting ?? 0, links: await linkCounts(ctx.env, p), result: await resultOf(ctx.env, ctx.society, p, ctx.now) };
+  return { id: p.id, link, membersLink: `/published/#list=${ctx.society.verify_slug}`, attendancePublished: (await attendancePublishedAt(ctx.env, ctx.society.id, p.id)) !== null, kind: p.kind, refId: p.ref_id, attendanceSessionId: p.attendance_session_id, title: p.title, state: p.state, stateText: stands ? stateText(p, ctx.now) : CANCELLED, ...times(p, ctx.society), allowed: n?.allowed ?? 0, mailed: n?.mailed ?? 0, voted: n?.voted ?? 0, waiting: n?.waiting ?? 0, links: await linkCounts(ctx.env, p), result: await resultOf(ctx.env, ctx.society, p, ctx.now) };
 }
 export async function findPoll(ctx: StaffCtx, kind: unknown, refId: string) {
   requireOn(ctx.env, kind);
@@ -531,11 +575,10 @@ export async function findPoll(ctx: StaffCtx, kind: unknown, refId: string) {
   return { poll: p ? await showPoll(ctx, p.id) : null, points, linkedSessionId: src?.a ?? "" };
 }
 
-/** Public: the times, the published list of who was allowed to vote (flat or house and a masked name), and the result once voting has ended. */
+/** For the signed-in team (members read the result through their personal link): the times and, once voting has ended, the result. No voter data: who may vote, attendance and who voted are for members (published.ts). */
 export async function publicPoll(env: Env, society: SocietyRow, pid: string, now: number) {
   const p = await pollById(env, society.id, pid);
   if (p.state !== "open") throw notFound();
-  const rows = society.erased_at ? [] : (await env.DB.prepare("SELECT unit, name FROM pl_voters WHERE poll_id = ? ORDER BY unit").bind(p.id).all<{ unit: string; name: string }>()).results;
   const stands = !!p.results_json || (await sourceStands(env, p));
-  return { society: society.name, title: p.title, kind: p.kind, stateText: stands ? stateText(p, now) : CANCELLED, ...times(p, society), allowed: rows.map((r) => ({ unit: pubUnit(r.unit), name: pubName(r.name) })), result: await resultOf(env, society, p, now) };
+  return { society: society.name, title: p.title, kind: p.kind, stateText: stands ? stateText(p, now) : CANCELLED, ...times(p, society), membersLink: `/published/#list=${society.verify_slug}`, result: await resultOf(env, society, p, now) };
 }

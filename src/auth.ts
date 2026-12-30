@@ -71,6 +71,7 @@ export const outboxText = (env: Env, kind: string, text: string) => {
   if (kind.startsWith("otp-")) return text.replace(/\b\d{6}\b/g, "[code not stored]");
   if (kind.startsWith("sign-") || kind === "minutes-circulate") return text.replace(/\b\d{6}\b/g, "[code not stored]").replace(/([?&]t=)[A-Za-z0-9_-]+/g, "$1[link not stored]"); // a signing link and its code are the proof of one person: mailed, never stored
   if (kind === "ballot-link" || kind === "ballot-done" || kind === "attendance-link" || kind === "agenda-link") return text.replace(/(#[vpag]=)[A-Za-z0-9]+/g, "$1[link not stored]"); // the link is the proof of one person: mailed, never stored
+  if (kind === "list-link") return text.replace(/([?&#]l=)[A-Za-z0-9]+/g, "$1[link not stored]"); // the link to the published records is one person's proof: mailed, never stored
   return text;
 };
 
@@ -90,7 +91,7 @@ export function mailPools(env: Env) {
   const staff = cap <= 1 ? cap : Math.min(Math.floor(cap / 2), num(env.MAIL_STAFF_RESERVE, 20)); // the staff reserve never takes more than half the day's allowance, so voters always keep a share
   return { cap, staff, voters: Math.max(0, cap - staff), perList: num(env.MAIL_LIST_CAP, 25) };
 }
-const VOTER_KINDS = ["otp-member", "otp-member-new", "voter-note", "otp-vote", "ballot-link", "ballot-done", "attendance-link", "agenda-link"];
+const VOTER_KINDS = ["otp-member", "otp-member-new", "voter-note", "otp-vote", "ballot-link", "ballot-done", "attendance-link", "agenda-link", "list-link"];
 
 /** The Cloudflare Turnstile check (free). Not set up = no check. Set up = no code is sent, and nothing is counted, until it was passed. */
 export async function checkTurnstile(env: Env, token: string, ip: string): Promise<void> {
@@ -149,7 +150,7 @@ export async function sendMail(env: Env, to: string, subject: string, body: stri
   const dayStart = now - (now % 86_400_000);
   const voterKind = VOTER_KINDS.includes(kind), limit = voterKind ? p.voters : p.staff;
   const KL = VOTER_KINDS.map((k) => "'" + k + "'").join(",");
-  const kindLimit = kind === "ballot-link" ? Math.floor(p.voters / 2) : kind === "attendance-link" || kind === "agenda-link" ? Math.floor(p.voters / 4) : kind === "otp-member-new" ? Math.floor((p.voters * 2) / 3) : kind === "voter-note" ? Math.floor(p.voters / 6) : kind === "minutes-circulate" ? Math.max(1, Math.floor(p.staff / 2)) : limit; // newcomers at most two thirds, notes at most a sixth
+  const kindLimit = kind === "ballot-link" ? Math.floor(p.voters / 2) : kind === "attendance-link" || kind === "agenda-link" || kind === "list-link" /* anyone who knows a member's address can ask for one, so it never takes the whole day */ ? Math.floor(p.voters / 4) : kind === "otp-member-new" ? Math.floor((p.voters * 2) / 3) : kind === "voter-note" ? Math.floor(p.voters / 6) : kind === "minutes-circulate" ? Math.max(1, Math.floor(p.staff / 2)) : limit; // newcomers at most two thirds, notes at most a sixth
   let status: "queued" | "sent" | "failed" | "capped" = "queued";
   if (env.TEST_MODE !== "1" && !mailConfigured(env)) throw new HttpError(503, "Email is not set up on this server yet.", "mail_not_configured");
   const subj = outboxText(env, kind, subject);

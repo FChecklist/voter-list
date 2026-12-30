@@ -71,9 +71,9 @@ describe("M2: reopening never hides an earlier final list", () => {
     const info = (await h.call("GET", `/api/v/${slug}`)).json;
     expect(info.shown.kind).toBe("draft"); expect(info.earlierFinal).toHaveLength(1);
     const id = info.earlierFinal[0].id as string;
-    expect((await h.call("GET", `/api/v/${slug}/list?pub=${id}`)).json.rows).toHaveLength(1);
+    expect((await h.call("GET", `/api/v/${slug}/list?pub=${id}`, undefined, jar)).json.rows).toHaveLength(1);
     const proof = (await h.call("GET", `/api/v/${slug}/proof?pub=${id}`)).json; expect(proof.kind).toBe("frozen"); expect(proof.ok).toBe(true);
-    expect((await h.call("GET", `/api/v/${slug}/list.pdf?pub=${id}`)).status).toBe(200);
+    expect((await h.call("GET", `/api/v/${slug}/list.pdf?pub=${id}`, undefined, jar)).status).toBe(200);
     expect((await h.call("GET", `/api/v/${slug}/proof?pub=not-a-list`)).status).toBe(404);
   });
 });

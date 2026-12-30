@@ -2,6 +2,7 @@
 // Words: a "list" is a voter list (a row of `societies`); a "record" is one person's enrolment for one flat or house.
 import { logActivity } from "./activity";
 import { mountPolls } from "./poll-routes";
+import { mountPublished } from "./published-routes";
 import { auditAll, auditEntries, auditHead, pseudonym, verifyAudit, verifySegment } from "./audit";
 import { checkTurnstile, endSession, HttpError, renewSession, sessionFrom, startCode, verifyCode, MEMBER_SESSION_MS, STAFF_SESSION_MS, type Session } from "./auth";
 import type { Env } from "./db";
@@ -107,8 +108,14 @@ route("GET", "/api/me", async (r) => {
 
 // ------------------------------------------------------------------------------------------------------------------ the common link: public, voter
 route("GET", "/api/v/:slug", async (r) => json(await publish.publicInfo(r.env, await slugList(r), r.now), 200, PUBLIC_CACHE));
-route("GET", "/api/v/:slug/list", async (r) => { const sp = r.url.searchParams; return json(await publish.publicList(r.env, await slugList(r), { offset: intq(sp.get("offset"), 0), limit: intq(sp.get("limit"), 50), unit: sp.get("unit") ?? "", pub: sp.get("pub") ?? undefined }), 200, PUBLIC_CACHE); });
-for (const fmt of ["pdf", "csv"] as const) route("GET", `/api/v/:slug/list.${fmt}`, async (r) => { const x = await publish.publicExport(r.env, await slugList(r), fmt, r.url.searchParams.get("pub") ?? undefined); return file(x.body, x.type, x.filename); });
+// TOWNHALL (CHG-TOWNHALL-20261229-PUBLISHED): nothing of a voter list is open to the world. These three are the team's preview of the masked list; members read the published list through their personal link (published-routes.ts).
+const teamSlug = async (r: Req) => { const society = await slugList(r); const c = await staffCtx(r.env, r.now, (await staffSession(r)).email, society.id); return { society, c }; };
+route("GET", "/api/v/:slug/list", async (r) => { const { society } = await teamSlug(r); const sp = r.url.searchParams; return json(await publish.publicList(r.env, society, { offset: intq(sp.get("offset"), 0), limit: intq(sp.get("limit"), 50), unit: sp.get("unit") ?? "", pub: sp.get("pub") ?? undefined })); });
+for (const fmt of ["pdf", "csv"] as const) route("GET", `/api/v/:slug/list.${fmt}`, async (r) => {
+  const { society, c } = await teamSlug(r); const x = await publish.publicExport(r.env, society, fmt, c.email, r.url.searchParams.get("pub") ?? undefined);
+  if (fmt === "pdf") await logActivity(r.env, { ts: r.now, societyId: society.id, email: c.email, ip: r.ip, action: `PDF downloaded: masked voter list by ${c.email}` });
+  return file(x.body, x.type, x.filename);
+});
 route("GET", "/api/v/:slug/proof", async (r) => json(await publish.publicProof(r.env, await slugList(r), r.url.searchParams.get("pub") ?? undefined), 200, PUBLIC_CACHE));
 // eligibility snapshot contract v1: the frozen final list for one date, signed. Personal data (email addresses): only the Organizer of the list, signed in as staff (cookie vl); a voter's sign-in (vlm) never opens it
 route("GET", "/api/v/:slug/snapshot", async (r) => {
@@ -206,7 +213,9 @@ route("DELETE", "/api/lists/:sid/team/:email", async (r) => json(await lists.rem
 // meetings (dark unless MEETINGS_ENABLED is "1"): the addresses are in meeting-routes.ts
 mountMeetings({ route, json, file, staff, voter, slug: slugList, publicCache: PUBLIC_CACHE });
 // secret voting by emailed link, and the activity log (the addresses are in poll-routes.ts)
-mountPolls({ route, json, file, staff, anyList: staffAny, slug: slugList });
+mountPolls({ route, json, file, staff, anyList: staffAny, slug: slugList, team: async (r) => (await teamSlug(r as Req)).society });
+// what the Organizer has published, for members only, through a personal link (the addresses are in published-routes.ts)
+mountPublished({ route, json, file, slug: slugList });
 
 // attendance sessions (Voter List or uploaded list): create, list, open, mark present, close
 route("POST", "/api/lists/:sid/attendance/sessions", async (r) => json(await attendance.createSession(await staffAny(r), await r.body()), 201));

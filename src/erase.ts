@@ -45,7 +45,7 @@ export async function eraseList(ctx: StaffCtx, input: { confirm?: string }) {
       db.prepare("DELETE FROM mail_outbox WHERE kind IN ('ballot-link','ballot-done') AND to_addr IN (SELECT v.email FROM pl_voters v JOIN pl_polls p ON p.id = v.poll_id WHERE p.society_id = ? UNION SELECT c.email FROM pl_choices c JOIN pl_polls p ON p.id = c.poll_id WHERE p.society_id = ?)").bind(sid, sid),
       ...["pl_ballots", "pl_voted", "pl_voters", "pl_choices", "pl_added", "pl_codes"].map((t) => db.prepare(`DELETE FROM ${t} WHERE poll_id IN (SELECT id FROM pl_polls WHERE society_id = ?)`).bind(sid)),
       ...["pl_polls", "pl_pdfs", "pl_links", "activity_log"].map((t) => db.prepare(`DELETE FROM ${t} WHERE society_id = ?`).bind(sid)),
-      db.prepare("DELETE FROM mail_outbox WHERE kind IN ('ballot-link','ballot-done','attendance-link','agenda-link') AND to_addr IN (SELECT email FROM voters WHERE society_id = ?)").bind(sid),
+      db.prepare("DELETE FROM mail_outbox WHERE kind IN ('ballot-link','ballot-done','attendance-link','agenda-link','list-link') AND to_addr IN (SELECT email FROM voters WHERE society_id = ?)").bind(sid),
     ] : []),
     // the proxy register (forms, history, then the proxies); its append-only triggers allow this only because erased_at is set above, in this same batch. The rules hold no personal data and stay.
     // Before migration 0020 is applied these tables do not exist, and erasing must still work.

@@ -11,11 +11,11 @@ describe("masks: the public sees only what the owner allowed", () => {
     await enrolVoter(h, slug, "somebody.private@sample.example");
     await h.call("POST", `/api/lists/${sid}/records/decide`, { items: await waiting(h, sid, jar), decision: "approve" }, jar);
     await h.call("POST", `/api/lists/${sid}/publish/draft`, {}, jar);
-    const list = (await h.call("GET", `/api/v/${slug}/list`)).json;
+    const list = (await h.call("GET", `/api/v/${slug}/list`, undefined, jar)).json;
     const row = list.rows[0];
     expect(row.email).toBe("********" + "somebody.private@sample.example".slice(-4)); expect(row.mobile).toMatch(/^\*{6}\d{4}$/);
     expect(Object.keys(row).sort()).toEqual(["capacity", "email", "forOwner", "mayAttend", "mayVote", "mobile", "name", "no", "reason", "unit", "voterForFlat"]);
-    const csv = (await h.call("GET", `/api/v/${slug}/list.csv`)).text;
+    const csv = (await h.call("GET", `/api/v/${slug}/list.csv`, undefined, jar)).text;
     for (const secret of ["somebody", "sample.example"]) { expect(JSON.stringify(list)).not.toContain(secret); expect(csv.toLowerCase()).not.toContain(secret); }
     expect(csv).toContain("********" + "somebody.private@sample.example".slice(-4));
   });
@@ -319,7 +319,7 @@ describe("audit round 13 fixes", () => {
     h.raw.query("UPDATE voters SET unit = '9876543211', unit_key = '9876543211' WHERE id = ?").run(v.rec.id);
     await h.call("POST", `/api/lists/${sid}/records/decide`, { items: await waiting(h, sid, jar), decision: "approve" }, jar);
     expect((await h.call("POST", `/api/lists/${sid}/publish/draft`, {}, jar)).status).toBe(201);
-    const pub = JSON.stringify((await h.call("GET", `/api/v/${slug}/list`)).json) + (await h.call("GET", `/api/v/${slug}/list.csv`)).text;
+    const pub = JSON.stringify((await h.call("GET", `/api/v/${slug}/list`, undefined, jar)).json) + (await h.call("GET", `/api/v/${slug}/list.csv`, undefined, jar)).text;
     expect(pub).not.toContain("9876543211");
   });
 
@@ -355,8 +355,8 @@ describe("audit round 14 fixes", () => {
     h.raw.query("UPDATE voters SET unit = '9876543211', unit_key = '9876543211' WHERE id = ?").run(v.rec.id);
     await h.call("POST", `/api/lists/${sid}/records/decide`, { items: await waiting(h, sid, jar), decision: "approve" }, jar);
     await h.call("POST", `/api/lists/${sid}/publish/draft`, {}, jar);
-    expect((await h.call("GET", `/api/v/${slug}/list?unit=9876`)).json.total).toBe(0);
-    expect((await h.call("GET", `/api/v/${slug}/list?unit=91`)).json.total).toBe(1); // ordinary flats are found as before
+    expect((await h.call("GET", `/api/v/${slug}/list?unit=9876`, undefined, jar)).json.total).toBe(0);
+    expect((await h.call("GET", `/api/v/${slug}/list?unit=91`, undefined, jar)).json.total).toBe(1); // ordinary flats are found as before
   });
 
   test("L2: an upload skips a unit the voter could not confirm", async () => {

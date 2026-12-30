@@ -13,30 +13,30 @@ async function twoSpellings() {
 
 describe("H1: a withdrawn person leaves the public draft whatever way the unit was typed", () => {
   test("the same unit typed two ways: the withdrawn person is gone from the list and the CSV", async () => {
-    const { h, slug, sita } = await twoSpellings();
-    expect((await h.call("GET", `/api/v/${slug}/list`)).json.total).toBe(2);
+    const { h, slug, sita, jar } = await twoSpellings();
+    expect((await h.call("GET", `/api/v/${slug}/list`, undefined, jar)).json.total).toBe(2);
     await h.call("POST", `/api/v/${slug}/records/${sita.rec.id}/withdraw`, {}, sita.jar);
-    const l = (await h.call("GET", `/api/v/${slug}/list`)).json;
+    const l = (await h.call("GET", `/api/v/${slug}/list`, undefined, jar)).json;
     expect(l.total).toBe(1); expect(JSON.stringify(l.rows)).not.toContain("Si**");
-    expect((await h.call("GET", `/api/v/${slug}/list.csv`)).text).not.toContain("Si**");
+    expect((await h.call("GET", `/api/v/${slug}/list.csv`, undefined, jar)).text).not.toContain("Si**");
   });
   test("a person who withdrew and enrolled again (not yet approved) does not reappear on the old draft", async () => {
-    const { h, slug, sita } = await twoSpellings();
+    const { h, slug, sita, jar } = await twoSpellings();
     await h.call("POST", `/api/v/${slug}/records/${sita.rec.id}/withdraw`, {}, sita.jar);
     const again = await h.call("POST", `/api/v/${slug}/records`, { unit: "a 101", name: "Someone Else", capacity: "Co-owner", mobile: "9000000103" }, sita.jar);
     expect(again.status).toBe(201);
-    expect((await h.call("GET", `/api/v/${slug}/list`)).json.total).toBe(1);
+    expect((await h.call("GET", `/api/v/${slug}/list`, undefined, jar)).json.total).toBe(1);
   });
   test("it still holds after the removed record was purged for good", async () => {
-    const { h, slug, sita } = await twoSpellings();
+    const { h, slug, sita, jar } = await twoSpellings();
     await h.call("POST", `/api/v/${slug}/records/${sita.rec.id}/withdraw`, {}, sita.jar);
     h.raw.query("DELETE FROM voters WHERE id = ?").run(sita.rec.id);
-    expect((await h.call("GET", `/api/v/${slug}/list`)).json.total).toBe(1);
+    expect((await h.call("GET", `/api/v/${slug}/list`, undefined, jar)).json.total).toBe(1);
   });
   test("a person whose change is being checked stays on the list with the earlier approved details", async () => {
-    const { h, slug, sita } = await twoSpellings();
+    const { h, slug, sita, jar } = await twoSpellings();
     await h.call("PATCH", `/api/v/${slug}/records/${sita.rec.id}`, { name: "Sita Changed" }, sita.jar);
-    expect((await h.call("GET", `/api/v/${slug}/list`)).json.total).toBe(2);
+    expect((await h.call("GET", `/api/v/${slug}/list`, undefined, jar)).json.total).toBe(2);
   });
 });
 

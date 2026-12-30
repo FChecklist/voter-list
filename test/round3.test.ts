@@ -45,11 +45,11 @@ describe("M3: a person who withdrew is not left on the public draft", () => {
     await enrolVoter(h, slug, "b@sample.example", { unit: "B-202", name: "Bina Sample", mobile: "9000000202" });
     await h.call("POST", `/api/lists/${sid}/records/decide`, { items: await waiting(h, sid, jar), decision: "approve" }, jar);
     await h.call("POST", `/api/lists/${sid}/publish/draft`, {}, jar);
-    expect((await h.call("GET", `/api/v/${slug}/list`)).json.total).toBe(2);
+    expect((await h.call("GET", `/api/v/${slug}/list`, undefined, jar)).json.total).toBe(2);
     expect((await h.call("POST", `/api/v/${slug}/records/${a.rec.id}/withdraw`, {}, a.jar)).status).toBe(200);
-    const after = (await h.call("GET", `/api/v/${slug}/list`)).json;
+    const after = (await h.call("GET", `/api/v/${slug}/list`, undefined, jar)).json;
     expect(after.total).toBe(1); expect(after.rows[0].unit).toBe("B-202");
-    expect((await h.call("GET", `/api/v/${slug}/list.csv`)).text).not.toContain("A-101");
+    expect((await h.call("GET", `/api/v/${slug}/list.csv`, undefined, jar)).text).not.toContain("A-101");
   });
 });
 
@@ -87,8 +87,8 @@ describe("M6 and L8: another list's publication cannot be read through ?pub=, an
     await h.call("POST", `/api/lists/${A.sid}/records/decide`, { items: await waiting(h, A.sid, A.jar), decision: "approve" }, A.jar);
     await h.call("POST", `/api/lists/${A.sid}/publish/frozen`, { eventName: "AGM", eventType: "meeting", confirm: "FREEZE", closeNow: true }, A.jar);
     const id = (await h.call("GET", `/api/v/${A.slug}`)).json.shown.id as string;
-    expect((await h.call("GET", `/api/v/${A.slug}/list?pub=${id}`)).status).toBe(200);
-    for (const path of ["list", "proof", "list.pdf"]) expect((await h.call("GET", `/api/v/${B.slug}/${path}?pub=${id}`)).status).toBe(404);
+    expect((await h.call("GET", `/api/v/${A.slug}/list?pub=${id}`, undefined, A.jar)).status).toBe(200);
+    for (const path of ["list", "proof", "list.pdf"]) expect((await h.call("GET", `/api/v/${B.slug}/${path}?pub=${id}`, undefined, B.jar)).status).toBe(404);
   });
   test("a null item in a decision list is refused cleanly", async () => {
     const h = await makeHarness(); const { jar, sid } = await newList(h);

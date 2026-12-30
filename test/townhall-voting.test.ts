@@ -1,6 +1,9 @@
 // TOWNHALL, the owner's voting process (29 Dec 2026): mandatory email, one vote per flat, secret agenda voting by the emailed link, and the log.
 import { describe, expect, test } from "bun:test";
 import { verifyAudit } from "../src/audit";
+import { mask4 } from "../src/published";
+import { couldShowAChoice, WHO_VOTED_WHY } from "../src/secrecy";
+import { Doc } from "../src/vendor/pdfdoc";
 import purge from "../cron/ballot-purge/worker";
 import { enrolVoter, makeHarness, newList, waiting, type Harness, type Jar } from "./harness";
 
@@ -46,7 +49,7 @@ async function world(o: { n?: number; present?: string[]; weights?: Record<strin
 }
 const setPoll = (w: World, extra: Record<string, unknown> = {}) => w.h.call("POST", `/api/lists/${w.sid}/polls`, { kind: "meeting", refId: w.mid, opensAt: "2026-12-05T18:00", closesAt: "2026-12-07T18:00", ...extra }, w.jar);
 const purl = (w: World, tail = "") => `/api/lists/${w.sid}/polls/${w.pid}${tail}`;
-const openCode = async (w: World) => { need(await w.h.call("POST", purl(w, "/code"), {}, w.jar), 200); return w.h.code("organizer@sample.example"); };
+const openCode = async (w: World) => { need(await w.h.call("POST", purl(w, "/publish-attendance"), {}, w.jar), 200); need(await w.h.call("POST", purl(w, "/code"), {}, w.jar), 200); return w.h.code("organizer@sample.example"); };
 /** Opening, and then the links, which the page asks for next (the answer is the opening's, with what the links answered). */
 const open = async (w: World) => {
   const r = await w.h.call("POST", purl(w, "/open"), { code: await openCode(w) }, w.jar);
@@ -93,16 +96,17 @@ describe("voting is opened by hand, and only those present get a link: one for e
     expect([x.sent, x.waiting]).toEqual([4, 0]);
     expect(one<{ opened_at: number }>(w.h, "SELECT opened_at FROM pl_polls").opened_at).toBe(START);
   });
-  test("an absent flat gets no link; marked present later, it gets one; the published list shows who was allowed", async () => {
+  test("an absent flat gets no link; marked present later, it gets one; members see who was allowed", async () => {
     const w = await world({ present: ["asha", "bharat", "chitra"] });
     need(await open(w), 200);
     expect(() => linkOf(w.h, mail("dev"), "v")).toThrow();
     need(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions/${w.aid}/mark`, { voterId: w.v.dev }, w.jar), 200);
     expect(need(await w.h.call("POST", purl(w, "/links"), {}, w.jar), 200).sent).toBe(1);
     linkOf(w.h, mail("dev"), "v");
-    const pub = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200);
-    expect(pub.allowed.map((a: any) => a.unit)).toEqual(["A-1", "B-2", "C-3", "D-4"]);
+    const pub = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`, undefined, w.jar), 200);
+    expect(pub.allowed).toBeUndefined(); // who may vote is for members only
     expect(JSON.stringify(pub)).not.toContain("@sample.example");
+    expect((await view(w, await linkFor(w, mail("asha")))).polls[0].rows.map((r: any) => r.unit)).toEqual(["A-1", "B-2", "C-3", "D-4"]);
     expect(pub.result).toBeNull();
   });
   test("a home with two authorized voters: the one marked present first votes, the other cannot, and the log and trail say so", async () => {
@@ -242,7 +246,7 @@ describe("the result is collated and published by the software after voting ends
     const during = need(await w.h.call("GET", purl(w), undefined, w.jar), 200);
     expect(during.result).toBeNull(); expect(during.voted).toBe(4);
     await end(w);
-    const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200).result;
+    const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`, undefined, w.jar), 200).result;
     expect(res.voted).toBe(4); expect(res.allowed).toBe(4);
     expect(res.questions[0].figures.map((f: any) => f.votes)).toEqual([2, 1, 1]);
     expect(res.questions[0].outcome).toBe("Passed (simple majority)"); expect(res.questions[1].outcome).toBe("Not passed (simple majority)");
@@ -252,7 +256,7 @@ describe("the result is collated and published by the software after voting ends
     const w = await world({ weights: { "A-1": "5", "B-2": "1", "C-3": "1", "D-4": "1" } }); need(await open(w), 200);
     for (const [n, a] of [["asha", "yes"], ["bharat", "no"], ["chitra", "no"], ["dev", "no"]] as const) need(await submit(w, linkOf(w.h, mail(n), "v"), yna(w, a, a)), 201);
     await end(w);
-    const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200).result;
+    const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`, undefined, w.jar), 200).result;
     expect(res.questions[0].outcome).toContain("Passed");
     expect(res.questions[0].figures.map((f: any) => f.percent)).toEqual([62.5, 37.5, 0]);
   });
@@ -260,7 +264,7 @@ describe("the result is collated and published by the software after voting ends
     const w = await world(); need(await open(w), 200);
     need(await submit(w, linkOf(w.h, mail("asha"), "v"), yna(w, "yes", "no")), 201);
     await end(w);
-    const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200).result;
+    const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`, undefined, w.jar), 200).result;
     expect(res.voted).toBe(1);
     expect(res.questions[0].figures.map((f: any) => f.votes)).toEqual([1, 0, 0]); expect(res.questions[0].outcome).toBe("Passed (simple majority)");
     expect(res.questions[1].figures.map((f: any) => f.votes)).toEqual([0, 1, 0]);
@@ -270,7 +274,7 @@ describe("the result is collated and published by the software after voting ends
     need(await submit(w, linkOf(w.h, mail("asha"), "v"), yna(w, "yes", "yes")), 201);
     need(await submit(w, linkOf(w.h, mail("bharat"), "v"), yna(w, "no", "no")), 201);
     await end(w);
-    const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200).result;
+    const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`, undefined, w.jar), 200).result;
     expect(res.questions[0].figures.map((f: any) => f.percent)).toEqual([83.3, 16.7, 0]);
   });
 });
@@ -301,7 +305,7 @@ describe("what can go wrong", () => {
     need(await open(w), 200);
     for (const [n, a] of [["asha", "yes"], ["bharat", "yes"], ["chitra", "yes"], ["dev", "no"]] as const) need(await submit(w, linkOf(w.h, mail(n), "v"), yna(w, a, a)), 201);
     await end(w);
-    const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200).result;
+    const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`, undefined, w.jar), 200).result;
     expect(res.questions[0].outcome).toBe("Passed (two thirds needed)");
   });
   test("attendance marked after voting closed cannot undo a fallback quorum or the leave to proceed without one", async () => {
@@ -313,7 +317,7 @@ describe("what can go wrong", () => {
       w.h.raw.query("UPDATE mtg_rules SET quorum_percent = 100, repeat_quorum_percent = NULL, fallback_min_persons = ?, proceed_without_quorum = ?, failure_action = 'Carry on.'").run(fallback, proceed);
       w.h.raw.query("INSERT INTO att_marks (session_id, society_id, voter_id, method, marked_by, marked_at) VALUES (?, ?, ?, 'organizer', 'x', ?)").run(w.aid, w.sid, w.v.dev!, START + 50 * HOUR);
       await end(w);
-      expect(need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200).result.questions[0].outcome).toBe(expected);
+      expect(need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`, undefined, w.jar), 200).result.questions[0].outcome).toBe(expected);
     }
   });
   test("a cancelled meeting takes no ballot and publishes no result", async () => {
@@ -322,7 +326,7 @@ describe("what can go wrong", () => {
     w.h.raw.query("UPDATE mtg_meetings SET status = 'cancelled'").run();
     expect((await submit(w, v, yna(w, "yes", "yes"))).json.code).toBe("cancelled");
     await end(w);
-    const pub = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200);
+    const pub = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`, undefined, w.jar), 200);
     expect(pub.result).toBeNull(); expect(pub.stateText).toContain("Canceled");
   });
   test("a link that cannot be sent does not cancel the one the voter has", async () => {
@@ -373,7 +377,7 @@ describe("the other rules", () => {
     w.h.env.MEETINGS_ENABLED = undefined;
     expect((await viewB(w, v)).status).toBe(404);
     expect((await w.h.call("GET", purl(w), undefined, w.jar)).status).toBe(404);
-    expect((await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`)).status).toBe(404);
+    expect((await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`, undefined, w.jar)).status).toBe(404);
   });
 });
 
@@ -418,7 +422,7 @@ describe("the Organizer decides who votes and with what weight, until voting ope
     need(await submit(w, linkOf(w.h, "paro@sample.example", "v"), yna(w, "yes", "yes")), 201);
     need(await submit(w, linkOf(w.h, mail("asha"), "v"), yna(w, "no", "no")), 201);
     await end(w);
-    const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`), 200).result;
+    const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`, undefined, w.jar), 200).result;
     expect(res.questions[0].figures.map((f: any) => f.percent)).toEqual([25, 75, 0]);
   });
   test("saving a home again keeps the weight set for it, and the team can read the homes but not change them", async () => {
@@ -536,5 +540,289 @@ describe("the 24 hour timer", () => {
     w.h.raw.query("UPDATE pl_pdfs SET expires_at = ?").run(Date.now() - 1);
     await purge.scheduled(null, { DB: w.h.env.DB });
     expect(count(w.h, "pl_pdfs")).toBe(0);
+  });
+});
+
+// TOWNHALL (CHG-TOWNHALL-20261229-PUBLISHED): what is published is for members only.
+const tokenOf = (h: Harness, email: string) => {
+  const m = one<{ body: string } | null>(h, "SELECT body FROM mail_outbox WHERE to_addr = ? AND kind = 'list-link' ORDER BY id DESC", email);
+  const x = m && /&l=([0-9a-f]{32})/.exec(m.body); if (!x) throw new Error(`no personal link for ${email}`); return x[1]!;
+};
+const linkFor = async (w: World, email: string) => { need(await w.h.call("POST", `/api/v/${w.slug}/published/link`, { email }), 200); return tokenOf(w.h, email); };
+const ask = async (w: World, path: string, body: unknown) => need(await w.h.call("POST", `/api/v/${w.slug}/published/${path}`, body), 200);
+/** What the page puts together: the list, then each published vote with its result, one request each. */
+const view = async (w: World, l: string) => { const v = await ask(w, "view", { l }); return { ...v, polls: await Promise.all(v.polls.map(async (x: any) => ({ ...(await ask(w, "vote", { l, poll: x.id })), ...(await ask(w, "result", { l, poll: x.id })) }))) }; };
+/** Counts the database statements of one request, each statement of a batch counted by itself. */
+const statements = async (w: World, run: () => Promise<{ status: number }>) => {
+  const db = w.h.env.DB; let n = 0;
+  const wrap = (s: any): any => ({ ...s, bind: (...v: unknown[]) => wrap(s.bind(...v)), run: () => (n++, s.run()), all: () => (n++, s.all()), first: () => (n++, s.first()) });
+  w.h.env.DB = { prepare: (q) => wrap(db.prepare(q)), batch: (xs) => (n += xs.length, db.batch(xs)) };
+  try { const r = await run(); expect(r.status).toBe(200); return n; } finally { w.h.env.DB = db; }
+};
+const pdf = (w: World, what: string, l: string, poll?: string) => w.h.call("POST", `/api/v/${w.slug}/published/${what}.pdf`, { l, poll });
+const DOWNLOADED = "This PDF has been downloaded by using the following email ID: ";
+
+describe("the published records are for members only", () => {
+  test("the mask: the last 4 characters before the @, and none of them when there are 4 or fewer", () => {
+    expect(mask4("asha.sample@gmail.com")).toBe("*****mple@gmail.com");
+    expect(mask4("abcde@x.example")).toBe("*****bcde@x.example");
+    for (const short of ["abcd@gmail.com", "ab@gmail.com", "a@gmail.com"]) expect(mask4(short)).toBe("*****@gmail.com");
+  });
+  test("without a sign-in there is no list, and a link is mailed only to a member, with the same answer for anyone", async () => {
+    const w = await world({ poll: false });
+    for (const p of ["list", "list.pdf", "list.csv"]) expect((await w.h.call("GET", `/api/v/${w.slug}/${p}`)).status).toBe(401);
+    expect((await w.h.call("GET", `/api/v/${w.slug}/list`, undefined, await w.h.member(w.slug, mail("asha")))).status).toBe(401);
+    for (const l of [undefined, "0".repeat(32)]) expect((await w.h.call("POST", `/api/v/${w.slug}/published/view`, { l })).status).toBe(401);
+    const stranger = need(await w.h.call("POST", `/api/v/${w.slug}/published/link`, { email: "stranger@sample.example" }), 200);
+    const member = need(await w.h.call("POST", `/api/v/${w.slug}/published/link`, { email: mail("asha") }), 200);
+    expect(stranger).toEqual(member);
+    expect(() => tokenOf(w.h, "stranger@sample.example")).toThrow();
+    const l = tokenOf(w.h, mail("asha"));
+    const v = await view(w, l);
+    expect(v.list.rows.map((r: any) => r.unit)).toEqual(["A-1", "B-2", "C-3", "D-4"]);
+    expect(Object.keys(v.list.rows[0]).sort()).toEqual(["email", "name", "unit", "verifiedAt", "verifiedBy", "weight"]);
+    expect(v.list.rows[0].email).toBe("*****@sample.example");
+    expect(v.list.rows[1].email).toBe("*****arat@sample.example");
+    expect(v.list.rows[0].verifiedBy).toBe("Organizer *****izer@sample.example");
+    expect(v.list.rows[0].verifiedAt).not.toBe("Not recorded");
+    expect(v.polls).toEqual([]);
+    // the link stops with the membership, and with time
+    w.h.raw.query("UPDATE voters SET status = 'removed' WHERE email = ?").run(mail("asha"));
+    expect((await w.h.call("POST", `/api/v/${w.slug}/published/view`, { l })).status).toBe(401);
+    const b = await linkFor(w, mail("bharat"));
+    w.h.clock.now += 31 * 24 * HOUR;
+    expect((await w.h.call("POST", `/api/v/${w.slug}/published/view`, { l: b })).status).toBe(401);
+  });
+  test("attendance is published before voting, frozen at opening, and who voted only after it closes; no choice and no address anywhere", async () => {
+    const w = await world({ present: ["asha", "bharat"] });
+    const l = await linkFor(w, mail("chitra"));
+    expect((await view(w, l)).polls).toEqual([]);
+    expect((await pdf(w, "attendance", l, w.pid)).status).toBe(404);
+    need(await w.h.call("POST", purl(w, "/code"), {}, w.jar), 200);
+    const early = await w.h.call("POST", purl(w, "/open"), { code: w.h.code("organizer@sample.example") }, w.jar);
+    expect(early.json.code).toBe("publish_attendance");
+    need(await open(w), 200);
+    let p = (await view(w, l)).polls[0];
+    expect(p.rows.map((r: any) => [r.unit, r.present])).toEqual([["A-1", "Yes"], ["B-2", "Yes"], ["C-3", "No"], ["D-4", "No"]]);
+    expect([p.onList.flats, p.attended.flats, p.whoVoted, p.voted]).toEqual([4, 2, false, null]);
+    expect(p.rows.every((r: any) => r.voted === "" && r.votedAt === "")).toBe(true);
+    expect((await pdf(w, "result", l, w.pid)).status).toBe(404);
+    w.h.clock.now += HOUR;
+    need(await w.h.call("POST", `/api/lists/${w.sid}/attendance/sessions/${w.aid}/mark`, { voterId: w.v.chitra }, w.jar), 200);
+    expect((await view(w, l)).polls[0].rows.find((r: any) => r.unit === "C-3").note).toBe("Marked after voting opened");
+    expect(one<{ n: number }>(w.h, "SELECT COUNT(*) AS n FROM activity_log WHERE action LIKE 'Attendance marked after voting opened%'").n).toBe(1);
+    for (const [who, a, b] of [["asha", "yes", "no"], ["bharat", "no", "yes"], ["chitra", "yes", "yes"]] as const) {
+      if (who === "bharat" || who === "chitra") need(await w.h.call("POST", purl(w, "/links"), {}, w.jar), 200);
+      need(await submit(w, linkOf(w.h, mail(who), "v"), yna(w, a, b)), 201);
+    }
+    await end(w);
+    const v = await view(w, l);
+    p = v.polls[0];
+    expect([p.whoVoted, p.why]).toEqual([true, ""]);
+    expect(p.rows.map((r: any) => [r.unit, r.voted, r.votedAt !== ""])).toEqual([["A-1", "Yes", true], ["B-2", "Yes", true], ["C-3", "Yes", true], ["D-4", "No", false]]);
+    expect(p.rows[0].votedAt).not.toBe("Not recorded");
+    expect(p.voted).toEqual({ flats: 3, weight: "3" });
+    expect(p.result.questions.length).toBe(2);
+    expect(need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`, undefined, w.jar), 200).totals).toEqual({ onList: { flats: 4, weight: "4" }, attended: { flats: 3, weight: "3" }, voted: { flats: 3, weight: "3" } });
+    expect(JSON.stringify(v)).not.toMatch(/10\.0\.\d|abstain.*A-1|"sealed"|"ip"/);
+    const pub = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`, undefined, w.jar), 200);
+    expect(pub.allowed).toBeUndefined();
+    expect(JSON.stringify(pub)).not.toMatch(/@|A-1|Asha/i);
+  });
+  test("frozen means frozen: a later change to a record, or its removal, alters nothing; only verified voters and only the owner's columns", async () => {
+    const w = await world({ present: ["asha", "bharat"] });
+    need(await w.h.call("PUT", purl(w, "/homes"), { unit: "C-3", choice: "proxy", name: "Pat Proxy", email: "pat.proxy@sample.example" }, w.jar), 200);
+    const l = await linkFor(w, mail("dev"));
+    w.h.raw.query("UPDATE voters SET name = 'Unchecked Change' WHERE email = ?").run(mail("asha"));
+    need(await open(w), 200);
+    const before = (await view(w, l)).polls[0].rows;
+    expect(JSON.stringify(before)).not.toMatch(/Unchecked|Pat Proxy|roxy/);
+    expect(Object.keys(before[0]).sort()).toEqual(["email", "markedAt", "name", "note", "present", "unit", "verifiedBy", "voted", "votedAt", "weight"]);
+    w.h.clock.now += HOUR;
+    w.h.raw.query("UPDATE voters SET name = 'Later Name', unit = 'Z-9', unit_key = 'Z9' WHERE email = ?").run(mail("asha"));
+    w.h.raw.query("INSERT INTO att_purge (society_id, voter_id) VALUES (?, ?)").run(w.sid, w.v.bharat!);
+    w.h.raw.query("DELETE FROM att_marks WHERE voter_id = ?").run(w.v.bharat!);
+    expect((await view(w, l)).polls[0].rows).toEqual(before);
+  });
+  test("who voted is left out when the figures could show a choice: too few, all alike, or weights that give it away", async () => {
+    const run = async (votes: Array<[string, string, string]>, weights?: Record<string, string>) => {
+      const w = await world({ weights });
+      need(await open(w), 200);
+      for (const [who, a, b] of votes) need(await submit(w, linkOf(w.h, mail(who), "v"), yna(w, a, b)), 201);
+      await end(w);
+      const l = await linkFor(w, mail("dev"));
+      const p = (await view(w, l)).polls[0];
+      const pub = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`, undefined, w.jar), 200);
+      const pdfs = await Promise.all(["attendance", "result"].map(async (x) => (await pdf(w, x, l, w.pid)).text));
+      expect(p.result.questions[0].figures.every((f: any) => typeof f.percent === "number")).toBe(true); // percentages stay
+      return { p, pub, pdfs };
+    };
+    const hidden = (x: Awaited<ReturnType<typeof run>>) => {
+      expect([x.p.whoVoted, x.p.why, x.pub.why]).toEqual([false, WHO_VOTED_WHY, WHO_VOTED_WHY]);
+      expect(x.p.rows.every((r: any) => r.voted === "" && r.votedAt === "")).toBe(true);
+      for (const t of x.pdfs) { expect(t).toContain("Who voted is not shown for this vote"); expect(t).not.toContain("(Voted)"); }
+    };
+    const two = await run([["asha", "yes", "no"], ["bharat", "no", "yes"]]);
+    hidden(two); expect(two.p.voted).toEqual({ flats: 2, weight: "2" });
+    hidden(await run([["asha", "yes", "no"], ["bharat", "yes", "yes"], ["chitra", "yes", "abstain"]])); // the first point is unanimous
+    const heavy = await run([["asha", "yes", "yes"], ["bharat", "no", "no"], ["chitra", "no", "no"]], { "A-1": "5" });
+    hidden(heavy); // 71.4% can only be the unit of weight 5
+    expect([heavy.p.voted, heavy.pub.totals.voted, heavy.p.onList.weight]).toEqual([{ flats: 3, weight: "" }, { flats: 3, weight: "" }, "8"]);
+    const open4 = await run([["asha", "yes", "no"], ["bharat", "no", "yes"], ["chitra", "yes", "yes"], ["dev", "no", "no"]], { "A-1": "2", "B-2": "2", "C-3": "1", "D-4": "1" });
+    expect(typeof open4.p.whoVoted).toBe("boolean");
+  });
+  test("the result is for members only: the personal link or a team sign-in, nothing without", async () => {
+    const w = await world();
+    need(await open(w), 200);
+    for (const who of ["asha", "bharat", "chitra"]) need(await submit(w, linkOf(w.h, mail(who), "v"), yna(w, "yes", "no")), 201);
+    await end(w);
+    const url = `/api/v/${w.slug}/polls/${w.pid}`;
+    for (const jar of [undefined, await w.h.member(w.slug, mail("dev"))]) {
+      const r = await w.h.call("GET", url, undefined, jar);
+      expect([r.status, r.json.result]).toEqual([401, undefined]);
+    }
+    expect((await w.h.call("GET", url, undefined, (await newList(w.h, { email: "other.org@sample.example" })).jar)).status).toBe(404);
+    expect(need(await w.h.call("GET", url, undefined, w.jar), 200).result.voted).toBe(3);
+    for (const path of ["result", "result.pdf", "vote"]) expect([path, (await w.h.call("POST", `/api/v/${w.slug}/published/${path}`, { poll: w.pid })).status]).toEqual([path, 401]);
+    const l = await linkFor(w, mail("dev"));
+    expect((await ask(w, "result", { l, poll: w.pid })).result.voted).toBe(3);
+    expect((await pdf(w, "result", l, w.pid)).status).toBe(200);
+  });
+  test("a blank choice that is the only one that fits is a choice: the auditor's case, and every small weighted post", () => {
+    const post = (max: number, percent: number[]) => ({ options: percent.length, max, alone: -1, blank: true, percent });
+    expect(couldShowAChoice([5000, 1000, 1000], [post(1, [14.3, 14.3])])).toBe(true); // the weight of 5 can only have left the post blank
+    // checked against every way of voting: whenever the guard shows, no voter has just one filling-in that fits the figures
+    const all = [[1, 1, 2], [1, 1, 5], [1, 2, 3], [1, 2, 4], [2, 2, 3], [1, 1, 1, 2], [1, 2, 2, 3]];
+    for (const [names, max] of [[2, 1], [3, 2]] as const) {
+      const ballots: number[][] = [[]];
+      for (let m = 1; m < 1 << names; m++) { const b = [...Array(names).keys()].filter((o) => m & (1 << o)); if (b.length <= max) ballots.push(b); }
+      for (const w of all) {
+        const total = w.reduce((a, b) => a + b, 0), seen = new Map<string, Array<Set<number>>>();
+        const go = (i: number, chosen: number[]) => {
+          if (i < w.length) { ballots.forEach((_, k) => go(i + 1, [...chosen, k])); return; }
+          const key = [...Array(names).keys()].map((o) => Math.round((chosen.reduce((t, k, v) => t + (ballots[k]!.includes(o) ? w[v]! : 0), 0) / total) * 1000) / 10).join(",");
+          const at = seen.get(key) ?? w.map(() => new Set<number>()); chosen.forEach((k, v) => at[v]!.add(k)); seen.set(key, at);
+        };
+        go(0, []);
+        for (const [key, at] of seen) if (!couldShowAChoice(w.map((x) => x * 1000), [post(max, key.split(",").map(Number))])) expect([w, key, at.every((s) => s.size > 1)]).toEqual([w, key, true]);
+      }
+    }
+  });
+  test("the check takes a few thousandths of a second at the very most, whatever the vote", () => {
+    const yn = (percent: number[]) => ({ options: 3, max: 1, alone: -1, blank: false, percent });
+    const post = (percent: number[]) => ({ options: percent.length, max: 3, alone: -1, blank: true, percent });
+    const cases: Array<[number[], ReturnType<typeof yn>[]]> = [];
+    for (const n of [3, 5, 7, 8, 9, 10, 20, 300]) cases.push([Array.from({ length: n }, (_, i) => 1000 + i * 137), Array(3).fill(yn([40, 35, 25]))]);
+    for (const n of [7, 20, 100, 300]) cases.push([Array.from({ length: n }, (_, i) => [850, 1000, 1200][i % 3]!), Array(3).fill(yn([55.5, 44.5, 0]))]);
+    for (const n of [3, 5, 7]) cases.push([Array.from({ length: n }, (_, i) => 1000 + i * 137), [post([50, 40, 30, 20, 10, 10])]]);
+    cases.push([[1000, 2000, 3000], Array(100).fill(yn([50, 50, 0]))]);
+    for (const [w, q] of cases) {
+      let best = Infinity; // the best of several runs: a busy test machine must not decide it
+      for (let i = 0; i < 5; i++) { const from = performance.now(); couldShowAChoice(w, q); best = Math.min(best, performance.now() - from); }
+      expect([w.length, q.length, best < 8]).toEqual([w.length, q.length, true]);
+    }
+    expect(couldShowAChoice(Array(5000).fill(1000), [yn([60, 40, 0])])).toBe(false); // equal weights stay exact at any size
+    expect(couldShowAChoice(Array.from({ length: 8 }, (_, i) => (i % 2 ? 2000 : 1000)), [yn([50, 50, 0])])).toBe(true);
+  });
+  test("the check itself: what gives a choice away and what does not", () => {
+    const yn = (...percent: number[]) => ({ options: 3, max: 1, alone: -1, blank: false, percent });
+    expect(couldShowAChoice([1000, 1000], [yn(50, 50, 0)])).toBe(true);
+    expect(couldShowAChoice([1000, 1000, 1000], [yn(66.7, 33.3, 0)])).toBe(false);
+    expect(couldShowAChoice([1000, 1000, 1000], [yn(66.7, 33.3, 0), yn(0, 100, 0)])).toBe(true);
+    expect(couldShowAChoice([5000, 1000, 1000], [yn(71.4, 28.6, 0)])).toBe(true);
+    // 2, 2, 1, 1 split in halves: {2,1} or {2,1} the other way round, or {2} against {2,...}: nobody is pinned
+    expect(couldShowAChoice([2000, 2000, 1000, 1000], [yn(50, 50, 0)])).toBe(false);
+    // 3, 2, 1: a share of one half is the 3 alone or the 2 with the 1, on either side
+    expect(couldShowAChoice([3000, 2000, 1000], [yn(50, 50, 0)])).toBe(false);
+    // 4, 2, 2: one half is the 4 against both 2s, or the other way round, or ... a 2 can never be alone on a side
+    expect(couldShowAChoice([4000, 2000, 2000], [yn(75, 25, 0)])).toBe(true);
+    const post = (max: number, ...percent: number[]) => ({ options: percent.length, max, alone: -1, blank: true, percent });
+    expect(couldShowAChoice([1000, 1000, 1000], [post(1, 33.3, 33.3)])).toBe(false);
+    expect(couldShowAChoice([1000, 1000, 1000], [post(2, 100, 33.3)])).toBe(true);
+    expect(couldShowAChoice([1000, 1000, 1000], [post(1, 0, 0)])).toBe(true); // all left blank
+    expect(couldShowAChoice([5000, 1000, 1000], [post(1, 71.4, 28.6)])).toBe(true);
+    // too much to check is left out
+    expect(couldShowAChoice(Array.from({ length: 60 }, (_, i) => 1000 + i * 37), [yn(40, 35, 25)])).toBe(true);
+  });
+  test("each request of the members' page stays inside the free plan, however many votes are published", async () => {
+    const w = await world();
+    need(await open(w), 200);
+    need(await submit(w, linkOf(w.h, mail("asha"), "v"), yna(w, "yes", "no")), 201);
+    for (let i = 0; i < 6; i++) w.h.raw.query("INSERT INTO pl_polls SELECT id || ?, society_id, kind, ref_id, title, opens_at, closes_at, state, attendance_session_id, majorities_json, pub_id, weight_mode, questions_json, seal_salt, opened_at, opened_by, results_json, results_at, source_version + ?, created_by, created_at FROM pl_polls WHERE id = ?").run(`_${i}`, i + 1, w.pid);
+    for (let i = 0; i < 6; i++) w.h.raw.query("INSERT INTO audit_entries SELECT society_id, -1 - ?, ts, type, hash, sig, replace(entry_json, ?, ?) FROM audit_entries WHERE type = 'poll.attendance_published' AND seq > 0 ORDER BY seq LIMIT 1").run(i, w.pid, `${w.pid}_${i}`);
+    const l = await linkFor(w, mail("bharat"));
+    const post = (path: string, body: unknown) => () => w.h.call("POST", `/api/v/${w.slug}/published/${path}`, body);
+    expect((await ask(w, "view", { l })).polls.length).toBe(7);
+    expect(await statements(w, post("view", { l }))).toBeLessThan(20);
+    await end(w);
+    const l2 = await linkFor(w, mail("bharat"));
+    // the first read after the end also adds up and writes the result
+    expect(await statements(w, () => w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`, undefined, w.jar))).toBeLessThan(50);
+    for (const path of ["view", "vote", "result", "list.pdf", "attendance.pdf", "result.pdf"]) expect([path, (await statements(w, post(path, { l: l2, poll: w.pid }))) < 40]).toEqual([path, true]);
+  });
+  test("the first members' request after the end also stays inside the free plan", async () => {
+    const w = await world();
+    need(await open(w), 200);
+    for (const who of ["asha", "bharat", "chitra"]) need(await submit(w, linkOf(w.h, mail(who), "v"), yna(w, "yes", "no")), 201);
+    await end(w);
+    const l = await linkFor(w, mail("bharat"));
+    expect(await statements(w, () => w.h.call("POST", `/api/v/${w.slug}/published/vote`, { l, poll: w.pid }))).toBeLessThan(50);
+  });
+  test("a link works for its own list only, is limited in number, and its mail never takes the day's voter allowance", async () => {
+    const w = await world({ poll: false });
+    const l = await linkFor(w, mail("asha"));
+    const other = await newList(w.h, { email: "other.org@sample.example" });
+    expect((await w.h.call("POST", `/api/v/${other.slug}/published/view`, { l })).status).toBe(401);
+    for (let i = 0; i < 3; i++) await linkFor(w, mail("asha"));
+    expect((await w.h.call("POST", `/api/v/${w.slug}/published/link`, { email: mail("asha") })).status).toBe(429);
+    w.h.env.TEST_MODE = "0"; w.h.env.RESEND_API_KEY = "test-only"; w.h.env.MAIL_DAILY_CAP = "40"; // voters' pool 20, so links get 5
+    w.h.clock.now += 24 * HOUR;
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => new Response("{}")) as any;
+    try {
+      for (const n of NAMES.slice(0, 4)) for (let i = 0; i < 3; i++) need(await w.h.call("POST", `/api/v/${w.slug}/published/link`, { email: mail(n) }), 200);
+    } finally { globalThis.fetch = real; w.h.env.TEST_MODE = "1"; }
+    const by = (status: string) => one<{ n: number }>(w.h, "SELECT COUNT(*) AS n FROM mail_outbox WHERE kind = 'list-link' AND status = ? AND created_at >= ?", status, w.h.clock.now).n;
+    expect([by("sent"), by("capped")]).toEqual([5, 7]);
+  });
+  test("a result already written still shows its totals if the meeting notice changes later", async () => {
+    const w = await world();
+    need(await open(w), 200);
+    await end(w);
+    const first = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`, undefined, w.jar), 200);
+    w.h.raw.query("UPDATE mtg_meetings SET notice_version = notice_version + 1").run();
+    expect(need(await w.h.call("GET", `/api/v/${w.slug}/polls/${w.pid}`, undefined, w.jar), 200).totals).toEqual(first.totals);
+    expect(first.totals.voted).toEqual({ flats: 0, weight: "0" });
+  });
+  test("a very long email ID stays on the page of a PDF", () => {
+    const doc = new Doc("footer", "", "This PDF has been downloaded by using the following email ID: " + "a".repeat(200) + "@sample.example");
+    for (let i = 0; i < 100; i++) doc.text("line");
+    const text = new TextDecoder().decode(doc.bytes());
+    const said = [...text.matchAll(/BT \/F2 8\.5 Tf 48 \d+ Td \(([^)]*)\) Tj ET/g)].map((m) => m[1]!);
+    expect(Math.max(...said.map((s) => s.length))).toBeLessThanOrEqual(104);
+    expect(said.join("")).toContain("@sample.example");
+  });
+  test("each PDF names the email ID it was downloaded with and is logged; the ballot copy names nobody", async () => {
+    const w = await world();
+    need(await open(w), 200);
+    const ballot = need(await submit(w, linkOf(w.h, mail("asha"), "v"), yna(w, "yes", "no")), 201);
+    const copy = await w.h.call("POST", "/api/ballot/pdf", { p: ballot.pdfKey });
+    expect(copy.status).toBe(200);
+    expect(copy.text).not.toContain("downloaded by");
+    expect(copy.text).not.toContain("@sample.example");
+    await end(w);
+    for (const who of [mail("bharat"), "organizer@sample.example"]) {
+      const l = await linkFor(w, who);
+      for (const what of ["list", "attendance", "result"]) {
+        const r = await pdf(w, what, l, w.pid);
+        expect([what, r.status, r.headers.get("content-type")]).toEqual([what, 200, "application/pdf"]);
+        expect(r.text).toContain(DOWNLOADED + who);
+        expect(r.text).not.toContain("10.0.");
+      }
+      expect(all(w.h, "SELECT 1 FROM activity_log WHERE email = ? AND action LIKE 'PDF downloaded:%'", who).length).toBe(3);
+    }
+    expect((await pdf(w, "list", "f".repeat(32))).status).toBe(401);
+    const team = await w.h.call("GET", `/api/v/${w.slug}/list.pdf`, undefined, w.jar);
+    expect(team.text).toContain(DOWNLOADED + "organizer@sample.example");
   });
 });

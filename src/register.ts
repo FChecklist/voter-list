@@ -25,8 +25,8 @@ export function registerCsv(meta: RegisterMeta, lines: RegisterLine[], full: boo
   return toCsv([...head, ["No", "Unit / House / Member ID", "Name", "Capacity", "Mobile number", "Email", "Authorized to vote", "Weight (of the unit)", "May vote", "May attend", "Reason (if not allowed to vote)", "Note"], ...rows]);
 }
 
-export function registerPdf(meta: RegisterMeta, lines: RegisterLine[], totals: { units: number; voters: number; canVote: number; weightMilli: number }, full: boolean): Uint8Array {
-  const doc = new Doc(`${meta.society} | ${meta.versionLabel} | fingerprint ${shortFingerprint(meta.fingerprint)} | ${full ? "full details" : "masked"}`);
+export function registerPdf(meta: RegisterMeta, lines: RegisterLine[], totals: { units: number; voters: number; canVote: number; weightMilli: number }, full: boolean, notice = ""): Uint8Array {
+  const doc = new Doc(`${meta.society} | ${meta.versionLabel} | fingerprint ${shortFingerprint(meta.fingerprint)} | ${full ? "full details" : "masked"}`, "", notice);
   doc.text(meta.title, { size: 16, font: "F2", gap: 4 });
   doc.text(`${meta.society}  |  ${meta.kind}  |  ${[meta.state, meta.country].filter(Boolean).join(", ")}`, { size: 10 });
   if (meta.regNo) doc.text(`Registration number: ${meta.regNo}${meta.regOffice ? "  |  Registered with: " + meta.regOffice : ""}   (recorded as given by the association; not checked with the authority)`, { size: 8.5 });

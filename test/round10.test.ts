@@ -82,7 +82,7 @@ describe("reasons for 'not allowed to vote'", () => {
     const dev = (s.h.raw.query("SELECT id FROM voters WHERE email = 'dev@sample.example'").get() as { id: string }).id;
     await choose(s, s.jar, "C-3", dev, { authorized: false, reason: "dues" });
     await choose(s, s.jar, "C-2", s.tara, { authorized: false, reason: "other", note: "Disputed membership" });
-    const rowsOf = async () => ((await s.h.call("GET", `/api/v/${s.slug}/list`)).json.rows as Array<{ name: string; reason: string; mayVote: boolean }>);
+    const rowsOf = async () => ((await s.h.call("GET", `/api/v/${s.slug}/list`, undefined, s.jar)).json.rows as Array<{ name: string; reason: string; mayVote: boolean }>);
     const reasonOf = (rows: Array<{ name: string; reason: string }>, who: string) => rows.find((r) => r.name.startsWith(who))!.reason;
     expect((await s.h.call("PATCH", `/api/lists/${s.sid}`, { reasonPublic: "everything" }, s.jar)).status).toBe(400);
     await s.h.call("POST", `/api/lists/${s.sid}/publish/draft`, {}, s.jar);
@@ -104,7 +104,7 @@ describe("reasons for 'not allowed to vote'", () => {
     expect(fullCsv).toContain("Reason (if not allowed to vote)"); expect(fullCsv).toContain("Dues unpaid - not allowed to vote"); expect(fullCsv).toContain("Disputed membership - not allowed to vote"); // the Organizer's full register carries every reason
     const maskedCsv = (await s.h.call("GET", `/api/lists/${s.sid}/publications/${d.json.id}/export.csv`, undefined, s.jar)).text;
     expect(maskedCsv).not.toContain("Dues unpaid"); // the masked copy follows what is public
-    const pubCsv = (await s.h.call("GET", `/api/v/${s.slug}/list.csv`)).text;
+    const pubCsv = (await s.h.call("GET", `/api/v/${s.slug}/list.csv`, undefined, s.jar)).text;
     expect(pubCsv).not.toContain("Dues unpaid"); expect(pubCsv).not.toContain("Disputed");
   });
 
@@ -244,13 +244,13 @@ describe("reasons for 'not allowed to vote'", () => {
     await choose(s, s.jar, "C-1", s.olga, { authorized: true });
     await choose(s, s.jar, "C-1", s.ravi, { authorized: false, reason: "tenant", note: "owes four months of dues" });
     await s.h.call("POST", `/api/lists/${s.sid}/publish/draft`, {}, s.jar);
-    let pub = (await s.h.call("GET", `/api/v/${s.slug}/list`)).json.rows.find((r: { name: string }) => r.name.startsWith("Ra")).reason;
+    let pub = (await s.h.call("GET", `/api/v/${s.slug}/list`, undefined, s.jar)).json.rows.find((r: { name: string }) => r.name.startsWith("Ra")).reason;
     expect(pub).toBe("Tenant - not allowed to vote"); // the note is for the Organizer, the Hosts and the person
     const mine = (await s.h.call("GET", `/api/v/${s.slug}/me`, undefined, await s.h.member(s.slug, "co@sample.example"))).json.records[0].vote.reason;
     expect(mine).toBe("Tenant - not allowed to vote (owes four months of dues)");
     await s.h.call("PATCH", `/api/lists/${s.sid}`, { reasonPublic: "all" }, s.jar);
     await s.h.call("POST", `/api/lists/${s.sid}/publish/draft`, {}, s.jar);
-    pub = (await s.h.call("GET", `/api/v/${s.slug}/list`)).json.rows.find((r: { name: string }) => r.name.startsWith("Ra")).reason;
+    pub = (await s.h.call("GET", `/api/v/${s.slug}/list`, undefined, s.jar)).json.rows.find((r: { name: string }) => r.name.startsWith("Ra")).reason;
     expect(pub).toBe("Tenant - not allowed to vote (owes four months of dues)");
   });
 
@@ -367,7 +367,7 @@ describe("reasons for 'not allowed to vote'", () => {
     await s.h.call("POST", `/api/lists/${s.sid}/publish/draft`, {}, s.jar);
     const c = await checks(s, s.jar, "?find=c-2");
     expect(c.lookup[0].people[0].reason).toBe("Dues unpaid - not allowed to vote");
-    const pub = (await s.h.call("GET", `/api/v/${s.slug}/list`)).json.rows.find((r: { name: string }) => r.name.startsWith("Ta"));
+    const pub = (await s.h.call("GET", `/api/v/${s.slug}/list`, undefined, s.jar)).json.rows.find((r: { name: string }) => r.name.startsWith("Ta"));
     expect(pub.mayVote).toBe(false); expect(pub.reason).toBe("");
   });
 
