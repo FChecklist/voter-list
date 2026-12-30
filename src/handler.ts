@@ -213,7 +213,7 @@ route("DELETE", "/api/lists/:sid/team/:email", async (r) => json(await lists.rem
 // meetings (dark unless MEETINGS_ENABLED is "1"): the addresses are in meeting-routes.ts
 mountMeetings({ route, json, file, staff, voter, slug: slugList, publicCache: PUBLIC_CACHE });
 // secret voting by emailed link, and the activity log (the addresses are in poll-routes.ts)
-mountPolls({ route, json, file, staff, anyList: staffAny, slug: slugList });
+mountPolls({ route, json, file, staff, anyList: staffAny, slug: slugList, team: async (r) => (await teamSlug(r as Req)).society });
 // what the Organizer has published, for members only, through a personal link (the addresses are in published-routes.ts)
 mountPublished({ route, json, file, slug: slugList });
 

@@ -1,7 +1,7 @@
 // The addresses of secret voting by emailed link. The rules live in polls.ts, poll-vote.ts and poll-links.ts.
 //   Organizer and co-organizers:  /api/lists/:sid/polls..., attendance and agenda links, the activity log (staff sign-in)
 //   Holder of an emailed link:    /api/ballot/...   (the unique ID in the link is the proof; it travels in the request body, never in the address)
-//   Anyone with the list's link:  /api/v/:slug/polls/:pid  (the times, and the result once voting has ended; no voter data)
+//   The signed-in team:           /api/v/:slug/polls/:pid  (the times, and the result once voting has ended; no voter data)
 //   Members:                      /api/v/:slug/published/... (published-routes.ts)
 import * as links from "./poll-links";
 import { unmark } from "./attendance";
@@ -27,6 +27,8 @@ export interface PollMount {
   /** Staff of any list, also one made only for attendance from an uploaded sheet. */
   anyList(r: PollReq & { req: Request }): Promise<StaffCtx>;
   slug(r: PollReq & { req: Request }): Promise<SocietyRow>;
+  /** The list of this link, for its signed-in Organizer or co-organizer only. */
+  team(r: PollReq & { req: Request }): Promise<SocietyRow>;
 }
 const NOINDEX = { "x-robots-tag": "noindex" };
 
@@ -85,8 +87,10 @@ export function mountPolls(m: PollMount) {
     return json(shown, 200, NOINDEX);
   });
 
+  // the result is for members only (owner's decision): members read it through their personal link (published-routes.ts), and this address answers only the signed-in team
   route("GET", "/api/v/:slug/polls/:pid", async (r) => {
-    const society = await m.slug(r), x = await polls.publicPoll(r.env, society, r.params.pid!, r.now);
-    return json(x.result && !society.erased_at ? { ...x, totals: await totals(r.env, society, r.params.pid!, r.now) } : x, 200, NOINDEX);
+    if (!either(r.env)) throw new HttpError(404, "Not found.", "not_found");
+    const society = await m.team(r), x = await polls.publicPoll(r.env, society, r.params.pid!, r.now);
+    return json(x.result && !society.erased_at ? { ...x, ...(await totals(r.env, society, r.params.pid!, r.now)) } : x, 200, NOINDEX);
   });
 }

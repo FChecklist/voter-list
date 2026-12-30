@@ -64,7 +64,7 @@ describe("an election by the emailed link", () => {
     for (const [i, ids] of [[0, [cand(w, 0)]], [1, [cand(w, 0)]], [2, [cand(w, 1)]], [3, []]] as Array<[number, string[]]>) need(await vote(i, ids), 201);
     expect((await vote(0, [cand(w, 1)])).json.code).toBe("already_voted");
     w.h.clock.now = at("2026-11-21T18:00");
-    const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${pid}`), 200).result;
+    const res = need(await w.h.call("GET", `/api/v/${w.slug}/polls/${pid}`, undefined, w.jar), 200).result;
     expect(res.voted).toBe(4);
     expect(res.questions[0].outcome).toBe("Elected: Asha Sample");
   });

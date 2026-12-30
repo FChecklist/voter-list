@@ -11,7 +11,7 @@ Project TOWNHALL. Change CHG-TOWNHALL-20261229-SECRETVOTING (29 Dec 2026). **Not
 5. Each home that is on the final voter list, may vote and is marked present gets one link. Where a home has more than one authorized voter, the one whose attendance is marked first gets it and the others cannot vote; the log and the signed trail record who was marked, when, by whom and who was left out. Voters marked present later can be sent theirs while voting is open.
 6. The voter chooses (yes, no or abstain for each agenda point; candidates for each post), reviews, passes three checks and submits. It cannot be changed.
 7. A confirmation email goes without the choices, with a link to a PDF of the ballot. The link works for 24 hours.
-8. The result, with no voter data, is at `/results/` (linked in each voting email). The software adds up the ballots.
+8. The result, with no voter data, is for members only: on the members' page through the personal link. `/results/` (linked in each voting email) shows it to the signed-in team and sends anyone else to the members' page. The software adds up the ballots.
 
 ## What members see
 
@@ -19,7 +19,7 @@ At `/published/#list=<list>` a member, the Organizer or a co-organizer types the
 
 - the voter list: flat, weight, verified voter, verified by, verified date and time, email ID as `*****` with its last 4 characters and domain (none of them when 4 or fewer);
 - the attendance of each vote whose attendance is published, yes and no. It follows the marks until voting opens and is frozen then; a later mark is shown as later;
-- after voting closes, whether each flat voted and when, never what it chose;
+- after voting closes, whether each flat voted and when, never what it chose. This is left out, with one sentence saying why, when the figures could show how a unit voted: on any point or post fewer than 3 voted, an option has 100% or every option 0%, or with unequal weights some voter's option can be worked out (or there are too many combinations to check). Unequal weights: the weight of those who voted is then left out too. Percentages are always published;
 - the result, and totals of flats and weight on the list, attended and voted.
 
 Each can be downloaded as a PDF that names the email ID it was downloaded with; each download is logged. IP addresses are never published. The ballot copy carries no email ID.

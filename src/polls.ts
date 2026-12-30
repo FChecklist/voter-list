@@ -1,11 +1,12 @@
 // TOWNHALL secret voting by emailed link (CHG-TOWNHALL-20261229-SECRETVOTING, 29 Dec 2026). The Organizer's side.
 //   * The Organizer sets voting from (date and time) to (date and time), then opens it by hand with a code emailed to them. There is no other time limit, and no extension.
 //   * Only a flat or house that is on the final voter list, may vote, and is marked present gets a link: one for each flat, to its one authorised voter.
-//   * The list of who was allowed to vote is published. The software adds up the sealed ballots after voting ends; nothing is added up before.
+//   * What is published is for members only (published.ts). The software adds up the sealed ballots after voting ends; nothing is added up before.
 // Dark with the product it belongs to: a meeting's vote needs MEETINGS_ENABLED, an election's needs ELECTIONS_ENABLED.
 import { HttpError, rateLimit, sendMail } from "./auth";
 import { commit, guardExists, guardMissing, pseudonym, pubUnit, staffActor } from "./audit";
 import { lineOf, marksOf, trailOf, type Chosen, type Mark } from "./first-voter";
+import { couldShowAChoice, type Figures } from "./secrecy";
 import { aesDecrypt, deriveKey32, hmacHex, randomHex, randomInt, sha256Hex, timingSafeEqual } from "./vendor/crypto";
 import { assertNotCancelled, electionsOn, getElection, nominationsOf, postsOf } from "./elections";
 import { presentInSession } from "./elections-links";
@@ -455,7 +456,7 @@ export const sealKey = (env: Env, p: Pick<PollRow, "id" | "seal_salt">) => deriv
 
 interface Figure { label: string; votes?: number; percent: number | null }
 export interface QuestionResult { id: string; title: string; type: Question["type"]; outcome: string; figures: Figure[] }
-export interface PollResult { allowed: number; voted: number; note: string; questions: QuestionResult[] }
+export interface PollResult { allowed: number; voted: number; note: string; questions: QuestionResult[]; hideWho?: boolean /* the figures could show how a unit voted, so who voted is not published (secrecy.ts) */ }
 
 /** Adds up the sealed ballots. Only ever called after voting has ended, and its answer is written once. */
 async function collate(env: Env, society: SocietyRow, p: PollRow, now: number): Promise<PollResult> {
@@ -516,7 +517,15 @@ async function collate(env: Env, society: SocietyRow, p: PollRow, now: number): 
     }
     return { id: q.id, title: q.title, type: q.type, outcome, figures };
   });
-  return { allowed, voted, note: weighted ? "Figures are shares of the weight of the votes." : "Figures are numbers of votes, one for each home.", questions: results };
+  // decided once, with the figures, from the figures and the weights of those who voted
+  const asked = questions.flatMap((q, k): Figures[] => {
+    if (q.type === "unopposed") return [];
+    const percent = results[k]!.figures.map((f) => f.percent ?? 0);
+    return [q.type === "yna" ? { options: 3, max: 1, alone: -1, blank: false, percent } : { options: percent.length, max: q.max, alone: q.nota ? q.options.length : -1, blank: true, percent }];
+  });
+  const first = questions.find((q) => q.type !== "unopposed");
+  const hideWho = couldShowAChoice(opened.filter((b) => b.q === first?.id).map((b) => b.w), asked);
+  return { hideWho, allowed, voted, note: weighted ? "Figures are shares of the weight of the votes." : "Figures are numbers of votes, one for each home.", questions: results };
 }
 
 /** The published result: null until voting has ended. The first read after the end makes the software add up and write it, once. */
@@ -565,7 +574,7 @@ export async function findPoll(ctx: StaffCtx, kind: unknown, refId: string) {
   return { poll: p ? await showPoll(ctx, p.id) : null, points, linkedSessionId: src?.a ?? "" };
 }
 
-/** Open to anyone with the list's link: the times and, once voting has ended, the result. No voter data: who may vote, attendance and who voted are for members (published.ts). */
+/** For the signed-in team (members read the result through their personal link): the times and, once voting has ended, the result. No voter data: who may vote, attendance and who voted are for members (published.ts). */
 export async function publicPoll(env: Env, society: SocietyRow, pid: string, now: number) {
   const p = await pollById(env, society.id, pid);
   if (p.state !== "open") throw notFound();

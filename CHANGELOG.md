@@ -7,7 +7,8 @@ Newest first. Dates are in IST. Every deployed change gets a new version here, i
 - CHG-TOWNHALL-20261229-PUBLISHED: nothing of a voter list is open without sign-in. A member, Organizer or co-organizer asks for a personal link by email ID and, through it, sees the voter list (flat, weight, verified voter, verified by and when, masked email ID), the attendance of a vote once the Organizer publishes it (yes and no), after voting closes who voted and when (never what was chosen), and the result with totals.
 - Each PDF of these says which email ID downloaded it, and each download is logged. The secret ballot PDF is unchanged.
 - Voting cannot be opened until the Organizer has published the attendance. A mark made after opening is shown and logged as later.
-- `/api/v/<link>/list` (and `.pdf`, `.csv`) now answer only the signed-in team; the public vote address holds the result only.
+- `/api/v/<link>/list` (and `.pdf`, `.csv`) now answer only the signed-in team; the vote address holds the result only and answers only the signed-in team: members read the result through their personal link.
+- Who voted is left out when the figures could show how a unit voted (fewer than 3 voters, a figure covering everybody, or unequal weights that give a choice away).
 - No database migration. No switch is changed.
 
 ## Unreleased - 29 Dec 2026 (legal wording; not deployed)

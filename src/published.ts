@@ -16,8 +16,9 @@ import { meetingsOn } from "./meeting-core";
 import { electionsOn } from "./elections";
 import { presentInSession } from "./elections-links";
 import { shown, GONE } from "./publish";
-import { attendancePublishedAt, choicesOf, listOf, pollById, pollLines, pollOn, resultOf, sourceStands, type PollRow, type SheetMark } from "./polls";
+import { attendancePublishedAt, choicesOf, listOf, pollById, pollLines, pollOn, resultOf, type PollRow, type SheetMark } from "./polls";
 import { marksOf } from "./first-voter";
+import { WHO_VOTED_WHY } from "./secrecy";
 import type { Env } from "./db";
 import type { SocietyRow } from "./store";
 
@@ -105,7 +106,7 @@ export async function voterList(env: Env, society: SocietyRow): Promise<ListReco
 // ------------------------------------------------------------------------------------------------------------------ attendance and voting
 export interface AttendanceRow { unit: string; weight: string; present: "Yes" | "No"; name: string; email: string; markedAt: string; verifiedBy: string; note: string; voted: "" | "Yes" | "No"; votedAt: string }
 export interface Count { flats: number; weight: string }
-export interface AttendanceRecord { id: string; title: string; kind: string; publishedAt: string; frozenAt: string; voting: boolean; rows: AttendanceRow[]; onList: Count; attended: Count; voted: Count | null }
+export interface AttendanceRecord { id: string; title: string; kind: string; publishedAt: string; frozenAt: string; whoVoted: boolean; why: string; rows: AttendanceRow[]; onList: Count; attended: Count; voted: Count | null }
 
 // the separate Attendance service answers one person at a time; a free request cannot ask about more than this many
 const SERVICE_ASKS = 30;
@@ -151,7 +152,10 @@ export async function attendanceRecord(env: Env, society: SocietyRow, p: PollRow
   }
 
   // who voted: only once voting has closed, and only for a vote that stands or whose result was already written
-  const voting = open && now >= p.closes_at && (!!p.results_json || (await sourceStands(env, p)));
+  const result = await resultOf(env, society, p, now); // null until voting has closed, or when the vote no longer stands
+  if (result) p.results_json ??= JSON.stringify(result);
+  const voting = !!result;
+  const whoVoted = result?.hideWho === false; // anything else, also a result written without the answer, leaves it out
   const voted = new Set<string>(), times = new Map<string, number>();
   if (voting) {
     for (const v of (await env.DB.prepare("SELECT flat_key FROM pl_voted WHERE poll_id = ?").bind(p.id).all<{ flat_key: string }>()).results) voted.add(v.flat_key);
@@ -165,10 +169,10 @@ export async function attendanceRecord(env: Env, society: SocietyRow, p: PollRow
     const weight = v?.weight_milli ?? c?.weight_milli ?? (listWeighted ? h[0]!.weight_milli : 1000);
     const unit = pubUnit(h[0]!.unit);
     weights.onList.push(weight);
-    const didVote: AttendanceRow["voted"] = !voting ? "" : voted.has(key) ? "Yes" : "No";
+    if (voting && voted.has(key)) weights.voted.push(weight);
+    const didVote: AttendanceRow["voted"] = !whoVoted ? "" : voted.has(key) ? "Yes" : "No";
     let votedAt = "";
     if (didVote === "Yes") {
-      weights.voted.push(weight);
       const pid = v ? await pseudonym(env, v.email) : "";
       const ts = times.get(`${pid}|${unit}`) ?? times.get(`${pid}|`);
       votedAt = ts === undefined ? "Not recorded" : at(ts, society);
@@ -180,13 +184,15 @@ export async function attendanceRecord(env: Env, society: SocietyRow, p: PollRow
     if (!mine.length) rows.push({ ...blank, present: "No", name: "", email: "", markedAt: "", verifiedBy: "", note: "" });
   }
   const count = (w: number[]): Count => ({ flats: w.length, weight: fmtMilli(w.reduce((a, b) => a + b, 0)) });
-  return { id: p.id, title: p.title, kind: p.kind, publishedAt: at(publishedAt, society), frozenAt: p.opened_at === null ? "" : at(p.opened_at, society), voting, rows, onList: count(weights.onList), attended: count(weights.attended), voted: voting ? count(weights.voted) : null };
+  // with the record left out, a total of weights that differ could still name who voted, so only the number of units is given
+  const votedTotal = !voting ? null : !whoVoted && new Set(weights.onList).size > 1 ? { flats: weights.voted.length, weight: "" } : count(weights.voted);
+  return { id: p.id, title: p.title, kind: p.kind, publishedAt: at(publishedAt, society), frozenAt: p.opened_at === null ? "" : at(p.opened_at, society), whoVoted, why: voting && !whoVoted ? WHO_VOTED_WHY : "", rows, onList: count(weights.onList), attended: count(weights.attended), voted: votedTotal };
 }
 
 /** The totals that go with a result: homes and weight on the list, attended and voted. No voter is in them. */
 export async function totals(env: Env, society: SocietyRow, pid: string, now: number) {
   const a = await attendanceRecord(env, society, await pollById(env, society.id, pid), now, now);
-  return { onList: a.onList, attended: a.attended, voted: a.voted };
+  return { totals: { onList: a.onList, attended: a.attended, voted: a.voted }, why: a.why };
 }
 
 /** The votes of a list whose attendance the Organizer has published, newest first. One database read for them all. */
@@ -217,7 +223,7 @@ export async function publishedView(env: Env, society: SocietyRow, email: string
 
 // ------------------------------------------------------------------------------------------------------------------ the PDFs
 export const downloadedBy = (email: string) => `This PDF has been downloaded by using the following email ID: ${email}`;
-const countWords = (name: string, c: Count) => `${name}: ${c.flats} units, weight ${c.weight}`;
+const countWords = (name: string, c: Count) => `${name}: ${c.flats} units${c.weight ? `, weight ${c.weight}` : ""}`;
 
 function listPdf(society: SocietyRow, list: ListRecord, email: string): Uint8Array {
   const doc = new Doc(`${society.name} | ${list.label}`, "", downloadedBy(email));
@@ -232,13 +238,14 @@ function listPdf(society: SocietyRow, list: ListRecord, email: string): Uint8Arr
 
 function attendancePdf(society: SocietyRow, a: AttendanceRecord, email: string): Uint8Array {
   const doc = new Doc(`${society.name} | ${a.title}`, "", downloadedBy(email));
-  doc.text(a.voting ? "Attendance and voting record" : "Attendance", { size: 16, font: "F2", gap: 4 });
+  doc.text(a.whoVoted ? "Attendance and voting record" : "Attendance", { size: 16, font: "F2", gap: 4 });
   doc.text(`${society.name}  |  ${a.title}`, { size: 10 });
   doc.text(`Published ${a.publishedAt}${a.frozenAt ? `. Frozen when voting opened, ${a.frozenAt}` : ""}`, { size: 9 });
   doc.text([countWords("On the list", a.onList), countWords("attended", a.attended), ...(a.voted ? [countWords("voted", a.voted)] : [])].join("  |  "), { size: 9 });
-  const W = a.voting ? [34, 28, 28, 66, 82, 52, 66, 66, 28, 49] : [44, 32, 32, 80, 104, 62, 88, 57];
-  doc.row(["Unit", "Weight", "Present", "Attendee", "Email ID", "Marked on", "Verified by", "Note", ...(a.voting ? ["Voted", "Voted on"] : [])], W, { font: "F2", size: 7 }); doc.line();
-  for (const r of a.rows) doc.row([r.unit, r.weight, r.present, r.name, r.email, r.markedAt, r.verifiedBy, r.note, ...(a.voting ? [r.voted, r.votedAt] : [])], W, { size: 7 });
+  if (a.why) doc.text(a.why, { size: 9 });
+  const W = a.whoVoted ? [34, 28, 28, 66, 82, 52, 66, 66, 28, 49] : [44, 32, 32, 80, 104, 62, 88, 57];
+  doc.row(["Unit", "Weight", "Present", "Attendee", "Email ID", "Marked on", "Verified by", "Note", ...(a.whoVoted ? ["Voted", "Voted on"] : [])], W, { font: "F2", size: 7 }); doc.line();
+  for (const r of a.rows) doc.row([r.unit, r.weight, r.present, r.name, r.email, r.markedAt, r.verifiedBy, r.note, ...(a.whoVoted ? [r.voted, r.votedAt] : [])], W, { size: 7 });
   return doc.bytes();
 }
 
@@ -248,6 +255,7 @@ function resultPdf(society: SocietyRow, a: AttendanceRecord, result: NonNullable
   doc.text("Result", { size: 16, font: "F2", gap: 4 });
   doc.text(`${society.name}  |  ${a.title}`, { size: 10 });
   for (const [name, c] of [["On the list", a.onList], ["Attended", a.attended], ["Voted", a.voted]] as const) if (c) doc.text(countWords(name, c), { size: 9 });
+  if (a.why) doc.text(a.why, { size: 9 });
   doc.text(result.note, { size: 9 });
   for (const q of result.questions) {
     doc.h(q.title, 11); doc.text(q.outcome, { size: 10 });

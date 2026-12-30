@@ -8,7 +8,7 @@
   const base = "/api/v/" + encodeURIComponent(slug) + "/published";
   const show = (...kids) => { app.textContent = ""; app.append(...kids); };
   const card = (...kids) => el("section", { class: "card" }, ...kids);
-  const count = (name, c) => name + ": " + c.flats + " units, weight " + c.weight;
+  const count = (name, c) => name + ": " + c.flats + " units" + (c.weight ? ", weight " + c.weight : "");
 
   function ask(message) {
     const email = el("input", { type: "email", autocomplete: "email", inputmode: "email" }), captcha = window.VL.captcha();
@@ -44,11 +44,12 @@
   }
 
   function voteCards(p, r) {
-    const heads = ["Unit", "Weight", "Present", "Attendee", "Email ID", "Marked on", "Verified by", "Note", ...(p.voting ? ["Voted", "Voted on"] : [])];
-    const cells = (r) => [r.unit, r.weight, r.present, r.name, r.email, r.markedAt, r.verifiedBy, r.note, ...(p.voting ? [r.voted, r.votedAt] : [])];
-    const out = [card(el("h2", null, p.title), el("h3", null, p.voting ? "Attendance and voting record" : "Attendance"),
+    const heads = ["Unit", "Weight", "Present", "Attendee", "Email ID", "Marked on", "Verified by", "Note", ...(p.whoVoted ? ["Voted", "Voted on"] : [])];
+    const cells = (r) => [r.unit, r.weight, r.present, r.name, r.email, r.markedAt, r.verifiedBy, r.note, ...(p.whoVoted ? [r.voted, r.votedAt] : [])];
+    const out = [card(el("h2", null, p.title), el("h3", null, p.whoVoted ? "Attendance and voting record" : "Attendance"),
       el("p", { class: "muted" }, "Published " + p.publishedAt + "." + (p.frozenAt ? " Frozen when voting opened, " + p.frozenAt + "." : "")),
       el("p", null, [count("On the list", p.onList), count("attended", p.attended), ...(p.voted ? [count("voted", p.voted)] : [])].join(" | ")),
+      p.why ? el("p", null, p.why) : null,
       window.VL.table(heads, p.rows.map((r) => el("tr", null, cells(r).map((x) => el("td", null, x))))),
       pdf("attendance", p.id, "Download the record (PDF)"))];
     if (r) out.push(card(el("h2", null, p.title + ": result"), el("p", null, [count("On the list", p.onList), count("attended", p.attended), ...(p.voted ? [count("voted", p.voted)] : [])].join(" | ")), el("p", null, r.note),
