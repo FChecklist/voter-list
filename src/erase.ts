@@ -52,7 +52,7 @@ export async function eraseList(ctx: StaffCtx, input: { confirm?: string }) {
     // the proxy register (forms, history, then the proxies); its append-only triggers allow this only because erased_at is set above, in this same batch. The rules hold no personal data and stay.
     // Before migration 0020 is applied these tables do not exist, and erasing must still work.
     ...(proxyTables ? ["proxy_docs", "proxy_events", "proxies"].map((t) => db.prepare(`DELETE FROM ${t} WHERE society_id = ?`).bind(sid)) : []),
-    ...(typeTables ? ["member_type_cancels", "member_types", "att_team", "member_type_rules"].map((t) => db.prepare(`DELETE FROM ${t} WHERE society_id = ?`).bind(sid)) : []),
+    ...(typeTables ? ["member_type_cancels", "member_types", "att_team", "member_type_rules", "member_type_picks"].map((t) => db.prepare(`DELETE FROM ${t} WHERE society_id = ?`).bind(sid)) : []),
     db.prepare("UPDATE voter_events SET before_json = NULL, after_json = NULL, actor_email = '(erased)' WHERE society_id = ?").bind(sid),
     db.prepare("DELETE FROM mail_outbox WHERE to_addr IN (SELECT email FROM voters WHERE society_id = ?)").bind(sid), // notes mailed to voters carry their reason text
     // the Meetings tables, children first; their append-only triggers allow this only because erased_at is set above, in this same batch

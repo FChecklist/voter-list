@@ -52,7 +52,7 @@ const purl = (w: World, tail = "") => `/api/lists/${w.sid}/polls/${w.pid}${tail}
 const openCode = async (w: World) => { need(await w.h.call("POST", purl(w, "/publish-attendance"), {}, w.jar), 200); need(await w.h.call("POST", purl(w, "/code"), {}, w.jar), 200); return w.h.code("organizer@sample.example"); };
 /** Opening, and then the links, which the page asks for next (the answer is the opening's, with what the links answered). */
 const open = async (w: World) => {
-  const r = await w.h.call("POST", purl(w, "/open"), { code: await openCode(w) }, w.jar);
+  const r = await w.h.call("POST", purl(w, "/open"), { code: await openCode(w), ackWarnings: true }, w.jar);
   if (r.status !== 200) return r;
   let sent = 0, waiting = r.json.waiting as number;
   while (waiting > 0) { const x = need(await w.h.call("POST", purl(w, "/links"), {}, w.jar), 200); sent += x.sent; waiting = x.waiting; if (!x.sent) break; }
@@ -90,7 +90,7 @@ describe("voting is opened by hand, and only those present get a link: one for e
     const code = await openCode(w);
     expect((await w.h.call("POST", purl(w, "/open"), { code: code === "111111" ? "222222" : "111111" }, w.jar)).json.code).toBe("bad_code");
     expect(one<{ state: string }>(w.h, "SELECT state FROM pl_polls").state).toBe("set");
-    const r = need(await w.h.call("POST", purl(w, "/open"), { code }, w.jar), 200);
+    const r = need(await w.h.call("POST", purl(w, "/open"), { code, ackWarnings: true }, w.jar), 200);
     expect([r.sent, r.waiting]).toEqual([0, 4]); // opening mails nothing, so one request stays inside the free limit
     const x = need(await w.h.call("POST", purl(w, "/links"), {}, w.jar), 200);
     expect([x.sent, x.waiting]).toEqual([4, 0]);
@@ -468,7 +468,7 @@ describe("the free plan", () => {
     globalThis.fetch = (async () => new Response("{}", { status: 200 })) as unknown as typeof fetch; // nothing leaves this computer
     w.h.env.TEST_MODE = "0";
     try {
-      expect(need(await w.h.call("POST", purl(w, "/open"), { code }, w.jar), 200).waiting).toBe(6);
+      expect(need(await w.h.call("POST", purl(w, "/open"), { code, ackWarnings: true }, w.jar), 200).waiting).toBe(6);
       const r = need(await w.h.call("POST", purl(w, "/links"), {}, w.jar), 200);
       expect([r.sent, r.waiting]).toEqual([3, 3]); // half of the voters' 6 a day
       expect(need(await w.h.call("POST", purl(w, "/links"), {}, w.jar), 200).sent).toBe(0);
@@ -599,7 +599,7 @@ describe("the published records are for members only", () => {
     expect((await view(w, l)).polls).toEqual([]);
     expect((await pdf(w, "attendance", l, w.pid)).status).toBe(404);
     need(await w.h.call("POST", purl(w, "/code"), {}, w.jar), 200);
-    const early = await w.h.call("POST", purl(w, "/open"), { code: w.h.code("organizer@sample.example") }, w.jar);
+    const early = await w.h.call("POST", purl(w, "/open"), { code: w.h.code("organizer@sample.example"), ackWarnings: true }, w.jar);
     expect(early.json.code).toBe("publish_attendance");
     need(await open(w), 200);
     let p = (await view(w, l)).polls[0];

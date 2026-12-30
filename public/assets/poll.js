@@ -34,8 +34,11 @@
       weight.i.addEventListener("input", () => edited.add(h.unit));
       const people = h.voters.map((v) => el("p", { class: "row" }, el("span", null, v.name + ": " + (v.present ? "present" : "not marked")),
         v.present ? data.mayChange && act("Take the mark off", () => api("POST", att + "/unmark", { voterId: v.voterId, reason: "Corrected by the Organizer" }).then(load)) : act("Mark present", () => api("POST", att + "/mark", { voterId: v.voterId }).then(load))));
-      const set = (weightValue) => { const x = who.i.value; return api("PUT", url, { unit: h.unit, choice: x.startsWith("voter:") ? "voter" : x, email: x.startsWith("voter:") ? x.slice(6) : mail.i.value, name: name.i.value, weight: weightValue }).then(() => { edited.delete(h.unit); live.textContent = "Saved for home " + h.unit + "."; }); };
-      box.append(el("fieldset", { class: "card" }, el("legend", null, "Home " + h.unit), people, data.mayChange ? [who.row, name.row, mail.row, weight.row, act("Save for this home", () => set(edited.has(h.unit) ? weight.i.value : "")), h.ownWeight ? act("Use the list weight", () => set("list").then(load)) : null] : null));
+      // while some types may only attend, a person named by hand may need a type and, for a proxy, who appointed them
+      const type = data.types ? picker("Type of the person named (if not checked yet)", [["", "Choose..."], ...Object.entries(data.types)], "") : null;
+      const appointment = data.types ? field("For a proxy: who appointed, or the court order", "text") : null;
+      const set = (weightValue) => { const x = who.i.value; return api("PUT", url, { unit: h.unit, choice: x.startsWith("voter:") ? "voter" : x, email: x.startsWith("voter:") ? x.slice(6) : mail.i.value, name: name.i.value, weight: weightValue, type: type ? type.i.value : "", appointment: appointment ? appointment.i.value : "" }).then(() => { edited.delete(h.unit); live.textContent = "Saved for home " + h.unit + "."; }); };
+      box.append(el("fieldset", { class: "card" }, el("legend", null, "Home " + h.unit), people, data.mayChange ? [who.row, name.row, mail.row, type && type.row, appointment && appointment.row, weight.row, act("Save for this home", () => set(edited.has(h.unit) ? weight.i.value : "")), h.ownWeight ? act("Use the list weight", () => set("list").then(load)) : null] : null));
     }
     if (data.mayChange && poll.kind === "election") {
       const email = field("Email address of the voter to add", "email"), home = field("Home (needed if the address is on more than one)", "text");
@@ -60,7 +63,9 @@
       parts.push(card(el("h2", null, "2. Open voting"), el("p", null, "Only those marked present get a voting link. Once opened, the times cannot be changed."),
         poll.attendancePublished ? el("p", null, "The attendance is published to members.") : act("Publish the attendance to members", () => api("POST", base + "/polls/" + poll.id + "/publish-attendance", {}).then(load)),
         act("Email the code to me", () => api("POST", base + "/polls/" + poll.id + "/code", {}).then(() => { live.textContent = "The code was emailed."; })),
-        code.row, act("Open voting", () => api("POST", base + "/polls/" + poll.id + "/open", { code: code.i.value }).then(async (r) => { const all = await sendAll(() => api("POST", base + "/polls/" + poll.id + "/links", {})); await load(); live.textContent = mailed(all) + (r.noLink.length ? " The chosen voter is not marked present for: " + r.noLink.join(", ") + "." : ""); }))));
+        code.row, act("Open voting", () => api("POST", base + "/polls/" + poll.id + "/open", { code: code.i.value })
+          .catch(async (e) => { if (e.code !== "open_warnings" || !(await window.VL.confirm("Open voting?", e.message, "Yes, open voting"))) throw e; return api("POST", base + "/polls/" + poll.id + "/open", { code: code.i.value, ackWarnings: true }); })
+          .then(async (r) => { const all = await sendAll(() => api("POST", base + "/polls/" + poll.id + "/links", {})); await load(); live.textContent = mailed(all) + (r.noLink.length ? " The chosen voter is not marked present for: " + r.noLink.join(", ") + "." : ""); }))));
     }
     if (poll && poll.state === "open") {
       const unit = field("New link for one home (the old link stops working)", "text");

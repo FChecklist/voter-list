@@ -29,8 +29,8 @@ const seen = new WeakSet<object>();
 /** True once migration 0035 has been applied. A yes is remembered; a no is asked again. */
 export async function typeTablesExist(env: Env): Promise<boolean> {
   if (seen.has(env.DB)) return true;
-  const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('member_types', 'member_type_cancels', 'member_type_rules', 'att_team')").first<{ n: number }>();
-  if ((r?.n ?? 0) === 4) seen.add(env.DB);
+  const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('member_types', 'member_type_cancels', 'member_type_rules', 'member_type_picks', 'att_team')").first<{ n: number }>();
+  if ((r?.n ?? 0) === 5) seen.add(env.DB);
   return seen.has(env.DB);
 }
 const ready = async (env: Env) => { if (!(await typeTablesExist(env))) throw new HttpError(409, "Member types are not set up on this server yet.", "types_not_ready"); };
@@ -52,6 +52,10 @@ export async function currentChecks(env: Env, societyId: string): Promise<Map<st
   return out;
 }
 
+const limiting = (types: number[] | null) => (types && types.length < Object.keys(TYPE_LABEL).length ? types : null); // all seven ticked limits nothing
+/** The limit in force: the types that may vote when some are left out, else null. */
+export const typeLimit = async (env: Env, societyId: string) => limiting(await voteTypes(env, societyId));
+
 /** The types that may vote, or null when the Organizer has not chosen (then every authorized voter may, as before). */
 export async function voteTypes(env: Env, societyId: string): Promise<number[] | null> {
   if (!(await typeTablesExist(env))) return null;
@@ -65,29 +69,34 @@ export interface Standing { court: boolean; proxy: boolean; firstOwner: boolean;
 const PLAIN: Standing = { court: false, proxy: false, firstOwner: false, mayVote: true };
 /**
  * Looked up by unit key and email address, for one vote (`pid`), as things stand on the day voting opens.
- * Once the Organizer limits who may vote (fewer than all seven types), a person with no checked type does not vote. A record marked "Member" has no type and is not touched.
+ * Once the Organizer limits who may vote (fewer than all seven types), a person with no checked type does not vote, unless the Organizer named that person for this vote
+ * and gave a type that may vote: the Organizer decides proxies and who votes. A record marked "Member" has no type and is not touched.
  * A proxy that was canceled, has run out or is for another meeting or election never votes, also one taken back in the proxy register.
- * A fixed number of database reads (three), because opening a vote has few to spare.
+ * Two database reads, because opening a vote and mailing its links have few to spare.
  */
 export async function standings(env: Env, societyId: string, pid: string, now: number): Promise<(unitKey: string, email: string) => Standing> {
   if (!(await typeTablesExist(env))) return () => PLAIN;
-  const meta = await env.DB.prepare("SELECT s.tz_offset_min, s.tz_name, p.kind, p.ref_id, (SELECT vote_types FROM member_type_rules r WHERE r.society_id = s.id) AS vote_types FROM societies s LEFT JOIN pl_polls p ON p.society_id = s.id AND p.id = ? WHERE s.id = ?")
-    .bind(pid, societyId).first<{ tz_offset_min: number; tz_name: string | null; kind: string | null; ref_id: string | null; vote_types: string | null }>();
-  const types = meta?.vote_types ? (JSON.parse(meta.vote_types) as number[]) : null;
-  const allowed = types && types.length < Object.keys(TYPE_LABEL).length ? types : null; // all seven ticked limits nothing
+  const register = (await proxyTablesExist(env))
+    ? "(SELECT json_group_array(json_array(n.principal_unit, lower(n.principal_email), lower(n.holder_email), n.state, n.expires_on)) FROM proxy_now n WHERE n.society_id = s.id AND n.scope_id = p.ref_id)"
+    : "'[]'";
+  const meta = await env.DB.prepare(`SELECT s.tz_offset_min, s.tz_name, p.kind, p.ref_id, (SELECT vote_types FROM member_type_rules r WHERE r.society_id = s.id) AS vote_types,
+    (SELECT json_group_array(json_array(k.flat_key, lower(k.email), k.type)) FROM member_type_picks k WHERE k.poll_id = p.id) AS picks, ${register} AS register
+    FROM societies s LEFT JOIN pl_polls p ON p.society_id = s.id AND p.id = ? WHERE s.id = ?`)
+    .bind(pid, societyId).first<{ tz_offset_min: number; tz_name: string | null; kind: string | null; ref_id: string | null; vote_types: string | null; picks: string; register: string }>();
+  const allowed = limiting(meta?.vote_types ? (JSON.parse(meta.vote_types) as number[]) : null);
   const today = dayOf(now, tzOf(meta as unknown as SocietyRow));
 
   // proxies of the register for this meeting or election that were taken back, not approved or have run out, with no live one beside them
   const byOwner = new Map<string, boolean>(), byHolder = new Map<string, boolean>(); // true = a live one exists
-  if (meta?.ref_id && (await proxyTablesExist(env))) {
-    const rows = (await env.DB.prepare("SELECT principal_unit, lower(principal_email) AS p, lower(holder_email) AS h, state, expires_on FROM proxy_now WHERE society_id = ? AND scope_id = ?").bind(societyId, meta.ref_id).all<{ principal_unit: string; p: string; h: string; state: string; expires_on: string }>()).results;
-    for (const r of rows) {
-      const live = (r.state === "sent" || r.state === "approved") && r.expires_on >= today;
-      const h = `${unitKey(r.principal_unit)}|${r.h}`, o = `${h}|${r.p}`;
-      byHolder.set(h, live || byHolder.get(h) === true); byOwner.set(o, live || byOwner.get(o) === true);
-    }
+  for (const [unit, p, h, state, until] of JSON.parse(meta?.register ?? "[]") as Array<[string, string, string, string, string]>) {
+    const live = (state === "sent" || state === "approved") && until >= today;
+    const holder = `${unitKey(unit)}|${h}`, owner = `${holder}|${p}`;
+    byHolder.set(holder, live || byHolder.get(holder) === true); byOwner.set(owner, live || byOwner.get(owner) === true);
   }
   const dead = (key: string) => byHolder.get(key) === false;
+  const picks = new Map((JSON.parse(meta?.picks ?? "[]") as Array<[string, string, number]>).map(([unit, email, type]) => [`${unit}|${email}`, type]));
+  /** A person named by hand with a type: allowed when the type is, unless a proxy of the register was taken back. */
+  const named = (key: string, type: number): Standing => ({ court: type === 7, proxy: isProxyType(type), firstOwner: type === 1, mayVote: (!allowed || allowed.includes(type)) && !(isProxyType(type) && type !== 7 && dead(key)) });
 
   const people = (await env.DB.prepare(`SELECT v.id, v.unit_key, lower(v.email) AS email, v.capacity, t.type, t.appointed_by, t.scope_kind, t.scope_id, t.valid_until, c.cancelled_at FROM voters v
     LEFT JOIN member_types t ON t.id = (SELECT MAX(x.id) FROM member_types x WHERE x.society_id = v.society_id AND x.voter_id = v.id) LEFT JOIN member_type_cancels c ON c.check_id = t.id
@@ -98,8 +107,9 @@ export async function standings(env: Env, societyId: string, pid: string, now: n
     const key = `${p.unit_key}|${p.email}`;
     const type = p.type !== null && p.capacity === CAPACITY_OF[p.type] ? p.type : null; // a check that no longer fits the record is no check
     if (type === null) {
-      const proxy = p.capacity === "Proxy";
-      out.set(key, { ...PLAIN, proxy, mayVote: p.capacity === "Member" || (!allowed && !(proxy && dead(key))) });
+      const proxy = p.capacity === "Proxy", pick = picks.get(key);
+      if (pick !== undefined && p.capacity !== "Member") out.set(key, named(key, pick));
+      else out.set(key, { ...PLAIN, proxy, mayVote: p.capacity === "Member" || (!allowed && !(proxy && dead(key))) });
       continue;
     }
     let mayVote = !allowed || allowed.includes(type);
@@ -110,9 +120,44 @@ export async function standings(env: Env, societyId: string, pid: string, now: n
     }
     out.set(key, { court: type === 7, proxy: isProxyType(type), firstOwner: type === 1, mayVote });
   }
-  // an address that is on no record of the home (a proxy the Organizer typed by name) is unchecked
-  return (unit, email) => { const key = `${unit}|${email.trim().toLowerCase()}`; return out.get(key) ?? { ...PLAIN, mayVote: !allowed && !dead(key) }; };
+  // an address on no record of the home: a proxy the Organizer typed by name
+  return (unit, email) => {
+    const key = `${unit}|${email.trim().toLowerCase()}`, known = out.get(key);
+    if (known) return known;
+    const pick = picks.get(key);
+    return pick !== undefined ? named(key, pick) : { ...PLAIN, mayVote: !allowed && !dead(key) };
+  };
 }
+
+export interface PickInput { type?: unknown; appointment?: unknown }
+/**
+ * Called when the Organizer names a voter or a proxy by hand. While some types may only attend, the person's type has to be one that may vote:
+ * the checked type when there is one, else the type the Organizer gives now (with who appointed, for a proxy). Returns what has to be stored, or null.
+ */
+export async function pickFor(env: Env, societyId: string, unit: string, email: string, typedProxy: boolean, i: PickInput): Promise<{ type: number; appointment: string } | null> {
+  const allowed = await typeLimit(env, societyId);
+  const v = await env.DB.prepare("SELECT id, capacity FROM voters WHERE society_id = ? AND unit_key = ? AND lower(email) = ? AND status <> 'removed'").bind(societyId, unit, email).first<{ id: string; capacity: string | null }>();
+  if (v?.capacity === "Member") return null;
+  const check = v ? (await currentChecks(env, societyId)).get(v.id) : undefined;
+  const barred = () => new HttpError(409, "This type may attend but not vote, so this person cannot be named to vote.", "type_barred");
+  if (check) { // the checked type governs
+    if (isProxyType(check.type) && check.cancelled_at !== null) return null; // warned about when voting is opened
+    if (allowed && !allowed.includes(check.type)) throw barred();
+    return null;
+  }
+  const given = i.type === undefined || i.type === null || i.type === "" ? null : Number(i.type);
+  if (given === null) {
+    if (!allowed) return null;
+    throw new HttpError(400, "Some types may attend but not vote, so please choose the type of the person named.", "type_needed");
+  }
+  const fits = TYPE_LABEL[given] && (v ? CAPACITY_OF[given] === v.capacity : !typedProxy || isProxyType(given));
+  if (!fits) throw new HttpError(400, "That type does not fit this person. A typed proxy needs one of the proxy types; a person on the list needs a type that fits the record.", "type");
+  if (allowed && !allowed.includes(given)) throw barred();
+  const appointment = str(i.appointment, 200);
+  if (isProxyType(given) && appointment.length < 3) throw new HttpError(400, "Please write who appointed this proxy, or the court order.", "appointment_needed");
+  return { type: given, appointment };
+}
+
 /** Of the people marked present for one home, in the order they were marked: who votes. */
 export function ranked<T>(present: T[], of: (t: T) => Standing): T | undefined {
   const can = present.filter((p) => of(p).mayVote);
@@ -121,6 +166,36 @@ export function ranked<T>(present: T[], of: (t: T) => Standing): T | undefined {
   const first = can[0];
   if (first && of(first).proxy) return can.find((p) => of(p).firstOwner) ?? first;
   return first;
+}
+
+/**
+ * For a voting link that has not been used: has the proxy behind it been canceled or run out since voting opened? Only proxies are stopped;
+ * a later change to the types that may vote does not touch an opened vote. `stamp` counts the cancellations, so one made at the same moment as a submit is seen.
+ */
+export async function proxyStopped(env: Env, society: SocietyRow, scopeId: string, unit: string, email: string, now: number): Promise<boolean> {
+  const today = dayOf(now, tzOf(society)), who = email.trim().toLowerCase();
+  const v = await env.DB.prepare("SELECT id, capacity FROM voters WHERE society_id = ? AND unit_key = ? AND lower(email) = ? AND status <> 'removed'").bind(society.id, unit, who).first<{ id: string; capacity: string | null }>();
+  let type: number | null = null;
+  if (v && (await typeTablesExist(env))) {
+    const t = await env.DB.prepare("SELECT t.type, t.valid_until, c.cancelled_at FROM member_types t LEFT JOIN member_type_cancels c ON c.check_id = t.id WHERE t.society_id = ? AND t.voter_id = ? ORDER BY t.id DESC LIMIT 1").bind(society.id, v.id).first<{ type: number; valid_until: string; cancelled_at: number | null }>();
+    if (t && CAPACITY_OF[t.type] === v.capacity) {
+      type = t.type;
+      if (isProxyType(t.type) && (t.cancelled_at !== null || t.valid_until < today)) return true;
+    }
+  }
+  // the register: only for a person who votes as a proxy (a record that says Proxy, or an address typed by hand), never for a court's proxy
+  const votesAsProxy = type === null ? !v || v.capacity === "Proxy" : type === 5 || type === 6;
+  if (!votesAsProxy || !(await proxyTablesExist(env))) return false;
+  const rows = (await env.DB.prepare("SELECT principal_unit, state, expires_on FROM proxy_now WHERE society_id = ? AND scope_id = ? AND lower(holder_email) = ?").bind(society.id, scopeId, who).all<{ principal_unit: string; state: string; expires_on: string }>()).results.filter((r) => unitKey(r.principal_unit) === unit);
+  return rows.length > 0 && !rows.some((r) => (r.state === "sent" || r.state === "approved") && r.expires_on >= today);
+}
+/** SQL giving how many cancellations a list has, both kinds, or null before the tables exist. */
+export async function cancelCountSql(env: Env): Promise<string | null> {
+  const parts = [
+    ...((await typeTablesExist(env)) ? ["(SELECT COUNT(*) FROM member_type_cancels WHERE society_id = ?1)"] : []),
+    ...((await proxyTablesExist(env)) ? ["(SELECT COUNT(*) FROM proxy_events WHERE society_id = ?1 AND kind = 'revoked')"] : []),
+  ];
+  return parts.length ? parts.join(" + ") : null;
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the team: check a type, choose who may vote

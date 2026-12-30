@@ -1,4 +1,4 @@
--- TOWNHALL member types (CHG-TOWNHALL-20261230-MEMBERTYPES). Additive only: four new tables. NOT applied by this change; the code works as before until it is.
+-- TOWNHALL member types (CHG-TOWNHALL-20261230-MEMBERTYPES). Additive only: five new tables. NOT applied by this change; the code works as before until it is.
 --   member_types        one row for each CHECK of a person's type and its proof (the newest row of a person is the one in force). Never edited.
 --   member_type_cancels a proxy entry that was taken back. A new row, never an edit.
 --   member_type_rules   which types may vote on a list (the others may only attend).
@@ -44,6 +44,20 @@ CREATE TABLE att_team (
   added_at   INTEGER NOT NULL,
   removed_at INTEGER,
   PRIMARY KEY (society_id, email)
+);
+
+-- the type (and, for a proxy, the appointment) the Organizer gave when naming someone with no checked type for one home in one vote
+CREATE TABLE member_type_picks (
+  poll_id     TEXT NOT NULL,
+  society_id  TEXT NOT NULL REFERENCES societies(id),
+  flat_key    TEXT NOT NULL,
+  email       TEXT NOT NULL COLLATE NOCASE,
+  type        INTEGER NOT NULL CHECK (type BETWEEN 1 AND 7),
+  appointment TEXT NOT NULL DEFAULT '' CHECK (length(appointment) <= 200),
+  set_by      TEXT NOT NULL,
+  set_at      INTEGER NOT NULL,
+  PRIMARY KEY (poll_id, flat_key),
+  CHECK (type < 5 OR appointment <> '')
 );
 
 -- the checks only grow; rows go only when the whole list is erased

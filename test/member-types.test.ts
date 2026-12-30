@@ -49,10 +49,13 @@ async function world(extra: typeof people = []) {
     if (later) await later();
     need(await h.call("POST", `${purl}/publish-attendance`, {}, jar), 200);
     need(await h.call("POST", `${purl}/code`, {}, jar), 200);
-    need(await h.call("POST", `${purl}/open`, { code: h.code("organizer@sample.example") }, jar), 200);
+    need(await h.call("POST", `${purl}/open`, { code: h.code("organizer@sample.example"), ackWarnings: true }, jar), 200);
     return (h.raw.query("SELECT email FROM pl_voters WHERE poll_id = ? AND unit = 'A-1'").get(pid) as { email: string } | null)?.email ?? null;
   };
-  return { h, jar, sid, slug, aid, mid, v, mark, check, proxy, voterOfA1 };
+  const newPoll = async () => need(await h.call("POST", `/api/lists/${sid}/polls`, { kind: "meeting", refId: mid, opensAt: "2026-12-05T18:00", closesAt: "2026-12-07T18:00" }, jar), 201).id as string;
+  /** Saves a choice for home A-1 and gives the server's answer. */
+  const pickOnly = async (pick: Record<string, unknown>) => h.call("PUT", `/api/lists/${sid}/polls/${await newPoll()}/homes`, { unit: "A-1", ...pick }, jar);
+  return { h, jar, sid, slug, aid, mid, v, mark, check, proxy, voterOfA1, pickOnly, newPoll };
 }
 
 describe("who of one home votes", () => {
@@ -150,7 +153,10 @@ describe("the rules bind", () => {
     need(await w.check("asha", { type: 1 }), 200); need(await w.check("bharat", { type: 2 }), 200);
     need(await limit(w, [1]), 200);
     need(await w.mark("bharat"), 200); need(await w.mark("asha"), 200);
-    expect(await w.voterOfA1({ choice: "voter", email: mail("bharat") })).toBe(mail("asha"));
+    expect(await w.voterOfA1(undefined)).toBe(mail("asha"));
+    const refused = await world();
+    need(await refused.check("bharat", { type: 2 }), 200); need(await limit(refused, [1]), 200);
+    expect((await refused.pickOnly({ choice: "voter", email: mail("bharat") })).json.code).toBe("type_barred");
   });
 
   test("the first owner and a court proxy go before a proxy picked by hand", async () => {
@@ -197,6 +203,110 @@ describe("the rules bind", () => {
   });
 });
 
+describe("the Organizer's own naming, the warning at opening, and cancellation after it", () => {
+  const limit = (w: Awaited<ReturnType<typeof world>>, voteTypes: number[]) => w.h.call("PUT", `/api/lists/${w.sid}/member-types/rules`, { voteTypes }, w.jar);
+  async function ready(w: Awaited<ReturnType<typeof world>>, home?: Record<string, unknown>) {
+    const pid = await w.newPoll(), url = `/api/lists/${w.sid}/polls/${pid}`;
+    if (home) need(await w.h.call("PUT", `${url}/homes`, { unit: "A-1", ...home }, w.jar), 200);
+    need(await w.h.call("POST", `${url}/publish-attendance`, {}, w.jar), 200);
+    need(await w.h.call("POST", `${url}/code`, {}, w.jar), 200);
+    const code = w.h.code("organizer@sample.example");
+    const open = (ackWarnings?: boolean) => w.h.call("POST", `${url}/open`, { code, ackWarnings }, w.jar);
+    const voter = () => (w.h.raw.query("SELECT email FROM pl_voters WHERE poll_id = ? AND unit = 'A-1'").get(pid) as { email: string } | null)?.email ?? null;
+    const links = async () => need(await w.h.call("POST", `${url}/links`, {}, w.jar), 200);
+    const token = (email: string) => { for (const m of w.h.raw.query("SELECT body FROM mail_outbox WHERE to_addr = ? ORDER BY id DESC").all(email) as { body: string }[]) { const x = /#v=([0-9a-f]{32})/.exec(m.body); if (x) return x[1]!; } throw new Error("no link"); };
+    return { pid, url, open, voter, links, token };
+  }
+
+  test("a typed proxy counts when its type is given and may vote", async () => {
+    const w = await world();
+    need(await limit(w, [1, 5, 6, 7]), 200);
+    const typed = { choice: "proxy", name: "Paro Proxy", email: "paro@sample.example" };
+    expect((await w.pickOnly(typed)).json.code).toBe("type_needed");
+    expect((await w.pickOnly({ ...typed, type: 5 })).json.code).toBe("appointment_needed");
+    expect((await w.pickOnly({ ...typed, type: 1 })).json.code).toBe("type");
+    const p = await ready(w, { ...typed, type: 5, appointment: "Asha Sample, owner" });
+    need(await p.open(true), 200);
+    expect(p.voter()).toBe("paro@sample.example");
+    const court = await world();
+    need(await limit(court, [1]), 200);
+    expect((await court.pickOnly({ ...typed, type: 7, appointment: "Court order 1" })).json.code).toBe("type_barred");
+  });
+
+  test("an unchecked voter named with an allowed type counts", async () => {
+    const w = await world();
+    need(await limit(w, [2]), 200);
+    need(await w.mark("bharat"), 200);
+    const p = await ready(w, { choice: "voter", email: mail("bharat"), type: 2 });
+    need(await p.open(true), 200);
+    expect(p.voter()).toBe(mail("bharat"));
+  });
+
+  test("opening lists every unit with no voter or a barred pick, and keeps the code until confirmed", async () => {
+    const w = await world();
+    need(await limit(w, [1, 2, 3, 4, 5, 6, 7]), 200);
+    need(await w.mark("bharat"), 200);
+    const p = await ready(w, { choice: "voter", email: mail("pooja") });
+    need(await limit(w, [1]), 200); // the limit is set after the pick was saved
+    const r = await p.open();
+    expect([r.status, r.json.code]).toEqual([409, "open_warnings"]);
+    expect(r.json.error).toContain("A-1: no voter: the person named may not vote");
+    expect(r.json.error).toContain("B-2: no voter: nobody is marked present");
+    expect(need(await p.open(true), 200).warnings.map((x: any) => x.unit)).toEqual(["A-1", "B-2"]);
+  });
+
+  test("a proxy canceled after opening loses its unused link; a cast vote stays", async () => {
+    for (const castFirst of [false, true]) {
+      const w = await world();
+      need(await w.check("asha", { type: 1 }), 200); need(await w.proxy(5, { appointedBy: w.v.asha }), 200);
+      need(await w.mark("pooja"), 200);
+      const p = await ready(w);
+      need(await p.open(true), 200);
+      await p.links();
+      const v = p.token(mail("pooja"));
+      const view = need(await w.h.call("POST", "/api/ballot/view", { v }), 200);
+      const answers = Object.fromEntries(view.questions.map((q: any) => [q.id, "yes"]));
+      const submit = () => w.h.call("POST", "/api/ballot/submit", { v, answers, confirm: "FINAL" });
+      if (castFirst) need(await submit(), 201);
+      need(await w.h.call("POST", `/api/lists/${w.sid}/member-types/${w.v.pooja}/cancel`, {}, w.jar), 200);
+      const after = await submit();
+      expect([after.status, after.json.code]).toEqual(castFirst ? [409, "already_voted"] : [409, "proxy_stopped"]);
+      expect((w.h.raw.query("SELECT COUNT(*) AS n FROM pl_voted WHERE poll_id = ?").get(p.pid) as { n: number }).n).toBe(castFirst ? 1 : 0);
+    }
+  });
+
+  test("a proxy that runs out during voting loses its unused link", async () => {
+    const w = await world();
+    need(await w.proxy(7, { validUntil: "2026-12-05" }), 200);
+    need(await w.mark("pooja"), 200);
+    const p = await ready(w);
+    need(await p.open(true), 200);
+    await p.links();
+    const v = p.token(mail("pooja"));
+    need(await w.h.call("POST", "/api/ballot/view", { v }), 200);
+    w.h.clock.now += 24 * 3_600_000;
+    expect((await w.h.call("POST", "/api/ballot/view", { v })).json.code).toBe("proxy_stopped");
+  });
+
+  test("a proxy of the register revoked after opening loses its unused link too", async () => {
+    const w = await world();
+    w.h.clock.now = START - 5 * 86_400_000;
+    w.jar.vl = (await w.h.staff("organizer@sample.example")).vl;
+    need(await w.h.call("PUT", `/api/lists/${w.sid}/proxy-rules`, { maxPerHolder: 2, expiryDays: 90, lodgeHours: 0, bannedRoles: [], formRequired: false, countInQuorum: true, separateBallots: false, clause: "Bylaw 9" }, w.jar), 200);
+    const owner = await w.h.member(w.slug, mail("asha"));
+    const px = need(await w.h.call("POST", `/api/v/${w.slug}/proxies`, { scopeKind: "meeting", scopeId: w.mid, holderEmail: "holder@sample.example", appointedOn: "2026-11-30" }, owner), 201);
+    w.h.clock.now = START;
+    w.jar.vl = (await w.h.staff("organizer@sample.example")).vl;
+    const p = await ready(w, { choice: "proxy", name: "Holder", email: "holder@sample.example" });
+    need(await p.open(true), 200);
+    await p.links();
+    const v = p.token("holder@sample.example");
+    need(await w.h.call("POST", "/api/ballot/view", { v }), 200);
+    need(await w.h.call("POST", `/api/v/${w.slug}/proxies/${px.id}/revoke`, {}, await w.h.member(w.slug, mail("asha"))), 200);
+    expect((await w.h.call("POST", "/api/ballot/view", { v })).json.code).toBe("proxy_stopped");
+  });
+});
+
 describe("the attendance team", () => {
   test("sees full details only while marking is open, is logged, and opens nothing else", async () => {
     const w = await world();
@@ -231,7 +341,7 @@ describe("the attendance team", () => {
 describe("before migration 0035 is applied", () => {
   test("the older pages and the vote work, and the new addresses say so", async () => {
     const w = await world();
-    for (const t of ["member_type_cancels", "member_types", "member_type_rules", "att_team"]) w.h.raw.exec(`DROP TABLE ${t}`);
+    for (const t of ["member_type_cancels", "member_types", "member_type_rules", "member_type_picks", "att_team"]) w.h.raw.exec(`DROP TABLE ${t}`);
     need(await w.h.call("GET", "/api/attendance/lists", undefined, w.jar), 200);
     need(await w.h.call("GET", `/api/lists/${w.sid}/attendance/sessions/${w.aid}`, undefined, w.jar), 200);
     expect(need(await w.h.call("GET", `/api/lists/${w.sid}/member-types`, undefined, w.jar), 200).ready).toBe(false);

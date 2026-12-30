@@ -10,7 +10,7 @@ import { couldShowAChoice, type Figures } from "./secrecy";
 import { aesDecrypt, deriveKey32, hmacHex, randomHex, randomInt, sha256Hex, timingSafeEqual } from "./vendor/crypto";
 import { assertNotCancelled, electionsOn, getElection, nominationsOf, postsOf } from "./elections";
 import { presentInSession } from "./elections-links";
-import { ranked, standings } from "./member-types";
+import { pickFor, ranked, standings, typeLimit, typeTablesExist, TYPE_LABEL } from "./member-types";
 import { itemsOf, mayGoOn, meetingOf, meetingsOn, quorumOf, ruleOf } from "./meeting-core";
 import { passes } from "./meeting-motions";
 import { localToMs, msToLocal } from "./lists";
@@ -177,16 +177,19 @@ export async function pollLines(env: Env, pid: string, pubId: string): Promise<L
   return [...(await eligibleLines(env, pubId)), ...added];
 }
 
+/** A home that gets no voter, or where the person the Organizer named is not the one who gets the vote. */
+export interface Warning { unit: string; why: string }
+
 /**
  * One voter for each home that gets the vote. The Organizer's choice for a home comes first: a named voter (who must be marked present), a proxy (who gets the home's vote on the
  * Organizer's record), or nobody; and a weight of the Organizer's own. Without a choice, the authorized voter marked present first votes. Any doubt about attendance is an error, never "present".
  * The weight of each line that comes back is the weight that vote carries. `choices` says where the default chose among several.
  */
-async function presentVoters(env: Env, societyId: string, pid: string, sessionId: string, lines: Line[], listWeighted: boolean, now: number): Promise<{ voters: Line[]; choices: Chosen[]; missing: string[] }> {
+async function presentVoters(env: Env, societyId: string, pid: string, sessionId: string, lines: Line[], listWeighted: boolean, now: number): Promise<{ voters: Line[]; choices: Chosen[]; missing: string[]; warnings: Warning[] }> {
   const decided = await choicesOf(env, pid);
   const homes = new Map<string, Line[]>();
   for (const l of lines) { const h = homes.get(l.unit_key); if (h) h.push(l); else homes.set(l.unit_key, [l]); }
-  const voters: Line[] = [], choices: Chosen[] = [], missing: string[] = [];
+  const voters: Line[] = [], choices: Chosen[] = [], missing: string[] = [], warnings: Warning[] = [];
   const weighed = (l: Line, c: Choice | undefined): Line => ({ ...l, weight_milli: c?.weight_milli ?? (listWeighted ? l.weight_milli : 1000) });
   const local = !!(await env.DB.prepare("SELECT 1 AS x FROM att_sessions WHERE id = ? AND society_id = ?").bind(sessionId, societyId).first());
   const byHome = new Map<string, Mark[]>();
@@ -198,7 +201,7 @@ async function presentVoters(env: Env, societyId: string, pid: string, sessionId
   const mail = (l: Line) => l.email.trim().toLowerCase();
   for (const [key, h] of homes) {
     const c = decided.get(key);
-    if (c?.kind === "none") continue;
+    if (c?.kind === "none") { warnings.push({ unit: h[0]!.unit, why: "no voter: the Organizer chose that nobody votes" }); continue; }
     // who is marked present, earliest first. The separate Attendance service answers yes or no, without the time.
     const here: Line[] = [];
     if (local) for (const m of byHome.get(key) ?? []) { const l = h.find((x) => mail(x) === m.email); if (l) here.push(l); }
@@ -208,8 +211,9 @@ async function presentVoters(env: Env, societyId: string, pid: string, sessionId
     const picked = c?.kind === "voter" ? h.find((l) => mail(l) === c.email.toLowerCase()) : undefined;
     const chosen = picked && of(picked).mayVote ? mail(picked) : "";
     const typed = c?.kind === "proxy" && standing(key, c.email).mayVote;
+    const barred = (c?.kind === "voter" && !chosen) || (c?.kind === "proxy" && !typed); // the Organizer's pick cannot be used: always said at opening
     // the first owner goes before a proxy, also one the Organizer picked by hand
-    const owner = typed || (chosen && of(picked!).proxy) ? here.find((l) => of(l).firstOwner && of(l).mayVote) : undefined;
+    const owner = (typed && !standing(key, c!.email).court) || (chosen && of(picked!).proxy) ? here.find((l) => of(l).firstOwner && of(l).mayVote) : undefined;
     if (typed && !court && !owner) { voters.push(weighed({ ...h[0]!, name: c!.name, email: c!.email }, c)); continue; }
     let line = court ?? owner;
     if (!line && chosen) line = here.find((l) => mail(l) === chosen);
@@ -220,14 +224,22 @@ async function presentVoters(env: Env, societyId: string, pid: string, sessionId
       if (!local && can.length > 1 && !byType) { both.push(can[0]!.unit); continue; }
       line = ranked(here, of);
     }
-    if (!line) { if (chosen) missing.push(h[0]!.unit); continue; }
+    const unit = h[0]!.unit, BARRED = "the person named may not vote";
+    if (!line) {
+      if (chosen) missing.push(unit);
+      const why = chosen ? "the voter named is not marked present" : here.length ? "nobody who may vote is marked present" : "nobody is marked present";
+      warnings.push({ unit, why: `no voter: ${barred ? `${BARRED}, and ` : ""}${why}` });
+      continue;
+    }
     voters.push(weighed(line, c));
     const email = mail(line);
+    if (barred) warnings.push({ unit, why: `${BARRED}; another person of this unit gets the vote` });
+    else if (typed || (chosen && chosen !== email)) warnings.push({ unit, why: "a court's proxy or the first owner goes before the person named" });
     const mark = (byHome.get(key) ?? []).find((m) => m.email === email);
     if (mark && email !== chosen && h.length > 1) choices.push({ unit: line.unit, email, mark, excluded: h.map(mail).filter((e) => e !== email), ...(here[0] === line ? {} : { byType: true }) });
   }
   if (both.length) throw new HttpError(409, MSG.twoVoters(both.slice(0, 20).join(", ")), "two_voters");
-  return { voters, choices, missing };
+  return { voters, choices, missing, warnings };
 }
 
 /** Before voting opens: every home of the final list, its authorized voters, who is marked present, and the Organizer's choice. */
@@ -249,7 +261,9 @@ export async function listHomes(ctx: StaffCtx, pid: string) {
     h.voters.push({ voterId: ids.get(k) ?? "", name: full ? l.name : maskName(l.name), email: full ? l.email : maskEmail(l.email), present: marks.has(k) });
     homes.set(l.unit_key, h);
   }
-  return { opened: p.state === "open", mayChange: ctx.role === "organizer" && p.state !== "open", attendanceSessionId: p.attendance_session_id, homes: [...homes.values()] };
+  // while some types may only attend, a person named by hand may need a type: the page asks for it
+  const types = (await typeLimit(ctx.env, ctx.society.id)) ? TYPE_LABEL : null;
+  return { types, opened: p.state === "open", mayChange: ctx.role === "organizer" && p.state !== "open", attendanceSessionId: p.attendance_session_id, homes: [...homes.values()] };
 }
 
 /**
@@ -284,7 +298,7 @@ export async function addVoter(ctx: StaffCtx, pid: string, input: { email?: unkn
 }
 
 /** The Organizer sets or changes, until voting is opened, who votes for one home and with what weight. Each change is logged. */
-export async function setHome(ctx: StaffCtx, pid: string, input: { unit?: unknown; choice?: unknown; email?: unknown; name?: unknown; weight?: unknown }) {
+export async function setHome(ctx: StaffCtx, pid: string, input: { unit?: unknown; choice?: unknown; email?: unknown; name?: unknown; weight?: unknown; type?: unknown; appointment?: unknown }) {
   const p = await pollById(ctx.env, ctx.society.id, pid); organizer(ctx);
   if (p.state === "open") throw new HttpError(409, MSG.opened, "opened");
   const pub = await listOf(ctx.env, ctx.society.id, p.kind, p.ref_id);
@@ -301,6 +315,8 @@ export async function setHome(ctx: StaffCtx, pid: string, input: { unit?: unknow
     if (kind === "voter") { const l = lines.find((x) => x.email.trim().toLowerCase() === email); if (!l) throw new HttpError(400, "That person is not an authorized voter of this home. Authorize them on the voter list first.", "not_authorized"); name = l.name; }
     else { name = String(input.name ?? "").trim().slice(0, 80); if (name.length < 2) throw new HttpError(400, "Please type the name of the proxy.", "name"); }
   }
+  const typed = await typeTablesExist(ctx.env);
+  const pick = typed && (kind === "voter" || kind === "proxy") ? await pickFor(ctx.env, ctx.society.id, lines[0]!.unit_key, email, kind === "proxy", input) : null;
   // a weight is changed only when one is sent; "list" goes back to the list's own
   let weight: number | null = (await choicesOf(ctx.env, p.id)).get(lines[0]!.unit_key)?.weight_milli ?? null;
   if (input.weight === "list") weight = null;
@@ -313,8 +329,10 @@ export async function setHome(ctx: StaffCtx, pid: string, input: { unit?: unknow
   await commit(ctx.env, ctx.society.id, [
     ctx.env.DB.prepare("INSERT INTO pl_choices (poll_id, flat_key, unit, kind, name, email, weight_milli, set_by, set_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(poll_id, flat_key) DO UPDATE SET kind = excluded.kind, name = excluded.name, email = excluded.email, weight_milli = excluded.weight_milli, set_by = excluded.set_by, set_at = excluded.set_at")
       .bind(p.id, lines[0]!.unit_key, unit, kind, name, email, weight, by, ctx.now),
+    ...(typed ? [ctx.env.DB.prepare("DELETE FROM member_type_picks WHERE poll_id = ? AND flat_key = ?").bind(p.id, lines[0]!.unit_key)] : []),
+    ...(pick ? [ctx.env.DB.prepare("INSERT INTO member_type_picks (poll_id, society_id, flat_key, email, type, appointment, set_by, set_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(p.id, ctx.society.id, lines[0]!.unit_key, email, pick.type, pick.appointment, by, ctx.now)] : []),
     ctx.env.DB.prepare("INSERT INTO activity_log (ts, society_id, action, email, ip) VALUES (?, ?, ?, ?, ?)").bind(ctx.now, ctx.society.id, `Organizer's choice for home ${pubUnit(unit)}: ${words}${weight === null ? "" : `, weight ${weight / 1000}`}`.slice(0, 600), ctx.email, ctx.env.requestIp ?? ""),
-  ], "poll.home_set", await staffActor(ctx.env, ctx.email, ctx.role), { poll: p.id, unit: pubUnit(unit), choice: kind, ...(email ? { voter: await pseudonym(ctx.env, email) } : {}), ...(weight === null ? {} : { weightMilli: weight }) }, ctx.now);
+  ], "poll.home_set", await staffActor(ctx.env, ctx.email, ctx.role), { poll: p.id, unit: pubUnit(unit), choice: kind, ...(email ? { voter: await pseudonym(ctx.env, email) } : {}), ...(weight === null ? {} : { weightMilli: weight }), ...(pick ? { memberType: pick.type } : {}) }, ctx.now);
   return listHomes(ctx, p.id);
 }
 
@@ -372,7 +390,7 @@ export async function publishAttendance(ctx: StaffCtx, pid: string) {
 }
 
 /** The Organizer types the code: voting is opened, what is asked is fixed, the list of who is allowed is drawn from attendance, and the first links are mailed. */
-export async function openPoll(ctx: StaffCtx, pid: string, input: { code?: unknown }) {
+export async function openPoll(ctx: StaffCtx, pid: string, input: { code?: unknown; ackWarnings?: unknown }) {
   const p = await pollById(ctx.env, ctx.society.id, pid); organizer(ctx);
   const { env, society } = ctx;
   if (p.state === "open") throw new HttpError(409, MSG.opened, "opened");
@@ -393,7 +411,9 @@ export async function openPoll(ctx: StaffCtx, pid: string, input: { code?: unkno
   const stamp = await env.DB.prepare("SELECT (SELECT COUNT(*) || ':' || IFNULL(MAX(set_at), 0) || ':' || IFNULL(SUM(IFNULL(weight_milli, 0) + length(kind) + length(email)), 0) FROM pl_choices WHERE poll_id = ?) AS v").bind(p.id).first<{ v: string }>();
   const marks = await env.DB.prepare("SELECT (SELECT COUNT(*) || ':' || IFNULL(SUM(marked_at), 0) FROM att_marks WHERE session_id = ?) AS v").bind(p.attendance_session_id).first<{ v: string }>();
   const lines = await pollLines(env, p.id, pub.id);
-  const { voters: present, choices, missing } = await presentVoters(env, society.id, p.id, p.attendance_session_id, lines, listWeighted, ctx.now);
+  const { voters: present, choices, missing, warnings } = await presentVoters(env, society.id, p.id, p.attendance_session_id, lines, listWeighted, ctx.now);
+  // choices cannot be changed once voting is open, so every home that loses its vote or its named person is said first, and the Organizer goes on knowingly
+  if (warnings.length && input.ackWarnings !== true) throw new HttpError(409, `Please check before voting opens. ${warnings.map((w) => `${w.unit}: ${w.why}.`).join(" ")}`, "open_warnings");
   const attendance = await attendanceAtOpening(env, society.id, p.id, p.attendance_session_id, lines, present);
   // weighted when the list says so, or when the Organizer gave some home a weight of its own
   const weighted = listWeighted || [...(await choicesOf(env, p.id)).values()].some((c) => c.weight_milli !== null && c.weight_milli !== 1000);
@@ -410,7 +430,7 @@ export async function openPoll(ctx: StaffCtx, pid: string, input: { code?: unkno
     env.DB.prepare("UPDATE pl_polls SET state = 'open', title = ?, pub_id = ?, source_version = ?, weight_mode = ?, questions_json = ?, opened_at = ?, opened_by = ? WHERE id = ? AND state = 'set'")
       .bind(src.title, pub.id, await versionOf(env, society.id, p.kind, p.ref_id), weighted ? "unequal" : "equal", JSON.stringify(src.questions), ctx.now, await pseudonym(env, ctx.email), p.id),
   ], "poll.opened", await staffActor(env, ctx.email, ctx.role), { poll: p.id, kind: p.kind, ref: p.ref_id, list: pub.id, allowed: present.length, listWeighted, attendance, ...told.trail }, ctx.now);
-  return { opened: true, sent: 0, waiting: present.length, noLink: missing };
+  return { opened: true, sent: 0, waiting: present.length, noLink: missing, warnings };
 }
 
 export const linkHash = (token: string) => sha256Hex(`voter-list/link/v1|${token}`);
