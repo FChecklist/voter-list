@@ -118,13 +118,14 @@
       weight: el("select", { id: "lw" }, [["equal", "Equal: every unit has the same weight"], ["unequal", "Votes are weighted (for example by share of the building)"]].map(([v, t]) => el("option", { value: v, selected: L ? L.weightMode === v : v === "equal" }, t))),
       reasonPublic: el("select", { id: "lq" }, [["role", "Only reasons that follow from the role (for example Tenant or Co-owner). Dues and private notes stay private."], ["none", "No reasons at all on the public list"], ["all", "Every reason, including unpaid dues and private notes"]].map(([v, t]) => el("option", { value: v, selected: (L && L.reasonPublic ? L.reasonPublic : "role") === v }, t))),
     };
-    let rule = L ? L.ruleCode : 2;
-    const ruleBox = el("div", { class: "choices" }, rules.map((r) => el("label", {}, el("input", { type: "radio", name: "rule", value: r.code, checked: r.code === rule, on: { change: () => { rule = r.code; } } }), el("span", {}, r.name, el("small", {}, r.blurb + (r.proxy ? " A signed proxy form is needed." : ""))))));
+    let rule = L ? L.ruleCode : null; // A4-TH-01: nothing is chosen until the person chooses what the bylaws say
+    const ruleBox = el("div", { class: "choices" }, rules.map((r) => el("label", {}, el("input", { type: "radio", name: "rule", value: r.code, required: true, checked: r.code === rule, on: { change: () => { rule = r.code; } } }), el("span", {}, r.name, el("small", {}, r.blurb + (r.proxy ? " A signed proxy form is needed." : ""))))));
     const kindSync = () => { f.kindOther.parentElement.classList.toggle("hidden", f.kind.value !== "Others"); }; f.kind.addEventListener("change", kindSync);
     const btn = el("button", { class: "btn brass big", type: "submit" }, creating ? "Create the list and get the link" : "Save the changes");
     const dis = !org || frozen;
     const form = el("form", { on: { submit: async (e) => {
       e.preventDefault(); err.clear();
+      if (rule === null) { err.show("Please choose who may vote."); return; }
       const body = { name: f.name.value, kind: f.kind.value, kindOther: f.kindOther.value, state: f.state.value, ...(creating ? { country: f.country.value, tzName: VL.browserZone() } : {}), regNo: f.regNo.value, regOffice: f.regOffice.value, ruleCode: rule, weightMode: f.weight.value, reasonPublic: f.reasonPublic.value, docsRequired: f.docs.isOn(), cutoff: f.cutoff.value || null };
       await window.VL.busy(btn, async () => {
         try {
