@@ -35,6 +35,8 @@
     if (!typed || /^(\+|00)/.test(typed) || !sel || !sel.hasAttribute("data-phonecc")) return typed;
     var c = find(sel.value) || find("IN"), n = c.dial === "39" ? typed : typed.replace(/^0/, ""), d = typed.replace(/\D/g, "");
     if (d.indexOf(c.dial) === 0 && d.length >= c.dial.length + 10) return "+" + d; // typed with the code but without the +
+    var min = /^(1|91)$/.test(c.dial) ? 10 : /^(246|247|290|672|681|683|690)$/.test(c.dial) ? 4 : 7;
+    if (n.replace(/\D/g, "").length < min) return typed; // too short to be a number: left bare, so the page's own check still refuses it
     return "+" + c.dial + " " + n;
   }
   function mount(input) {
