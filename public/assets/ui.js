@@ -105,7 +105,7 @@
       form.append(el("div", { class: "row end" }, no, ok));
       d.append(form); document.body.append(d);
       d.addEventListener("close", () => {
-        const out = d.returnValue === "ok" ? Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value])) : null;
+        const out = d.returnValue === "ok" ? Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, k === "mobile" && window.PhoneField ? window.PhoneField.value(i) : i.value])) : null;
         d.remove(); resolve(out);
       });
       d.showModal(); const first = Object.values(inputs)[0]; if (first) first.focus();
