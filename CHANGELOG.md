@@ -2,6 +2,10 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## Unreleased - 31 Dec 2026 (cancelled-payment sentence; not deployed)
+
+- Terms (terms-2026-12-31-1): the Payments part carries the owner's one cancelled-payment sentence (owner answer of 31 Dec 2026). Wording only; no price, setting, database or behaviour change.
+
 ## Unreleased - 30 Dec 2026 (step logo; not deployed)
 
 - The page header shows the new figures-and-steps mark, with "Step by Step. Voter List. Meetings. Elections." on computers, and the red steps as the tab icon.
