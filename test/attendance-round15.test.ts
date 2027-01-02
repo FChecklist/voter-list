@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { readdirSync } from "node:fs";
-import { enrolVoter, makeHarness, newList, waiting } from "./harness";
+import { confirmAndApprove, enrolVoter, makeHarness, newList, waiting } from "./harness";
 import { read } from "./scan";
 
 const q = (h: { raw: any }, sql: string, ...a: unknown[]) => h.raw.query(sql).get(...a) as Record<string, any>;
@@ -66,6 +66,7 @@ describe("2. removing and re-adding a person who has marks", () => {
     expect(q(h, "SELECT COUNT(*) AS n FROM voters WHERE email = 'asha@sample.example'").n).toBe(1);
     expect(q(h, "SELECT COUNT(*) AS n FROM att_marks WHERE voter_id = ?", f.asha.rec.id).n).toBe(1);
     expect(q(h, "SELECT unit_at_mark AS u FROM att_marks WHERE voter_id = ?", f.asha.rec.id).u).toBe("A-101");
+    confirmAndApprove(h); // added again means invited again: back on the list once they sign in and are approved
     expect(await f.sheet(aid)).toContain("A-101");
   });
 });
