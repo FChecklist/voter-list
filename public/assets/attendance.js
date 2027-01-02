@@ -36,10 +36,11 @@
     S.sid2 = id;
     try { S.detail = await api("GET", base() + "/" + id + "?find=" + encodeURIComponent(S.find)); } catch (e) { S.sid2 = null; S.detail = null; if (!quiet) fail(e); }
   }
-  async function signOut() { try { await api("POST", "/api/auth/logout", {}); } catch { /* already out */ } S.me = null; S.sid = null; S.sid2 = null; S.detail = null; drawSignIn(); }
+  async function signOut() { try { await api("POST", "/api/auth/logout", {}); } catch { /* already out */ } S.me = null; S.sid = null; S.sid2 = null; S.detail = null; S.find = ""; S.email = ""; S.codeSent = false; drawSignIn(); }
 
   // ------------------------------------------------------------------------------------------------ sign in
   function drawSignIn() {
+    window.VL.drop(); // nothing typed by one person is kept for the next
     const err = window.VL.err(); const body = [];
     if (!S.codeSent) {
       const em = el("input", { id: "em", type: "email", autocomplete: "email", required: true, value: S.email, placeholder: "name@example.com" });
@@ -83,7 +84,7 @@
     const l = S.me.lists; const out = [];
     out.push(l.length ? el("p", {}, "Choose the list that people will be marked from.") : el("p", { class: "note" }, "There is no list yet. Upload a sheet below to start."));
     for (const x of l) out.push(el("div", { class: "row" }, el("button", { class: "btn" + (x.id === S.sid ? " brass" : " ghost"), type: "button", on: { click: async () => { S.sid = x.id; S.sid2 = null; S.detail = null; location.hash = "#/" + x.id; S.open = "sessions"; try { await loadSessions(); } catch (e) { fail(e); } } } }, x.name), el("span", { class: "tiny muted" }, x.kind === "sheet" ? "Uploaded sheet" : "Voter List")));
-    out.push(el("h3", {}, "Upload a sheet"), ...uploadForm());
+    out.push(el("h3", {}, "Upload a sheet"), window.VL.held("upload", uploadForm));
     return out;
   }
 
@@ -106,7 +107,7 @@
         const body = { title: title.value, country: country.value, tzName: VL.browserZone(), format: fmt.value, dryRun: dry, ...(await read()) };
         const x = await api("POST", "/api/attendance/rosters", body);
         if (dry) { S.sheet = x; showPreview(); return; }
-        toast("The list is ready."); S.sheet = null; await boot(); S.open = "sessions"; draw();
+        toast("The list is ready."); S.sheet = null; window.VL.drop("upload"); await boot(); S.open = "sessions"; draw();
       } catch (e) { err.show(e.message); }
     };
     const prev = el("button", { class: "btn", type: "button", on: { click: () => send(true) } }, "Check the sheet");
@@ -125,18 +126,18 @@
       el("p", { class: "tiny muted" }, "Each row needs a Unit / House / Member ID, a Name and an email address. The email address is how a person signs in."),
       el("p", { class: "small" }, "Get the template: ", el("a", { href: "/api/attendance/template.xlsx" }, "Excel"), " or ", el("a", { href: "/api/attendance/template.csv" }, "CSV"), "."),
       err, note, el("div", { class: "row" }, prev, make));
-    return [out];
+    return out;
   }
 
   function sessionsBody() {
     const l = list(); const out = [];
     if (l) out.push(el("p", { class: "small" }, "The Organizer or a co-organizer marks who is present. Voters see the sessions at this link: ", el("a", { href: l.link, target: "_blank", rel: "noopener" }, location.origin + l.link), " ", el("button", { class: "btn ghost small", type: "button", on: { click: () => window.VL.copy(location.origin + l.link) } }, "Copy the link")));
-    if (isOrg()) out.push(newSession());
+    if (isOrg()) out.push(window.VL.held("new:" + S.sid, newSession));
     else out.push(el("p", { class: "note" }, "Only the Organizer makes or closes a session. A co-organizer can mark people present."));
     if (!S.sessions.length) out.push(el("p", { class: "muted" }, "There is no session yet."));
     else out.push(window.VL.table(["Title", "Date and time", "Place", "How", "Status", "Present", ""], S.sessions.map((s) => el("tr", {},
       el("td", {}, s.title), el("td", {}, when(s.startsAt)), el("td", {}, s.place), el("td", {}, s.modeText), el("td", {}, s.status === "open" ? "Open for marking" : "Closed"), el("td", {}, s.counts.present + " of " + s.counts.eligible),
-      el("td", {}, el("button", { class: "btn ghost small", type: "button", on: { click: async () => { S.find = ""; await loadDetail(s.id); S.open = "mark"; draw(); window.VL.focusStep("mark"); } } }, "Open"))))));
+      el("td", {}, el("button", { class: "btn ghost small", type: "button", on: { click: async () => { S.find = ""; window.VL.drop("find:"); await loadDetail(s.id); S.open = "mark"; draw(); window.VL.focusStep("mark"); } } }, "Open"))))));
     return out;
   }
 
@@ -147,7 +148,7 @@
     const place = el("input", { id: "sp", type: "text", maxlength: "120" });
     const mode = el("select", { id: "sm" }, [["in_person", "In person"], ["online", "Online"], ["offline", "Offline"]].map(([v, t]) => el("option", { value: v }, t)));
     const btn = el("button", { class: "btn brass", type: "submit" }, "Create the session");
-    return el("form", { on: { submit: async (e) => { e.preventDefault(); err.clear(); await window.VL.busy(btn, async () => { try { await api("POST", base(), { title: title.value, startsAt: at.value, place: place.value, mode: mode.value }); toast("Session created."); await loadSessions(); } catch (x) { err.show(x.message); } }); } } },
+    return el("form", { on: { submit: async (e) => { e.preventDefault(); err.clear(); await window.VL.busy(btn, async () => { try { await api("POST", base(), { title: title.value, startsAt: at.value, place: place.value, mode: mode.value }); toast("Session created."); window.VL.drop("new:" + S.sid); await loadSessions(); } catch (x) { err.show(x.message); } }); } } },
       el("h3", {}, "New session"), el("label", { for: "st" }, "Title"), title, el("label", { for: "sa" }, "Date and time"), at, el("label", { for: "sp" }, "Place"), place,
       el("label", { for: "sm" }, "How people are checked"), mode,
       el("p", { class: "tiny muted" }, "The Organizer or a co-organizer marks who is present, in every kind of session."), err, el("div", { class: "row" }, btn));
@@ -160,7 +161,7 @@
     // which view this is comes from the server (the Organizer sees names and email addresses in full, a co-organizer partly hidden); the sheet and the find box follow it
     const limited = (d.view || (isOrg() ? "full" : "limited")) === "limited";
     out.push(el("p", { class: "note" }, limited ? "Limited view: names and email addresses are partly hidden, here and in the downloaded sheet. Only the Organizer sees them in full." : "Full view: names and email addresses are shown in full, here and in the downloaded sheet."));
-    const find = el("input", { id: "fd", type: "search", value: S.find, maxlength: "60", placeholder: limited ? "Unit / House / Member ID" : "Unit / House / Member ID or Name" });
+    const find = window.VL.held("find:" + s.id, () => el("input", { id: "fd", type: "search", value: S.find, maxlength: "60", placeholder: limited ? "Unit / House / Member ID" : "Unit / House / Member ID or Name" }));
     out.push(el("form", { on: { submit: async (e) => { e.preventDefault(); S.find = find.value; await loadDetail(s.id); draw(); } } }, el("label", { for: "fd" }, "Find a person"), find, el("div", { class: "row" }, el("button", { class: "btn small", type: "submit" }, "Find"))));
     out.push(window.VL.table(["Unit / House / Member ID", "Name", "Email address", "Status", ""], d.people.map((p) => el("tr", {}, el("td", {}, p.unit), el("td", {}, p.name), el("td", {}, p.email), el("td", {}, p.present ? "Present" : "Not marked"),
       el("td", {}, !p.present && open ? el("button", { class: "btn small", type: "button", "aria-label": "Mark present: " + p.unit, on: { click: () => markOne(s.id, p.voterId) } }, "Mark present") : null)))));

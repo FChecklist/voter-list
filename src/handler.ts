@@ -240,7 +240,7 @@ route("GET", "/api/lists/:sid/erase", async (r) => json(await eraseStatus(await 
 route("POST", "/api/lists/:sid/erase", async (r) => { const b = await r.body(); return json(await eraseList(await staff(r), { confirm: str(b.confirm, 12) })); });
 
 // the price slot (follows the Games pattern: the central payment service of IT SERVICES BY RAJAT AGARWAL; test orders only without PAY_SERVICE_KEY)
-route("POST", "/api/lists/:sid/orders", async (r) => json(await orders.createOrder(await staff(r)), 201));
+route("POST", "/api/lists/:sid/orders", async (r) => { const b = await r.body(); return json(await orders.createOrder(await staff(r), str(b.purpose, 20) || "save_version_1", r.req.headers.get("cf-ipcountry")), 201); });
 route("POST", "/api/lists/:sid/orders/:oid/test-pay", async (r) => json(await orders.testPay(await staff(r), r.params.oid!)));
 route("POST", "/api/lists/:sid/orders/:oid/verify", async (r) => { const b = await r.body(); return json(await orders.verifyOrder(await staff(r), r.params.oid!, { razorpay_order_id: b.razorpay_order_id, razorpay_payment_id: b.razorpay_payment_id, razorpay_signature: b.razorpay_signature })); });
 

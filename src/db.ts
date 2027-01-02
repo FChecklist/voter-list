@@ -58,6 +58,11 @@ export interface Env {
   PAY_SERVICE_URL?: string;
   /** Dollars for "Save as Version 1" (shown to societies outside India). Unset = not confirmed by the owner. */
   PRICE_USD?: string;
+  /** Fee for each meeting and each election (rupees / dollars). The rupee figure switches that charge on; unset = free. */
+  MEETING_PRICE_INR?: string;
+  MEETING_PRICE_USD?: string;
+  ELECTION_PRICE_INR?: string;
+  ELECTION_PRICE_USD?: string;
   /** "1" switches Elections on. Anything else (the default) and every Elections address answers "not found": the product stays dark until the owner decides. */
   ELECTIONS_ENABLED?: string;
   /** Results (declared results of closed meetings and elections) stay dark until this is "1": every Results address answers "not found" without it. */

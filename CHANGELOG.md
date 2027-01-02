@@ -2,11 +2,20 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
-## 0.27.8 - 2027-01-02 (PRs 52, 53)
+## 0.28.0 - 2027-01-02 (PRs 54, 58, 63)
 
-Change ID CHG-TOWNHALL-20270102-002. No database change, no terms or legal text change. The commit field names `b7f706f`.
+Change ID CHG-TOWNHALL-20270102-PAY. Database migration 0036. Every fee stays off until its rupee price is set. The "Unreleased" entries of 2 Jan below are in this release or in 0.27.8.
 
-- Also: sign-in screens offer a way to ask for set-up; registration number optional; no invite is claimed when no e-mail is sent; large photos are shrunk; the activity file shows local time; no voting rule is preselected.
+## Unreleased - 2 Jan 2027 (payment: pay window and decided prices; not deployed)
+- Organizer pages open the payment window of IT Services when a fee is due, check the payment, then finish the step.
+- Three charges: first frozen list, each meeting, each election. Rupees in India, US dollars elsewhere. Each is off until its price is set.
+- Migration 0036 (apply before the code). Nothing is charged until the owner sets the settings listed in `wrangler.toml`.
+
+## Unreleased - 2 Jan 2027 (Back and Next keep what was typed; not deployed)
+
+- TH-06: text typed and files chosen but not yet sent stay when Back, Next or the step bar is used, on the voter, attendance and Organizer pages. Kept in memory only, and forgotten on sending or signing out.
+
+## Unreleased - 2 Jan 2027 (every voter signs in by email; not deployed)
 
 - A person added by the team is now invited, not approved: they sign in, confirm and send, then the team approves.
 - The one-button bulk approval of uploaded people (never released) is removed.
