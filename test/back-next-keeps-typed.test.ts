@@ -136,7 +136,7 @@ describe("nothing of one person or list is left for the next", () => {
   });
 
   test("organizer: the unit look-up and the typed confirm word do not follow to another list", async () => {
-    const ov = (name: string, current: string) => ({ role: "organizer", now: 0, list: { name, kind: "HOA", ruleCode: "x", phase: "open", link: "/v/x" }, rules: [], steps: { done: { setup: true, share: true }, current }, counts: {}, team: { hostsUsed: 0, max: 10 }, checks: {}, publications: [] });
+    const ov = (name: string, current: string) => ({ role: "organizer", now: 0, list: { name, kind: "HOA", ruleCode: "x", phase: "open", link: "/v/x" }, rules: [], steps: { done: { setup: true, share: true }, current }, counts: {}, team: { hostsUsed: 0, max: 10 }, checks: { onList: 1, errors: 0, canFreeze: true }, publications: [] });
     const checks = { onList: 1, notIncluded: 0, summary: { units: 1, authorized: 1, canVote: 1 }, flats: [], lookup: [], issues: [], weights: [] };
     for (const [step, read] of [["checks", (p: any) => p.labelled("Look up a unit")], ["frozen", (p: any) => p.field("ft")]] as const) {
       const p = await open(["organizer.js", "organizer-work.js"], "/", {
