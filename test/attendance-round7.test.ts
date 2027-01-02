@@ -501,7 +501,7 @@ function runPage(file: string, api: (m: string, p: string, b?: any) => Promise<a
   const el = (tag: string, attrs: any = {}, ...kids: any[]) => ({ tag, attrs: attrs || {}, kids: kids.flat(9), addEventListener() {}, append(...k: any[]) { (this as any).kids.push(...k.flat(9)); } });
   const root: any = { kids: [] as any[], replaceChildren(...k: any[]) { this.kids = k.flat(9); } };
   const who: any = { kids: [] as any[], replaceChildren(...k: any[]) { this.kids = k.flat(9); } };
-  const VL: any = {
+  const VL: any = { held: (_k: string, make: () => unknown) => make(), drop() {},
     el, api, toast() {}, fail: (e: any) => errs.push(e.message || String(e)), busy: async (_b: any, fn: () => Promise<void>) => fn(), captcha: () => ({ node: null, token: () => "t", reset() {} }),
     err: () => ({ clear() {}, show: (m: string) => errs.push(m) }), localTime: (s: any) => String(s), stepbar: () => null, plural: (n: number, a: string) => n + " " + a, copy() {}, focusStep() {}, fill() {}, table: (_h: any, rows: any) => el("table", {}, rows),
     confirm: async () => true,
@@ -600,7 +600,7 @@ describe("the voter page header", () => {
     const root: any = { kids: [] as any[], replaceChildren(...k: any[]) { this.kids = k.flat(9); } };
     const who: any = { replaceChildren(...k: unknown[]) { calls.push(k); } }; // as in a real page: the arguments are kept as given, an array is NOT unpacked
     const api = async (_m: string, p: string) => (p.endsWith("/attend/me") ? { email: "a@b.com", rows: [{ voterId: "v1", unit: "A-1" }] } : { list: "Hall list", sessions: [] });
-    const VL: any = { el, api, toast() {}, fail: (e: any) => errs.push(String(e)), busy: async (_b: any, f: () => Promise<void>) => f(), captcha: () => ({ node: null, token: () => "t", reset() {} }), err: () => ({ clear() {}, show() {} }), localTime: String, stepbar: () => null, plural: (n: number, a: string) => n + " " + a, stepcards: (steps: any[]) => steps.map((st) => [st.title, st.state === "locked" ? st.lockedNote : st.body()]) };
+    const VL: any = { held: (_k: string, make: () => unknown) => make(), drop() {}, el, api, toast() {}, fail: (e: any) => errs.push(String(e)), busy: async (_b: any, f: () => Promise<void>) => f(), captcha: () => ({ node: null, token: () => "t", reset() {} }), err: () => ({ clear() {}, show() {} }), localTime: String, stepbar: () => null, plural: (n: number, a: string) => n + " " + a, stepcards: (steps: any[]) => steps.map((st) => [st.title, st.state === "locked" ? st.lockedNote : st.body()]) };
     new Function("window", "document", "location", "fetch", read("public/assets/attend.js"))({ VL }, { getElementById: (id: string) => (id === "app" ? root : who) }, { pathname: "/attend/abc", hash: "" }, () => { throw new Error("no fetch"); });
     await tick();
     const last = calls[calls.length - 1]!;

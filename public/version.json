@@ -1,14 +1,14 @@
 {
   "product": "voter-list",
   "version": "0.27.7",
-  "releasedAt": null,
-  "releasedAtIST": "not deployed yet",
+  "releasedAt": "2026-12-29",
+  "releasedAtIST": "2026-12-29 IST",
   "commit": "7aeeb01",
   "changes": [
     {
       "version": "0.27.7",
       "commit": "7aeeb01",
-      "releasedAt": null,
+      "releasedAt": "2026-12-29",
       "notes": "Terms and Conditions (version terms-2026-12-28-2) add: A wrong or double charge is refunded in full."
     },
     {

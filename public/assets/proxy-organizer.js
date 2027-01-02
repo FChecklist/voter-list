@@ -9,8 +9,8 @@
   OR.paintProxies = async function paintProxies(n) {
     const sid = OR.S.sid;
     const [rules, list] = await Promise.all([api("GET", `/api/lists/${sid}/proxy-rules`), api("GET", `/api/lists/${sid}/proxies?state=all`)]);
-    const again = () => OR.paintProxies(n);
-    window.VL.fill(n, rulesBox(sid, rules, again), el("h3", {}, "Proxies"), counts(list), table(sid, list, again));
+    const again = () => OR.paintProxies(document.getElementById("x-proxies") || n); // the page may have been drawn again since
+    window.VL.fill(n, window.VL.held("rules:" + sid, () => rulesBox(sid, rules, again)), el("h3", {}, "Proxies"), counts(list), table(sid, list, again));
   };
 
   function counts(list) {
@@ -39,7 +39,7 @@
         await window.VL.busy(btn, async () => {
           try {
             const body = { maxPerHolder: max.value, expiryDays: days.value, lodgeHours: hours.value, bannedRoles: banned.value.split(",").map((x) => x.trim()).filter(Boolean), formRequired: formReq.value, formName: formName.value, countInQuorum: quorum.value, separateBallots: sep.value, clause: clause.value, sourceUrl: source.value, confidence: conf.value };
-            await api("PUT", `/api/lists/${sid}/proxy-rules`, body); toast("The rules were saved."); await again();
+            await api("PUT", `/api/lists/${sid}/proxy-rules`, body); toast("The rules were saved."); window.VL.drop("rules:"); await again();
           } catch (x) { err.show(x.message); }
         });
       } } },

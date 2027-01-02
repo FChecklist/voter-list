@@ -2,6 +2,21 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## Unreleased - 2 Jan 2027 (payment: pay window and decided prices; not deployed)
+- Organizer pages open the payment window of IT Services when a fee is due, check the payment, then finish the step.
+- Three charges: first frozen list, each meeting, each election. Rupees in India, US dollars elsewhere. Each is off until its price is set.
+- Migration 0036 (apply before the code). Nothing is charged until the owner sets the settings listed in `wrangler.toml`.
+
+## Unreleased - 2 Jan 2027 (Back and Next keep what was typed; not deployed)
+
+- TH-06: text typed and files chosen but not yet sent stay when Back, Next or the step bar is used, on the voter, attendance and Organizer pages. Kept in memory only, and forgotten on sending or signing out.
+
+## Unreleased - 2 Jan 2027 (every voter signs in by email; not deployed)
+
+- A person added by the team is now invited, not approved: they sign in, confirm and send, then the team approves.
+- The one-button bulk approval of uploaded people (never released) is removed.
+- A draft or final list cannot be published while anyone on it has never signed in by email.
+
 ## Unreleased - 30 Dec 2026 (step logo; not deployed)
 
 - The page header shows the new figures-and-steps mark, with "Step by Step. Voter List. Meetings. Elections." on computers, and the red steps as the tab icon.

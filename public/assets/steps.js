@@ -8,6 +8,20 @@
         el("span", { class: "dot " + (s.state === "done" ? "done" : s.state === "now" ? "now" : "") }, s.state === "done" ? "✓" : String(i + 1)),
         el("span", {}, s.short)))));
   };
+  // Back, Next and the step bar draw the page again, which builds new fields. Nothing typed survives that by itself: each form has to keep it.
+  // VL.held keeps the same element (so a chosen file stays too) in memory only; drop(prefix) forgets it once it was sent, or on sign out.
+  const held = new Map();
+  VL.held = (key, make) => { if (!held.has(key)) held.set(key, make()); return held.get(key); };
+  VL.drop = (prefix = "") => { for (const k of [...held.keys()]) if (k.startsWith(prefix)) held.delete(k); };
+  // TH-06: Back and Next under the open step. A locked step is passed over.
+  const nav = (steps, i, goto) => {
+    const open = (list) => list.find((x) => x.state !== "locked");
+    const back = open(steps.slice(0, i).reverse()), next = open(steps.slice(i + 1));
+    const go = (s) => { goto(s.key); VL.focusStep(s.key); };
+    return el("div", { class: "row stepnav" },
+      back ? el("button", { class: "btn ghost small", type: "button", "aria-label": "Back: " + back.title, on: { click: () => go(back) } }, "Back") : null,
+      next ? el("button", { class: "btn ghost small", type: "button", "aria-label": "Next: " + next.title, on: { click: () => go(next) } }, "Next") : null);
+  };
   VL.stepcards = function (steps, goto) {
     return steps.map((s, i) => {
       const isOpen = s.open || s.state === "now";
@@ -18,7 +32,7 @@
         !isOpen && s.state !== "locked" ? el("button", { class: "btn ghost small", type: "button", "aria-label": (s.state === "done" ? "Change: " : "Open: ") + s.title, on: { click: () => goto(s.key) } }, s.state === "done" ? "Change" : "Open") : null,
         s.state === "locked" ? el("span", { class: "sum tiny" }, s.lockedNote || "Opens after the step above") : null);
       return el("section", { class: "step " + (s.state === "now" ? "now" : s.state === "locked" ? "locked" : ""), id: "step-" + s.key, "aria-labelledby": "h-" + s.key }, head,
-        isOpen && s.state !== "locked" ? el("div", { class: "body" }, s.body()) : null);
+        isOpen && s.state !== "locked" ? el("div", { class: "body" }, s.body(), nav(steps, i, goto)) : null);
     });
   };
   /** After a step opens, bring it into view and move keyboard focus to its heading. */

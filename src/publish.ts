@@ -12,7 +12,7 @@ import { noContactDetails, msToLocal } from "./lists";
 import { inForce as proxiesInForce } from "./proxies";
 import { buildRoll, enrolOpen, need, seesFull, settingsOf, type RollLine, type SocietyRow, type StaffCtx } from "./store";
 import { fmtMilli } from "./checks";
-import { central } from "./orders";
+import { paidOrder, useOrder } from "./orders";
 import { registerCsv, registerPdf, type RegisterLine, type RegisterMeta } from "./register";
 import { capLabel, cleanEmail, formatPhone, squeeze, unitKey } from "./text";
 import { canonical } from "./vendor/canonical";
@@ -105,6 +105,15 @@ const pubView = (p: PubRow, tz: Tz) => ({
   totalWeightMilli: p.total_weight_milli, notIncluded: p.not_included, fingerprint: p.fingerprint, fingerprintShort: shortFingerprint(p.fingerprint), publishedAt: p.published_at, auditSeq: p.audit_seq,
 });
 
+/** Owner's rule: every voter signs in by email. A person is published only if their own email address took a step on the record; steps of the team do not count
+ *  (records approved before this rule, by a manual add, have none). */
+async function signedInCheck(env: Env, societyId: string): Promise<void> {
+  const rs = await env.DB.prepare("SELECT v.unit FROM voters v WHERE v.society_id = ? AND v.status <> 'removed' AND (v.status = 'approved' OR v.approved_json IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM voter_events e WHERE e.society_id = v.society_id AND e.voter_id = v.id AND e.actor_role = 'voter' AND lower(e.actor_email) = lower(v.email)) ORDER BY v.unit_key")
+    .bind(societyId).all<{ unit: string }>();
+  const n = rs.results.length;
+  if (n) throw new HttpError(409, `${n} ${n === 1 ? "person on the list has" : "people on the list have"} never signed in by email, so the list cannot be published (${rs.results.slice(0, 5).map((x) => pubUnit(x.unit)).join(", ")}${n > 5 ? " and more" : ""}). Remove ${n === 1 ? "that record and add it" : "those records and add them"} again; each person then signs in, sends their details, and you approve them.`, "not_signed_in");
+}
+
 /** Publish the list as it stands now as a provisional DRAFT. It can be published again later; each time replaces what the public sees. */
 export async function publishDraft(ctx: StaffCtx) {
   need(ctx, "publishDraft");
@@ -114,6 +123,7 @@ export async function publishDraft(ctx: StaffCtx) {
   const { roll, report, snaps } = await rollReport(env, society);
   if (!snaps.length) throw new HttpError(409, "No one is on the list yet. Approve at least one record first.", "empty");
   if (snaps.some((s) => !cleanEmail(s.email).ok)) throw new HttpError(409, "Every voter needs an email address before the list is published. Step 5 shows who is missing one.", "email_required");
+  await signedInCheck(env, society.id);
   const id = uid("pub");
   const fp = await pubFingerprint("draft", null, "", society, snaps);
   const stmts = pubStatements(env, society, id, "draft", { eventName: "", eventType: "", cutoffAt: null, fp, by: ctx.email, now: ctx.now, notIncluded: roll.notIncluded }, snaps, report);
@@ -148,12 +158,13 @@ export async function publishFrozen(ctx: StaffCtx, input: FreezeInput) {
   const stuck = (pending?.n ?? 0);
   if (stuck > 0 && !input.ackPending) throw new HttpError(409, `${stuck} record${stuck === 1 ? " is" : "s are"} still waiting, with the voter, or not yet confirmed. They will not be on the frozen list (an earlier approved version stays). Press Yes, freeze anyway to go on.`, "pending");
   if (!snaps.length) throw new HttpError(409, "No one is on the list yet.", "empty");
+  await signedInCheck(env, society.id);
   const gate = await paymentGate(ctx);
   const id = uid("pub");
   const fp = await pubFingerprint("frozen", cutoffAt, eventName.toLowerCase() + "|" + eventType, society, snaps);
   const stmts: D1Stmt[] = [env.DB.prepare("UPDATE societies SET phase = 'frozen', cutoff_at = ? WHERE id = ? AND phase = 'open' AND (SELECT COUNT(*) || ':' || IFNULL(SUM(revision), 0) FROM voters WHERE society_id = ?) = ?").bind(cutoffAt, society.id, society.id, seen), guardChanged(env, "A record changed while the list was being frozen. Nothing was frozen. Please look at Step 5 again and press the button once more.")];
   stmts.push(...pubStatements(env, society, id, "frozen", { eventName, eventType, cutoffAt, fp, by: ctx.email, now: ctx.now, notIncluded: roll.notIncluded + 0 }, snaps, report));
-  if (gate) stmts.push(env.DB.prepare("UPDATE orders SET used_for_version = ? WHERE id = ? AND status = 'paid' AND used_for_version IS NULL").bind(id, gate), guardChanged(env, "The payment was used at the same moment."));
+  if (gate) stmts.push(...useOrder(env, gate, id));
   const seq = await commit(env, society.id, stmts, "publication.frozen", await staffActor(env, ctx.email, ctx.role),
     { pub: id, event: eventName.slice(0, 80), eventType, cutoffAt, fingerprint: fp, units: report.summary.units, people: snaps.length, voters: report.summary.canVote, weightMilli: report.summary.totalWeightMilli, notIncluded: roll.notIncluded, pendingAcknowledged: stuck, warningsAcknowledged: report.warnings }, ctx.now);
   return { id, auditSeq: seq, fingerprint: fp, fingerprintShort: shortFingerprint(fp), units: report.summary.units, people: snaps.length, voters: report.summary.canVote, cutoffAt, cutoffLocal: msToLocal(cutoffAt, tzOf(society)) };
@@ -164,10 +175,7 @@ async function paymentGate(ctx: StaffCtx): Promise<string | null> {
   if (!ctx.env.PRICE_INR) return null;
   const first = (await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM publications WHERE society_id = ? AND kind = 'frozen'").bind(ctx.society.id).first<{ n: number }>())?.n ?? 0;
   if (first > 0) return null;
-  // Only an order of the kind this site runs in counts: with the central payment service connected, a leftover test order never opens the gate (and the reverse).
-  const o = await ctx.env.DB.prepare("SELECT id FROM orders WHERE society_id = ? AND status = 'paid' AND used_for_version IS NULL AND test = ? LIMIT 1").bind(ctx.society.id, central(ctx.env) ? 0 : 1).first<{ id: string }>();
-  if (!o) throw new HttpError(409, "The first frozen list needs its small fee to be paid first. Nothing has been charged.", "payment_required");
-  return o.id;
+  return paidOrder(ctx, "save_version_1", "The first frozen list needs its small fee to be paid first. Nothing has been charged.");
 }
 
 /** Open the list again for a new round (a changed list, a new meeting). The earlier frozen lists stay exactly as they were. */
