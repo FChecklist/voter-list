@@ -10,7 +10,7 @@
   const KIND = { meeting: "Meeting", election: "Election" };
   async function load(redraw) {
     if (P.loading) return; P.loading = true;
-    try { P.data = await api("GET", A("/proxies")); P.err = null; window.VL.drop("proxy:"); /* fresh rules and events: a fresh form */ } catch (e) { P.err = e.message || "This could not be loaded."; } finally { P.loading = false; }
+    try { P.data = await api("GET", A("/proxies")); P.err = null; window.VL.drop("proxy:"); } /* fresh rules and events: a fresh form */ catch (e) { P.err = e.message || "This could not be loaded."; } finally { P.loading = false; }
     redraw("proxy");
   }
 

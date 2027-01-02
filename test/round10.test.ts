@@ -3,7 +3,7 @@
 // only reasons that follow from the role), it is in the signed trail with who and when, and a Host cannot change a reason the Organizer gave.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { enrolVoter, makeHarness, newList, waiting, type Jar } from "./harness";
+import { confirmAndApprove, enrolVoter, makeHarness, newList, waiting, type Jar } from "./harness";
 
 async function society() {
   const h = await makeHarness(); const { jar, sid, slug } = await newList(h);
@@ -19,7 +19,10 @@ async function society() {
 type S = Awaited<ReturnType<typeof society>>;
 const choose = (s: S, jar: Jar, unit: string, voterId: string, body: Record<string, unknown>) => s.h.call("POST", `/api/lists/${s.sid}/units/choose`, { unit, voterId, ...body }, jar);
 const checks = async (s: S, jar: Jar, q = "") => (await s.h.call("GET", `/api/lists/${s.sid}/checks${q}`, undefined, jar)).json;
-const approveAll = (h: S["h"]) => h.raw.query("UPDATE voters SET status = 'approved', confirmed_at = 1, submitted_at = 1, decided_at = 1, decided_by = 'check@sample.example' WHERE status = 'invited'").run(); // as if each invited person had confirmed and the team had approved
+const approveAll = (h: S["h"]) => { // as if each invited person had signed in, confirmed and been approved by the team
+  h.raw.query("INSERT INTO voter_events (society_id, voter_id, ts, actor_email, actor_role, kind) SELECT society_id, id, 1, email, 'voter', 'confirmed' FROM voters WHERE status = 'invited'").run();
+  h.raw.query("UPDATE voters SET status = 'approved', confirmed_at = 1, submitted_at = 1, decided_at = 1, decided_by = 'check@sample.example' WHERE status = 'invited'").run();
+};
 const COOWNER = "Co-owner - not allowed to vote. Only the Owner / 1st name may vote";
 
 describe("reasons for 'not allowed to vote'", () => {
@@ -79,6 +82,7 @@ describe("reasons for 'not allowed to vote'", () => {
     await choose(s, s.jar, "C-1", s.olga, { authorized: true });
     await choose(s, s.jar, "C-1", s.ravi, { authorized: false, reason: "coowner" });
     await s.h.call("POST", `/api/lists/${s.sid}/records`, { unit: "C-3", name: "Dev Dues", capacity: "Owner", mobile: "9000000124", email: "dev@sample.example", agreed: true }, s.jar);
+    confirmAndApprove(s.h);
     const dev = (s.h.raw.query("SELECT id FROM voters WHERE email = 'dev@sample.example'").get() as { id: string }).id;
     await choose(s, s.jar, "C-3", dev, { authorized: false, reason: "dues" });
     await choose(s, s.jar, "C-2", s.tara, { authorized: false, reason: "other", note: "Disputed membership" });

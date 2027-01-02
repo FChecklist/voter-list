@@ -75,7 +75,7 @@
   async function reload(msg) { S.R = {}; announce(msg || ""); await loadList(); window.VL.focusStep(S.open); }
   // True (and says so, gently) when a change is still being saved: the caller then sends nothing and leaves what was typed as it is.
   const holding = () => { if (S.writing > 0 || inflight > 0) { announce(WAIT, true); return true; } return false; };
-  async function signOut() { if (S.writing) { announce("Please wait until the change is saved, then sign out.", true); return; } try { await api("POST", "/api/auth/logout", {}); } catch { /* already out */ } resetList(); S.me = null; S.sid = null; S.mid = null; S.d = null; drawSignIn(); }
+  async function signOut() { if (S.writing) { announce("Please wait until the change is saved, then sign out.", true); return; } try { await api("POST", "/api/auth/logout", {}); } catch { /* already out */ } resetList(); S.me = null; S.sid = null; S.mid = null; S.d = null; S.email = ""; S.codeSent = false; drawSignIn(); }
   // The change was saved but the page could not be refreshed: say so, offer a reload, and draw no form that could send it a second time.
   function drawSaved(msg, e) {
     S.drafts = {}; S.ask = null; S.drawn = "";
@@ -302,7 +302,7 @@
     if (!moved.length && !S.motions.length) kids.push(el("p", { class: "muted" }, "No motion has been moved."));
     // Where voting is secret and by the emailed link, a motion moved here can never get a result, and a meeting with such a motion cannot be closed. So none is offered.
     if (!S.typedCounts) {
-      kids.push(el("p", { class: "note", id: "secret-only" }, "Voting is secret, by the link emailed to each voter who is marked present. The items marked for decision are voted on there, so no motion is moved on this page. The result shows on the secret voting page. It is not yet copied into the minutes."),
+      kids.push(el("p", { class: "note", id: "secret-only" }, "Voting is secret, by the link emailed to each voter who is marked present. The items marked for decision are voted on there, so no motion is moved on this page. The result shows on the secret voting page."),
         el("p", {}, el("a", { class: "btn brass", id: "secret-vote-link", href: `/poll/#list=${S.sid}&kind=meeting&ref=${S.mid}` }, "Open secret voting")));
     } else if (d.meeting.status === "open" && canRun()) kids.push(moveForm());
     else if (d.meeting.status !== "open") kids.push(none("Motions can be moved while the meeting is open."));

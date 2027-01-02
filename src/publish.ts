@@ -105,6 +105,15 @@ const pubView = (p: PubRow, tz: Tz) => ({
   totalWeightMilli: p.total_weight_milli, notIncluded: p.not_included, fingerprint: p.fingerprint, fingerprintShort: shortFingerprint(p.fingerprint), publishedAt: p.published_at, auditSeq: p.audit_seq,
 });
 
+/** Owner's rule: every voter signs in by email. A person is published only if their own email address took a step on the record; steps of the team do not count
+ *  (records approved before this rule, by a manual add, have none). */
+async function signedInCheck(env: Env, societyId: string): Promise<void> {
+  const rs = await env.DB.prepare("SELECT v.unit FROM voters v WHERE v.society_id = ? AND v.status <> 'removed' AND (v.status = 'approved' OR v.approved_json IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM voter_events e WHERE e.society_id = v.society_id AND e.voter_id = v.id AND e.actor_role = 'voter' AND lower(e.actor_email) = lower(v.email)) ORDER BY v.unit_key")
+    .bind(societyId).all<{ unit: string }>();
+  const n = rs.results.length;
+  if (n) throw new HttpError(409, `${n} ${n === 1 ? "person on the list has" : "people on the list have"} never signed in by email, so the list cannot be published (${rs.results.slice(0, 5).map((x) => pubUnit(x.unit)).join(", ")}${n > 5 ? " and more" : ""}). Remove ${n === 1 ? "that record and add it" : "those records and add them"} again; each person then signs in, sends their details, and you approve them.`, "not_signed_in");
+}
+
 /** Publish the list as it stands now as a provisional DRAFT. It can be published again later; each time replaces what the public sees. */
 export async function publishDraft(ctx: StaffCtx) {
   need(ctx, "publishDraft");
@@ -114,6 +123,7 @@ export async function publishDraft(ctx: StaffCtx) {
   const { roll, report, snaps } = await rollReport(env, society);
   if (!snaps.length) throw new HttpError(409, "No one is on the list yet. Approve at least one record first.", "empty");
   if (snaps.some((s) => !cleanEmail(s.email).ok)) throw new HttpError(409, "Every voter needs an email address before the list is published. Step 5 shows who is missing one.", "email_required");
+  await signedInCheck(env, society.id);
   const id = uid("pub");
   const fp = await pubFingerprint("draft", null, "", society, snaps);
   const stmts = pubStatements(env, society, id, "draft", { eventName: "", eventType: "", cutoffAt: null, fp, by: ctx.email, now: ctx.now, notIncluded: roll.notIncluded }, snaps, report);
@@ -148,6 +158,7 @@ export async function publishFrozen(ctx: StaffCtx, input: FreezeInput) {
   const stuck = (pending?.n ?? 0);
   if (stuck > 0 && !input.ackPending) throw new HttpError(409, `${stuck} record${stuck === 1 ? " is" : "s are"} still waiting, with the voter, or not yet confirmed. They will not be on the frozen list (an earlier approved version stays). Press Yes, freeze anyway to go on.`, "pending");
   if (!snaps.length) throw new HttpError(409, "No one is on the list yet.", "empty");
+  await signedInCheck(env, society.id);
   const gate = await paymentGate(ctx);
   const id = uid("pub");
   const fp = await pubFingerprint("frozen", cutoffAt, eventName.toLowerCase() + "|" + eventType, society, snaps);
