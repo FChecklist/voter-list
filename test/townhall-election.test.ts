@@ -1,4 +1,5 @@
 // TOWNHALL, the owner's voting process (29 Dec 2026): an election voted by the emailed link, one vote per flat, published by the software.
+import { confirmAndApprove } from "./harness";
 import { describe, expect, test } from "bun:test";
 import { at, asMember, base, cand, draft, emailOf, staffUrl, toFinal, voterUrl, type World } from "./elections-world";
 
@@ -36,6 +37,7 @@ describe("an election by the emailed link", () => {
     w.h.raw.query("UPDATE att_sessions SET status = 'open'").run();
     need(await w.h.call("POST", `/api/lists/${w.sid}/reopen`, { reason: "A new owner", confirm: "REOPEN" }, w.jar), 200);
     need(await w.h.call("POST", `/api/lists/${w.sid}/records`, { unit: "B-9", name: "Late Owner", mobile: "9000000999", capacity: "Owner", email: "late@sample.example" }, w.jar), 201);
+    confirmAndApprove(w.h); // the added person signs in, confirms and is approved
     need(await w.h.call("POST", `/api/lists/${w.sid}/publish/frozen`, { eventName: "Committee election", eventType: "election", confirm: "FREEZE", closeNow: true, ackWarnings: true, ackPending: true }, w.jar), 201);
     const r = need(await add({ email: "late@sample.example" }), 201);
     expect(r.mailed).toBe(true); expect(r.homes.map((h: any) => h.unit)).toContain("B-9");

@@ -66,6 +66,19 @@
   const DOC_LABELS = { "Sale Deed or Share Certificate": "Deed or title", "Allotment or Possession Letter": "Closing statement", "Rent Agreement": "Lease", "Registration Paper": "Recorded document", "Society ID": "HOA welcome letter" };
   VL.docLabel = (t) => (Object.prototype.hasOwnProperty.call(DOC_LABELS, t) ? DOC_LABELS[t] : t);
   // The time zone of this browser (an IANA name such as America/Chicago), sent when a list is made so that daylight saving is right on every date. Nothing is sent if the browser does not say.
+  // TH-05: keep what is typed (this tab only, never sent anywhere) until it is saved, so a refresh or a redraw does not lose it. Fields are found by id, radios by name.
+  VL.keep = function keep(root, name) {
+    const key = "vl-draft:" + location.pathname + ":" + name;
+    const fields = () => [root, ...root.querySelectorAll("input,select,textarea")].filter((n) => n.matches("input,select,textarea") && n.type !== "file" && n.type !== "checkbox");
+    const k = (n) => (n.type === "radio" ? n.name : n.id);
+    let saved = {};
+    try { saved = JSON.parse(sessionStorage.getItem(key) || "{}"); } catch { /* storage blocked: typing still works */ }
+    for (const n of fields()) { const v = saved[k(n)]; if (v === undefined) continue; if (n.type === "radio") { n.checked = n.value === v; if (n.checked) n.dispatchEvent(new Event("change")); } else n.value = v; }
+    const save = () => { const o = {}; for (const n of fields()) if (k(n) && (n.type !== "radio" || n.checked)) o[k(n)] = n.value; try { sessionStorage.setItem(key, JSON.stringify(o)); } catch { /* storage blocked */ } };
+    root.addEventListener("input", save); root.addEventListener("change", save);
+    return { saved, clear: () => { try { sessionStorage.removeItem(key); } catch { /* storage blocked */ } } };
+  };
+  VL.forgetDrafts = () => { try { Object.keys(sessionStorage).filter((x) => x.startsWith("vl-draft:")).forEach((x) => sessionStorage.removeItem(x)); } catch { /* storage blocked */ } };
   VL.browserZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch (e) { return undefined; } };
   // A day ("2026-12-05", no time, no zone: it is a calendar day and is never shifted) as a US reader writes it: Dec 5, 2026. The day is not padded with a zero.
   VL.fmtDay = (iso) => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(iso || ""); return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString("en-US", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" }) : (iso || ""); };

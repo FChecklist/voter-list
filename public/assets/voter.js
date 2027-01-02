@@ -46,7 +46,7 @@
     if (i.cutoffLocal) return el("p", { class: "note" }, "Enrollment and changes are open until ", el("b", {}, window.VL.localTime(i.cutoffLocal)), ".");
     return null;
   }
-  async function signOut() { try { await api("POST", A("/logout"), {}); } catch { /* already out */ } if (window.VLP) window.VLP.reset(); S.me = null; S.codeSent = false; S.open = null; draw(); }
+  async function signOut() { window.VL.forgetDrafts(); try { await api("POST", A("/logout"), {}); } catch { /* already out */ } if (window.VLP) window.VLP.reset(); S.me = null; S.codeSent = false; S.open = null; draw(); }
 
   // ------------------------------------------------------------------------------------------------ the seven steps
   function buildSteps() {
@@ -107,15 +107,17 @@
     const lockUnit = r && r.status === "approved";
     if (lockUnit) unit.disabled = true;
     const btn = el("button", { class: "btn brass big", type: "submit" }, opts.cta);
-    return el("form", { on: { submit: async (e) => {
+    const form = el("form", { on: { submit: async (e) => {
       e.preventDefault(); err.clear();
-      await window.VL.busy(btn, async () => { btn.textContent = "Saving…"; try { await opts.save({ unit: unit.value, name: name.value, mobile: mobile.value, capacity: chosen, proxyFor: chosen === "Proxy" ? proxy.value : "" }); } catch (x) { err.show(x.message); } });
+      await window.VL.busy(btn, async () => { btn.textContent = "Saving…"; try { await opts.save({ unit: unit.value, name: name.value, mobile: mobile.value, capacity: chosen, proxyFor: chosen === "Proxy" ? proxy.value : "" }); keep.clear(); } catch (x) { err.show(x.message); } });
     } } },
     el("fieldset", { style: "border:0;padding:0;margin:0" }, el("legend", { class: "big", style: "font-weight:600" }, "I am the"), el("div", { class: "choices" }, radios)),
     proxyRow,
     el("div", { class: "fieldrow" }, el("div", {}, el("label", { for: "un" }, "Unit or house number"), unit, lockUnit ? el("p", { class: "tiny muted" }, "The unit cannot be changed once approved. Please ask the list team.") : null), el("div", {}, el("label", { for: "nm" }, "Full name, as in the deed or association record"), name)),
     el("div", { class: "fieldrow" }, el("div", {}, el("label", { for: "mb" }, "Mobile number"), mobile), el("div", {}, el("label", {}, "Email address"), el("p", { class: "mono", style: "margin:8px 0" }, S.me.email))),
     err, el("div", { class: "row" }, btn));
+    const keep = window.VL.keep(form, "record:" + S.me.email + ":" + (r ? r.id : "new")); // TH-05
+    return form;
   }
 
   // ---- step 2

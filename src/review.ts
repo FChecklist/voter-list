@@ -207,15 +207,16 @@ export async function addRecord(ctx: StaffCtx, input: StaffPatch & { email?: str
   const { unit, unitKey: uk, owned } = checkOwned(ctx.society, input);
   const ex = await ctx.env.DB.prepare("SELECT * FROM voters WHERE society_id = ? AND unit_key = ? AND email = ?").bind(ctx.society.id, uk, em.value).first<VoterRow>();
   if (ex && ex.status !== "removed") throw new HttpError(409, "That voter already has a record for this home.", "exists");
-  const a = { status: "approved" as const, decided_by: ctx.email, decided_at: ctx.now, confirmed_at: ctx.now, submitted_at: ctx.now };
+  // Owner's rule: every voter signs in by email. A person added by the team is only invited; they confirm for themselves, then the team approves.
+  const a = { status: "invited" as const, decided_by: null, decided_at: null, confirmed_at: null, submitted_at: null };
   let stmts: D1Stmt[]; let id: string;
   if (ex) { id = ex.id; stmts = mutation(ctx.env, ctx.now, ex, { unit, unit_key: uk, name: owned.name, capacity: owned.capacity, mobile: owned.mobile, proxy_for: owned.proxyFor, reason: "", approved_json: null, ...a }, { kind: "added", actorEmail: ctx.email, actorRole: actorRole(ctx) }).stmts; }
   else {
     id = uid("vtr");
     const row = { unit, unit_key: uk, name: owned.name, capacity: owned.capacity, mobile: owned.mobile, proxy_for: owned.proxyFor, is_voter: null, weight_milli: null, can_attend: 1, can_vote: 1, dues_paid_on: null, reason: "", approved_json: null, ...a } as Pick<VoterRow, (typeof MUT)[number]>;
     stmts = [
-      ctx.env.DB.prepare("INSERT INTO voters (id, society_id, unit, unit_key, name, capacity, mobile, email, proxy_for, status, source, revision, confirmed_at, submitted_at, decided_by, decided_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', 'host', 1, ?, ?, ?, ?, ?, ?)").bind(id, ctx.society.id, unit, uk, owned.name, owned.capacity, owned.mobile, em.value, owned.proxyFor, ctx.now, ctx.now, ctx.email, ctx.now, ctx.now, ctx.now),
-      ctx.env.DB.prepare("INSERT INTO voter_events (society_id, voter_id, ts, actor_email, actor_role, kind, to_status, after_json, after_rev) VALUES (?, ?, ?, ?, ?, 'added', 'approved', ?, 1)").bind(ctx.society.id, id, ctx.now, ctx.email, actorRole(ctx), snapshot(row)),
+      ctx.env.DB.prepare("INSERT INTO voters (id, society_id, unit, unit_key, name, capacity, mobile, email, proxy_for, status, source, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'invited', 'host', 1, ?, ?)").bind(id, ctx.society.id, unit, uk, owned.name, owned.capacity, owned.mobile, em.value, owned.proxyFor, ctx.now, ctx.now),
+      ctx.env.DB.prepare("INSERT INTO voter_events (society_id, voter_id, ts, actor_email, actor_role, kind, to_status, after_json, after_rev) VALUES (?, ?, ?, ?, ?, 'added', 'invited', ?, 1)").bind(ctx.society.id, id, ctx.now, ctx.email, actorRole(ctx), snapshot(row)),
     ];
   }
   try { await commit(ctx.env, ctx.society.id, stmts, "record.added", await staffActor(ctx.env, ctx.email, ctx.role), { unit: pubUnit(unit), capacity: owned.capacity ?? "" }, ctx.now); }

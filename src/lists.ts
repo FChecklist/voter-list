@@ -37,7 +37,6 @@ export function localToMs(local: string, tz: Tz): number | null {
 }
 export const msToLocal = msToLocalTz;
 
-const REG_MSG = "Please type the registration number / ID of the association.";
 function validate(i: Partial<ListInput>, creating: boolean, now: number, tz: Tz, country?: string | null) {
   const out: Record<string, string | number | null> = {};
   if (i.name !== undefined || creating) { const n = squeeze(i.name ?? ""); if (n.length < 2 || n.length > 120) throw new HttpError(400, "Please type the name of the association (2 to 120 letters)."); if (/https?:|www\.|@|\w\.[a-z]{2,}\/|[a-z0-9-]+\.(com|in|org|net|co|io|xyz|info|me|app|link)\b/i.test(n)) throw new HttpError(400, "Please type only the name of the association, without web addresses or email addresses."); out.name = n; }
@@ -49,7 +48,7 @@ function validate(i: Partial<ListInput>, creating: boolean, now: number, tz: Tz,
   else if (i.tzOffsetMin !== undefined) { out.tz_name = null; }
   if (i.tzOffsetMin !== undefined && i.tzName === undefined) { if (!Number.isInteger(i.tzOffsetMin) || i.tzOffsetMin < -720 || i.tzOffsetMin > 840) throw new HttpError(400, "That time zone is not valid.", "bad_tz"); out.tz_offset_min = i.tzOffsetMin; }
   if (i.state !== undefined) out.state = squeeze(i.state).slice(0, 60);
-  if (i.regNo !== undefined || creating) { const rn = squeeze(i.regNo ?? ""); if (!rn) throw new HttpError(400, REG_MSG, "reg_no"); if (rn.length > 40) throw new HttpError(400, "The registration number / ID can have at most 40 characters.", "reg_no"); out.reg_no = rn; }
+  if (i.regNo !== undefined || creating) { const rn = squeeze(i.regNo ?? ""); if (rn.length > 40) throw new HttpError(400, "The registration number / ID can have at most 40 characters.", "reg_no"); out.reg_no = rn; }
   if (i.regOffice !== undefined) out.reg_office = squeeze(i.regOffice).slice(0, 120);
   if (i.byeLawsNote !== undefined) out.bye_laws_note = squeeze(i.byeLawsNote).slice(0, 500);
   if (i.ruleClause !== undefined) out.rule_clause = squeeze(i.ruleClause).slice(0, 300);
@@ -108,8 +107,6 @@ export async function updateList(ctx: StaffCtx, input: Partial<ListInput> & { cl
   if (typeof input.cutoff === "string" && s.cutoff_at !== null && input.cutoff === msToLocal(s.cutoff_at, sentTz)) input = { ...input, cutoff: undefined };
   const v = validate(input, false, ctx.now, tzOf(s), s.country);
   // a list made before the registration number was mandatory can still be closed; any other change needs the number
-  const onlyClosing = !!input.closeNow && Object.entries(input).every(([k, val]) => k === "closeNow" || k === "tzOffsetMin" || k === "tzName" || val === undefined);
-  if (!onlyClosing && !String(v.reg_no ?? s.reg_no ?? "").trim()) throw new HttpError(400, REG_MSG, "reg_no");
   if (input.closeNow) v.cutoff_at = ctx.now;
   const keys = Object.keys(v);
   if (!keys.length) return s;
