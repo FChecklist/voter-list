@@ -12,7 +12,7 @@ import { noContactDetails, msToLocal } from "./lists";
 import { inForce as proxiesInForce } from "./proxies";
 import { buildRoll, enrolOpen, need, seesFull, settingsOf, type RollLine, type SocietyRow, type StaffCtx } from "./store";
 import { fmtMilli } from "./checks";
-import { central } from "./orders";
+import { paidOrder, useOrder } from "./orders";
 import { registerCsv, registerPdf, type RegisterLine, type RegisterMeta } from "./register";
 import { capLabel, cleanEmail, formatPhone, squeeze, unitKey } from "./text";
 import { canonical } from "./vendor/canonical";
@@ -164,7 +164,7 @@ export async function publishFrozen(ctx: StaffCtx, input: FreezeInput) {
   const fp = await pubFingerprint("frozen", cutoffAt, eventName.toLowerCase() + "|" + eventType, society, snaps);
   const stmts: D1Stmt[] = [env.DB.prepare("UPDATE societies SET phase = 'frozen', cutoff_at = ? WHERE id = ? AND phase = 'open' AND (SELECT COUNT(*) || ':' || IFNULL(SUM(revision), 0) FROM voters WHERE society_id = ?) = ?").bind(cutoffAt, society.id, society.id, seen), guardChanged(env, "A record changed while the list was being frozen. Nothing was frozen. Please look at Step 5 again and press the button once more.")];
   stmts.push(...pubStatements(env, society, id, "frozen", { eventName, eventType, cutoffAt, fp, by: ctx.email, now: ctx.now, notIncluded: roll.notIncluded + 0 }, snaps, report));
-  if (gate) stmts.push(env.DB.prepare("UPDATE orders SET used_for_version = ? WHERE id = ? AND status = 'paid' AND used_for_version IS NULL").bind(id, gate), guardChanged(env, "The payment was used at the same moment."));
+  if (gate) stmts.push(...useOrder(env, gate, id));
   const seq = await commit(env, society.id, stmts, "publication.frozen", await staffActor(env, ctx.email, ctx.role),
     { pub: id, event: eventName.slice(0, 80), eventType, cutoffAt, fingerprint: fp, units: report.summary.units, people: snaps.length, voters: report.summary.canVote, weightMilli: report.summary.totalWeightMilli, notIncluded: roll.notIncluded, pendingAcknowledged: stuck, warningsAcknowledged: report.warnings }, ctx.now);
   return { id, auditSeq: seq, fingerprint: fp, fingerprintShort: shortFingerprint(fp), units: report.summary.units, people: snaps.length, voters: report.summary.canVote, cutoffAt, cutoffLocal: msToLocal(cutoffAt, tzOf(society)) };
@@ -175,10 +175,7 @@ async function paymentGate(ctx: StaffCtx): Promise<string | null> {
   if (!ctx.env.PRICE_INR) return null;
   const first = (await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM publications WHERE society_id = ? AND kind = 'frozen'").bind(ctx.society.id).first<{ n: number }>())?.n ?? 0;
   if (first > 0) return null;
-  // Only an order of the kind this site runs in counts: with the central payment service connected, a leftover test order never opens the gate (and the reverse).
-  const o = await ctx.env.DB.prepare("SELECT id FROM orders WHERE society_id = ? AND status = 'paid' AND used_for_version IS NULL AND test = ? LIMIT 1").bind(ctx.society.id, central(ctx.env) ? 0 : 1).first<{ id: string }>();
-  if (!o) throw new HttpError(409, "The first frozen list needs its small fee to be paid first. Nothing has been charged.", "payment_required");
-  return o.id;
+  return paidOrder(ctx, "save_version_1", "The first frozen list needs its small fee to be paid first. Nothing has been charged.");
 }
 
 /** Open the list again for a new round (a changed list, a new meeting). The earlier frozen lists stay exactly as they were. */
