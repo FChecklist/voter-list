@@ -194,7 +194,7 @@
     };
     const paste = window.VL.keep(ta, "upload:" + S.sid);
     return el("details", { style: "margin-top:12px", open: !!ta.value }, el("summary", { class: "big", style: "cursor:pointer" }, "Already have a list? Upload it (optional)"),
-      el("p", { class: "small muted" }, "People you upload are invited, not yet approved. Each one can sign in, check their details and confirm, or the Organizer can approve them all in Step 4. ", el("a", { href: "/api/template.xlsx" }, "Excel template"), " · ", el("a", { href: "/api/template.csv" }, "CSV template")),
+      el("p", { class: "small muted" }, "People you upload are invited, not approved. Each one signs in, checks their details and confirms. ", el("a", { href: "/api/template.xlsx" }, "Excel template"), " · ", el("a", { href: "/api/template.csv" }, "CSV template")),
       el("label", { for: "uf" }, "A CSV or Excel file"), file, ta, err, el("div", { class: "row" }, el("button", { class: "btn", type: "button", on: { click: () => send(true) } }, "Preview what will happen")), out);
   }
 

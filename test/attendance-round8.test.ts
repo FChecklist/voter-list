@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { pseudonym } from "../src/audit";
 import * as attendance from "../src/attendance";
 import { getSociety } from "../src/store";
-import { enrolVoter, makeHarness, newList, waiting, type Harness, type Jar } from "./harness";
+import { confirmAndApprove, enrolVoter, makeHarness, newList, waiting, type Harness, type Jar } from "./harness";
 import { read } from "./scan";
 
 const START = Date.UTC(2026, 11, 5, 12, 30); // 2026-12-05T18:00 in India
@@ -86,6 +86,7 @@ describe("2. an email address is one person however it is typed", () => {
     const add = (unit: string, email: string, name: string) => h.call("POST", `/api/lists/${s.sid}/records`, { unit, name, capacity: "Owner", mobile: "9000000" + String(300 + unit.charCodeAt(0)), email, agreed: true }, s.jar);
     expect((await add("C-3", "  Family+Tag@Sample.Example ", "Chitra Family")).status).toBe(201);
     expect((await add("D-4", "mailto:FAMILY+TAG@SAMPLE.EXAMPLE,", "Dev Family")).status).toBe(201);
+    confirmAndApprove(h);
     const idOf = (unit: string) => (h.raw.query("SELECT id FROM voters WHERE unit = ?").get(unit) as { id: string }).id;
     const society = (await getSociety(h.env, s.sid))!;
     return { h, ...s, society, c3: idOf("C-3"), d4: idOf("D-4"), a1: idOf("A-1") };

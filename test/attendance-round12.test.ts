@@ -11,7 +11,7 @@ describe("1. adding a person has no tick box and no consent flag", () => {
     const h = await makeHarness(); const { jar, sid, email } = await newList(h);
     const r = await h.call("POST", `/api/lists/${sid}/records`, body(1), jar);
     expect(r.status).toBe(201);
-    expect(q(h, "SELECT status, source, decided_by FROM voters WHERE id = ?", r.json.id)).toEqual({ status: "approved", source: "host", decided_by: email });
+    expect(q(h, "SELECT status, source, decided_by FROM voters WHERE id = ?", r.json.id)).toEqual({ status: "invited", source: "host", decided_by: null });
     const row = q(h, "SELECT entry_json FROM audit_entries WHERE type = 'record.added' AND society_id = ?", sid);
     const entry = JSON.parse(row.entry_json);
     expect(JSON.stringify(entry)).not.toMatch(/agreed/i);
@@ -23,12 +23,12 @@ describe("1. adding a person has no tick box and no consent flag", () => {
     for (const [n, agreed] of [[2, true], [3, false]] as const) {
       const r = await h.call("POST", `/api/lists/${sid}/records`, { ...body(n), agreed }, jar);
       expect(r.status).toBe(201);
-      expect(q(h, "SELECT COUNT(*) AS n FROM voters WHERE id = ? AND status = 'approved'", r.json.id)).toEqual({ n: 1 });
+      expect(q(h, "SELECT COUNT(*) AS n FROM voters WHERE id = ? AND status = 'invited'", r.json.id)).toEqual({ n: 1 });
     }
   });
   test("the dialog has a plain notice with the Terms link, no checkbox field, and no need_agreed code is left", () => {
     const js = read("public/assets/organizer-work.js");
-    expect(js).toContain("The person will see this record when they sign in with this email address, under the ");
+    expect(js).toContain("Each one signs in with this email address, checks the details and sends them; then you can approve. This is under the ");
     expect(js).toContain('href: "/terms/"');
     expect(js).not.toContain('name: "agreed"');
     expect(read("src/review.ts")).not.toContain("need_agreed");
