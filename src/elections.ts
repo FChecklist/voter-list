@@ -16,6 +16,7 @@ import { canonical } from "./vendor/canonical";
 import type { PollRow } from "./polls";
 import { randomHex, sha256Hex } from "./vendor/crypto";
 import { maskEmail } from "./vendor/masking";
+import { paidOrder, useOrder } from "./orders";
 
 export const MODES = ["in_person", "online", "offline", "mixed"] as const;
 export type ElMode = (typeof MODES)[number];
@@ -288,7 +289,8 @@ export async function createElection(ctx: StaffCtx, input: ElectionInput) {
   const p = await parseDraft(ctx, input, null);
   const id = uid("elc"), by = await pseudonym(ctx.env, ctx.email);
   const cols = { ...p.cols, id, society_id: ctx.society.id, seal_salt: randomHex(16), created_by: by, created_at: ctx.now } as Record<string, string | number | null>;
-  const stmts: D1Stmt[] = [ctx.env.DB.prepare(`INSERT INTO el_elections (${Object.keys(cols).join(", ")}) VALUES (${Object.keys(cols).map(() => "?").join(", ")})`).bind(...Object.values(cols)), ...draftStatements(ctx, id, p)];
+  const paid = await paidOrder(ctx, "election", "Each election needs its fee to be paid first. Nothing has been charged.");
+  const stmts: D1Stmt[] = [ctx.env.DB.prepare(`INSERT INTO el_elections (${Object.keys(cols).join(", ")}) VALUES (${Object.keys(cols).map(() => "?").join(", ")})`).bind(...Object.values(cols)), ...draftStatements(ctx, id, p), ...(paid ? useOrder(ctx.env, paid, id) : [])];
   stmts.push(eventStmt(ctx.env, ctx.society.id, id, ctx.now, "election.created", "organizer", "The election was set up as a draft."));
   const seq = await commit(ctx.env, ctx.society.id, stmts, "election.created", await staffActor(ctx.env, ctx.email, ctx.role), { election: id, posts: p.posts?.length ?? 0 }, ctx.now);
   return { election: await staffView(ctx, id), audit: seq };
