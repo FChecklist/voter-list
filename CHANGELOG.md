@@ -2,6 +2,10 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.28.0 - 2027-01-02 (PRs 54, 58, 63)
+
+Change ID CHG-TOWNHALL-20270102-PAY. Database migration 0036. Every fee stays off until its rupee price is set. The "Unreleased" entries of 2 Jan below are in this release or in 0.27.8.
+
 ## Unreleased - 2 Jan 2027 (payment: pay window and decided prices; not deployed)
 - Organizer pages open the payment window of IT Services when a fee is due, check the payment, then finish the step.
 - Three charges: first frozen list, each meeting, each election. Rupees in India, US dollars elsewhere. Each is off until its price is set.

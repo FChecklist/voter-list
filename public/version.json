@@ -1,10 +1,12 @@
 {
   "product": "voter-list",
-  "version": "0.27.7",
-  "releasedAt": "2026-12-29",
-  "releasedAtIST": "2026-12-29 IST",
-  "commit": "7aeeb01",
+  "version": "0.28.0",
+  "releasedAt": "2027-01-02",
+  "releasedAtIST": "2027-01-02 IST",
+  "commit": "87ecd07",
   "changes": [
+    {"version":"0.28.0","commit":"87ecd07","releasedAt":"2027-01-02","notes":"Back and Next on the steps keep what was typed; pay window for the three fees (each fee stays off until its price is set)."},
+    {"version":"0.27.8","commit":"b7f706f","releasedAt":"2027-01-02","notes":"Every voter signs in by e-mail before approval or publication; the team no longer approves a person who has sent nothing; large phone photos are shrunk; the activity file shows local time; typed details are kept until sent; registration number is optional."},
     {
       "version": "0.27.7",
       "commit": "7aeeb01",
