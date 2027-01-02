@@ -36,7 +36,7 @@
     S.sid2 = id;
     try { S.detail = await api("GET", base() + "/" + id + "?find=" + encodeURIComponent(S.find)); } catch (e) { S.sid2 = null; S.detail = null; if (!quiet) fail(e); }
   }
-  async function signOut() { try { await api("POST", "/api/auth/logout", {}); } catch { /* already out */ } S.me = null; S.sid = null; S.sid2 = null; S.detail = null; drawSignIn(); }
+  async function signOut() { try { await api("POST", "/api/auth/logout", {}); } catch { /* already out */ } S.me = null; S.sid = null; S.sid2 = null; S.detail = null; S.find = ""; S.email = ""; S.codeSent = false; drawSignIn(); }
 
   // ------------------------------------------------------------------------------------------------ sign in
   function drawSignIn() {

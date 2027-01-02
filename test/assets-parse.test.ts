@@ -1,11 +1,10 @@
-// TownHall (TH). A browser script that does not parse stops as a whole, and the page still looks almost right, so every file is parsed here.
-import { describe, expect, test } from "bun:test";
+// Every script of the pages must parse: typecheck does not read public/assets, and a broken file makes a whole step vanish.
+import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const dir = join(import.meta.dir, "..", "public", "assets");
-const files = [...readdirSync(dir), ...readdirSync(join(dir, "lang")).map((f) => "lang/" + f)].filter((f) => f.endsWith(".js"));
+const root = join(import.meta.dir, "..", "public", "assets");
+const scripts = (readdirSync(root, { recursive: true }) as string[]).filter((f) => f.endsWith(".js"));
 
-describe("browser scripts parse", () => {
-  for (const f of files) test(f, () => { expect(() => new Function(readFileSync(join(dir, f), "utf8"))).not.toThrow(); });
-});
+test("there are page scripts to check", () => expect(scripts.length).toBeGreaterThan(10));
+for (const f of scripts) test(`${f} parses`, () => { expect(() => new Function(readFileSync(join(root, f), "utf8"))).not.toThrow(); });

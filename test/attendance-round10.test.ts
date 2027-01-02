@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { purgeStale } from "../src/auth";
-import { enrolVoter, makeHarness, newList, waiting } from "./harness";
+import { confirmAndApprove, enrolVoter, makeHarness, newList, waiting } from "./harness";
 import { read } from "./scan";
 
 const DAY = 86_400_000;
@@ -107,6 +107,7 @@ describe("3. undo of a record that already has an attendance mark", () => {
     const f = await markedList(); const { h } = f;
     const add = await h.call("POST", `/api/lists/${f.sid}/records`, { unit: "C-3", name: "Chitra Sample", capacity: "Owner", mobile: "9000000203", email: "chitra@sample.example", agreed: true }, f.jar);
     expect(add.status).toBe(201);
+    confirmAndApprove(h);
     expect((await h.call("POST", `/api/lists/${f.sid}/attendance/sessions/${f.aid}/mark`, { voterId: add.json.id }, f.jar)).status).toBe(200);
     const acts = (await h.call("GET", `/api/lists/${f.sid}/actions`, undefined, f.jar)).json.actions;
     const key = acts.find((a: any) => a.kind === "added").key;
@@ -137,6 +138,7 @@ describe("3. undo of a record that already has an attendance mark", () => {
   test("the list of actions no longer offers an undo for a record that has a mark", async () => {
     const f = await markedList(); const { h } = f;
     const add = await h.call("POST", `/api/lists/${f.sid}/records`, { unit: "F-6", name: "Farid Sample", capacity: "Owner", mobile: "9000000206", email: "farid@sample.example", agreed: true }, f.jar);
+    confirmAndApprove(h);
     expect((await h.call("POST", `/api/lists/${f.sid}/attendance/sessions/${f.aid}/mark`, { voterId: add.json.id }, f.jar)).status).toBe(200);
     const acts = (await h.call("GET", `/api/lists/${f.sid}/actions`, undefined, f.jar)).json.actions;
     expect(acts.find((a: any) => a.kind === "added").undoable).toBe(false);

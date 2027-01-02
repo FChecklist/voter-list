@@ -27,7 +27,7 @@
       draw();
     } catch (e) { drawFailed(e); }
   }
-  async function signOut() { try { await api("POST", A("/logout"), {}); } catch { /* already out */ } S.me = null; S.codeSent = false; window.VL.drop(); draw(); }
+  async function signOut() { try { await api("POST", A("/logout"), {}); } catch { /* already out */ } S.me = null; S.email = ""; S.codeSent = false; window.VL.drop(); draw(); }
 
   function draw() {
     const signedIn = !!S.me;

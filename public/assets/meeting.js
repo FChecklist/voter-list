@@ -75,7 +75,7 @@
   async function reload(msg) { S.R = {}; announce(msg || ""); await loadList(); window.VL.focusStep(S.open); }
   // True (and says so, gently) when a change is still being saved: the caller then sends nothing and leaves what was typed as it is.
   const holding = () => { if (S.writing > 0 || inflight > 0) { announce(WAIT, true); return true; } return false; };
-  async function signOut() { if (S.writing) { announce("Please wait until the change is saved, then sign out.", true); return; } try { await api("POST", "/api/auth/logout", {}); } catch { /* already out */ } resetList(); S.me = null; S.sid = null; S.mid = null; S.d = null; drawSignIn(); }
+  async function signOut() { if (S.writing) { announce("Please wait until the change is saved, then sign out.", true); return; } try { await api("POST", "/api/auth/logout", {}); } catch { /* already out */ } resetList(); S.me = null; S.sid = null; S.mid = null; S.d = null; S.email = ""; S.codeSent = false; drawSignIn(); }
   // The change was saved but the page could not be refreshed: say so, offer a reload, and draw no form that could send it a second time.
   function drawSaved(msg, e) {
     S.drafts = {}; S.ask = null; S.drawn = "";
