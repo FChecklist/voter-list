@@ -3,7 +3,7 @@
 (function () {
   const { el, api, toast, fail } = window.VL;
   const root = document.getElementById("app");
-  const OR = (window.OR = { S: { me: null, sid: null, ov: null, open: null, codeSent: false, email: "", creating: false }, body: {}, extras: () => [] });
+  const OR = (window.OR = { S: { me: null, sid: null, ov: null, open: null, codeSent: false, email: "", creating: false, cfg: {} }, body: {}, extras: () => [] });
   const S = OR.S;
   const WHATS = { "list.created": "List created", "list.updated": "Settings changed", "list.reopened": "List reopened for a new round", "list.erased": "Personal details erased", "enrolment.closed": "Enrollment closed", "member.signed_in": "A voter signed in", "staff.signed_in": "The team signed in", "record.created": "A voter started a record", "record.confirmed": "A voter sent a record", "record.edited": "A record was changed", "record.resubmitted": "A voter sent a record again", "record.withdrawn": "A voter withdrew a record", "record.added": "A record was added by the team", "record.corrected": "A record was corrected by the team", "record.opened": "A record was opened", "record.approved": "A record was approved", "record.sent_back": "A record was sent back", "records.approved": "Records were approved", "records.sent_back": "Records were sent back", "records.imported": "A list was uploaded", "records.removed": "Records were removed", "records.undone": "An action was undone", "records.weighted": "Vote weights were set", "unit.voter_chosen": "Who votes for a unit was chosen", "unit.voter_choice_undone": "An authorization to vote was taken back", "unit.voter_authorized": "A person was authorized to vote", "unit.voter_unauthorized": "A person's authorization to vote was taken away", "doc.added": "A document was added", "doc.removed": "A document was removed", "doc.opened": "A document was opened", "publication.draft": "Draft list published", "publication.frozen": "Final list frozen", "team.host_added": "A co-organizer was added", "team.host_removed": "A co-organizer was removed", "team.organizer_changed": "The Organizer role was handed over", "export.full": "Full list downloaded", "export.masked": "Masked list downloaded", "order.created": "Order started", "order.test_paid": "Test payment" };
   OR.words = (t) => WHATS[t] || t;
@@ -14,6 +14,7 @@
   async function boot() {
     try { S.me = await api("GET", "/api/me"); } catch (e) { if (e.status !== 401) { fail(e); return; } S.me = null; }
     if (!S.me) { drawSignIn(); return; }
+    try { S.cfg = await api("GET", "/api/config"); } catch { S.cfg = {}; /* the page works without the two extra links */ }
     const want = (location.hash.match(/^#\/(soc_[0-9a-f]+)/) || [])[1];
     S.sid = S.me.lists.some((l) => l.id === want) ? want : S.me.lists[0] ? S.me.lists[0].id : null;
     S.creating = !S.sid;
@@ -89,8 +90,13 @@
     const ov = S.ov, steps = stepsFor();
     const switcher = S.me.lists.length > 1 ? el("div", { class: "row" }, el("label", { for: "sw", class: "tiny" }, "Lists"), el("select", { id: "sw", on: { change: async (e) => { leaveList(); S.sid = e.target.value; location.hash = "#/" + S.sid; S.open = null; await reload(); } } }, S.me.lists.map((l) => el("option", { value: l.id, selected: l.id === S.sid }, l.name)))) : null;
     const newBtn = ov.role === "organizer" || true ? el("button", { class: "btn ghost small", type: "button", on: { click: () => { leaveList(); S.creating = true; S.ov = null; draw(); } } }, "Start another list") : null;
+    // Attendance, Meetings and Elections are pages of their own; without these links they are reached only by typing the address.
+    const products = el("nav", { class: "row", id: "products", "aria-label": "Other pages for this list" },
+      el("a", { class: "btn ghost small", href: "/attendance/#/" + S.sid }, "Attendance"),
+      S.cfg.meetings ? el("a", { class: "btn ghost small", href: "/meeting/#/" + S.sid }, "Meetings") : null,
+      S.cfg.elections ? el("a", { class: "btn ghost small", href: "/election/#/" + S.sid }, "Elections") : null);
     const frozenNote = ov.list.phase === "frozen" ? el("p", { class: "note ok" }, "This list is frozen. Its records are fixed. Step 7 has the final list and the way to reopen it for a new meeting.") : null;
-    const page = el("div", { class: "page" }, el("div", { class: "hero" }, el("h1", {}, ov.list.name), el("p", { class: "muted" }, "You are signed in as ", el("b", {}, roleWord()), ov.masked ? ". Names, mobile numbers and email addresses are masked for you until you open a record." : "."), switcher, el("div", { class: "row" }, newBtn)),
+    const page = el("div", { class: "page" }, el("div", { class: "hero" }, el("h1", {}, ov.list.name), el("p", { class: "muted" }, "You are signed in as ", el("b", {}, roleWord()), ov.masked ? ". Names, mobile numbers and email addresses are masked for you until you open a record." : "."), switcher, el("div", { class: "row" }, newBtn), products),
       frozenNote, window.VL.stepbar(steps, OR.go), window.VL.stepcards(steps, OR.go), ...OR.extras());
     root.replaceChildren(page);
     if (focusKey) window.VL.focusStep(focusKey);
