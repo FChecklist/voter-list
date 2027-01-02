@@ -5,7 +5,7 @@ import { pseudonym } from "../src/audit";
 import * as attendance from "../src/attendance";
 import { ERR } from "../src/error-messages";
 import { getSociety } from "../src/store";
-import { enrolVoter, makeHarness, newList, waiting } from "./harness";
+import { confirmAndApprove, enrolVoter, makeHarness, newList, waiting } from "./harness";
 import { filesUnder, read } from "./scan";
 
 const START = Date.UTC(2026, 11, 5, 12, 30);
@@ -18,6 +18,7 @@ async function family() {
   const aid = (await h.call("POST", `/api/lists/${sid}/attendance/sessions`, { title: "Annual meeting", startsAt: "2026-12-05T18:00", place: "Hall", mode: "online" }, jar)).json.session.id as string;
   const add = (unit: string, name: string, n: number) => h.call("POST", `/api/lists/${sid}/records`, { unit, name, capacity: "Owner", mobile: "90000004" + n + "0", email: "family@sample.example" }, jar);
   expect((await add("C-3", "Chitra Family", 1)).status).toBe(201); expect((await add("D-4", "Dev Family", 2)).status).toBe(201);
+  confirmAndApprove(h);
   const idOf = (unit: string) => (h.raw.query("SELECT id FROM voters WHERE unit = ?").get(unit) as { id: string }).id;
   return { h, aid, society: (await getSociety(h.env, sid))!, c3: idOf("C-3"), d4: idOf("D-4") };
 }
