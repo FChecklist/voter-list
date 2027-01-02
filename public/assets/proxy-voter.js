@@ -10,7 +10,7 @@
   const KIND = { meeting: "Meeting", election: "Election" };
   async function load(redraw) {
     if (P.loading) return; P.loading = true;
-    try { P.data = await api("GET", A("/proxies")); P.err = null; } catch (e) { P.err = e.message || "This could not be loaded."; } finally { P.loading = false; }
+    try { P.data = await api("GET", A("/proxies")); P.err = null; window.VL.drop("proxy:"); } /* fresh rules and events: a fresh form */ catch (e) { P.err = e.message || "This could not be loaded."; } finally { P.loading = false; }
     redraw("proxy");
   }
 
@@ -88,7 +88,7 @@
     const d = P.data;
     if (!d.open) return [el("p", { class: "note" }, "The Organizer has not opened proxies for this list yet. When they do, you can appoint someone here."), heldList()];
     return [el("p", { class: "muted" }, "A proxy is a person you choose to act for you at one meeting or election. The Organizer checks the form, as with the records."),
-      rulesNote(d.rules), el("h3", {}, "Proxies you have appointed"), madeList(ctx.redraw), heldList(), el("h3", {}, "Appoint a proxy"), form(ctx.redraw)];
+      rulesNote(d.rules), el("h3", {}, "Proxies you have appointed"), madeList(ctx.redraw), heldList(), el("h3", {}, "Appoint a proxy"), window.VL.held("proxy:form", () => form(ctx.redraw))];
   }
 
   window.VLP = {
@@ -98,6 +98,6 @@
       const live = s ? s.made.filter((p) => p.state === "sent" || p.state === "approved").length : 0;
       return { key: "proxy", short: "Proxy", title: "Step 8. Appoint a proxy", state: ctx.has ? "todo" : "locked", summary: s && s.open ? (live ? `${live} appointed` : "None appointed") : "", open: ctx.open, lockedNote: "Opens after you enroll", body: () => body(ctx) };
     },
-    reset() { P.data = null; P.err = null; },
+    reset() { P.data = null; P.err = null; window.VL.drop("proxy:"); },
   };
 })();

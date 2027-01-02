@@ -2,6 +2,10 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## Unreleased - 2 Jan 2027 (Back and Next keep what was typed; not deployed)
+
+- TH-06: text typed and files chosen but not yet sent stay when Back, Next or the step bar is used, on the voter, attendance and Organizer pages. Kept in memory only, and forgotten on sending or signing out.
+
 ## Unreleased - 2 Jan 2027 (every voter signs in by email; not deployed)
 
 - A person added by the team is now invited, not approved: they sign in, confirm and send, then the team approves.

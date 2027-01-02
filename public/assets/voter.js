@@ -3,7 +3,7 @@
   const { el, api, toast, fail } = window.VL;
   const slug = location.pathname.split("/").filter(Boolean).pop();
   const A = (p) => `/api/v/${slug}${p}`;
-  const S = { info: null, me: null, email: "", codeSent: false, codeFor: "", rid: null, open: null, adding: false, pub: { rows: [], total: 0, q: "", loaded: false } };
+  const S = { info: null, me: null, email: "", codeSent: false, codeFor: "", code: "", rid: null, open: null, adding: false, pub: { rows: [], total: 0, q: "", loaded: false } };
   const root = document.getElementById("app");
   const DOCS = ["Sale Deed or Share Certificate", "Allotment or Possession Letter", "Rent Agreement", "Proxy Nomination Form", "Society ID", "Registration Paper", "Others"];
   const maskMail = (e) => e.replace(/^(.).*(@)(.).*(\..+)$/, "$1****$2$3****$4");
@@ -46,7 +46,7 @@
     if (i.cutoffLocal) return el("p", { class: "note" }, "Enrollment and changes are open until ", el("b", {}, window.VL.localTime(i.cutoffLocal)), ".");
     return null;
   }
-  async function signOut() { window.VL.forgetDrafts(); try { await api("POST", A("/logout"), {}); } catch { /* already out */ } if (window.VLP) window.VLP.reset(); S.me = null; S.codeSent = false; S.open = null; draw(); }
+  async function signOut() { window.VL.forgetDrafts(); window.VL.drop(); S.code = ""; try { await api("POST", A("/logout"), {}); } catch { /* already out */ } if (window.VLP) window.VLP.reset(); S.me = null; S.email = ""; S.codeFor = ""; S.codeSent = false; S.open = null; draw(); }
 
   // ------------------------------------------------------------------------------------------------ the seven steps
   function buildSteps() {
@@ -73,18 +73,18 @@
   function signinBody() {
     const err = window.VL.err();
     if (!S.codeSent) {
-      const email = el("input", { id: "em", type: "email", autocomplete: "email", inputmode: "email", required: true, value: S.email, placeholder: "name@example.com" });
+      const email = el("input", { id: "em", type: "email", autocomplete: "email", inputmode: "email", required: true, value: S.email, placeholder: "name@example.com", on: { input: (e) => { S.email = e.target.value; } } });
       const btn = el("button", { class: "btn brass big", type: "submit" }, "Send me a code"); const cap = window.VL.captcha();
       return [el("p", { class: "muted" }, "We will email you a 6-digit code. There is no password to remember."),
-        el("form", { on: { submit: async (e) => { e.preventDefault(); err.clear(); S.email = email.value.trim(); await window.VL.busy(btn, async () => { btn.textContent = "Sending…"; try { await api("POST", A("/start"), { email: S.email, turnstileToken: cap.token() }); S.codeSent = true; S.codeFor = S.email; S.justMoved = false; draw("signin"); devHint(); } catch (x) { err.show(x.message); cap.reset(); } }); } } },
+        el("form", { on: { submit: async (e) => { e.preventDefault(); err.clear(); S.email = email.value.trim(); await window.VL.busy(btn, async () => { btn.textContent = "Sending…"; try { await api("POST", A("/start"), { email: S.email, turnstileToken: cap.token() }); S.codeSent = true; S.codeFor = S.email; S.code = ""; S.justMoved = false; draw("signin"); devHint(); } catch (x) { err.show(x.message); cap.reset(); } }); } } },
           el("label", { for: "em" }, "Email address"), email, cap.node, err, el("div", { class: "row" }, btn)),
         el("p", { class: "tiny muted" }, "What happens next: you enter the code here, and stay signed in on this device until you sign out.")];
     }
-    const code = el("input", { id: "cd", class: "codebox", type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "14", required: true, "aria-describedby": "cdh", placeholder: "000000" });
+    const code = el("input", { id: "cd", class: "codebox", type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "14", required: true, "aria-describedby": "cdh", placeholder: "000000", value: S.code, on: { input: (e) => { S.code = e.target.value; } } });
     const btn = el("button", { class: "btn brass big", type: "submit" }, "Continue");
     return [el("p", {}, "A 6-digit code is on its way to ", el("b", {}, maskMail(S.codeFor)), ". It works for 10 minutes. Nothing after a few minutes? Please check Spam, or try again later (a busy day can delay codes). If you cannot see it, please look in Spam or Promotions."),
       el("p", { id: "devhint", class: "note hidden" }),
-      el("form", { on: { submit: async (e) => { e.preventDefault(); err.clear(); await window.VL.busy(btn, async () => { btn.textContent = "Checking…"; try { await api("POST", A("/verify"), { email: S.codeFor, code: code.value }); await loadMe(); S.codeSent = false; S.open = null; S.justMoved = true; draw(); } catch (x) { err.show(x.message); code.focus(); } }); } } },
+      el("form", { on: { submit: async (e) => { e.preventDefault(); err.clear(); await window.VL.busy(btn, async () => { btn.textContent = "Checking…"; try { await api("POST", A("/verify"), { email: S.codeFor, code: code.value }); await loadMe(); S.codeSent = false; S.code = ""; S.open = null; S.justMoved = true; draw(); } catch (x) { err.show(x.message); code.focus(); } }); } } },
         el("label", { for: "cd" }, "The code"), code, el("p", { id: "cdh", class: "tiny muted" }, "You can paste it, with or without spaces."), err,
         el("div", { class: "row" }, btn, el("button", { class: "btn ghost", type: "button", on: { click: () => { S.codeSent = false; draw("signin"); } } }, "Use a different email address")))];
   }
@@ -153,7 +153,7 @@
       el("p", {}, "Please check what you are sending:"),
       summary(r),
       needsLetter || needsDoc ? el("div", { class: "note warn" }, needsLetter ? "A proxy needs the owner's signed Proxy Nomination Form. Please add it below." : "This list asks for one supporting document. Please add it below.") : null,
-      needsLetter || needsDoc ? docsBody() : null,
+      needsLetter || needsDoc ? docsBody("confirm") : null,
       el("form", { on: { submit: async (e) => { e.preventDefault(); err.clear();
         await window.VL.busy(btn, async () => { btn.textContent = "Sending…"; try { await api("POST", A(`/records/${r.id}/confirm`), {}); await loadMe(); S.open = null; S.justMoved = true; draw(); toast("Sent to the list team."); } catch (x) { err.show(x.message); } }); } } },
       el("p", { class: "note" }, "By pressing the button below, the details are used to build this association's voter list, under the ", el("a", { href: "/terms/", target: "_blank", rel: "noopener" }, "Terms and Conditions"), ". The list team, its co-organizers and the Townhall Records co-organizer who helps associations check records can see them. The public list shows the unit ID, the role, a partly hidden name, mobile number and email address, who may vote and attend, and, if the Organizer chooses, the reason a person may not vote. The record can be withdrawn until the list is final."),
@@ -192,12 +192,13 @@
     } catch { /* an old browser: keep the original */ }
     return f;
   }
-  function docsBody() {
+  function docsBody(where = "docs") {
     const r = cur(); if (!r) return [];
     const err = window.VL.err(); const max = r.docsMax || 3;
-    const uidn = "-" + (S.open || "x"); // the same form can be on the page in two steps at once: ids must differ
-    const type = el("select", { id: "dt" + uidn }, (r.status === "approved" ? ["Proxy Nomination Form"] : DOCS).map((d) => el("option", { value: d, selected: d === (r.capacity === "Proxy" && !r.docs.some((x) => x.docType === "Proxy Nomination Form") ? "Proxy Nomination Form" : r.capacity === "Tenant" ? "Rent Agreement" : "Sale Deed or Share Certificate") }, window.VL.docLabel(d))));
-    const file = el("input", { id: "fl" + uidn, type: "file", accept: ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" });
+    const uidn = "-" + where; // the same form can be on the page in two steps at once: ids must differ
+    const heldKey = `doc:${r.id}:${r.status}:${r.capacity}:${where}`; // the chosen type and file stay across Back and Next
+    const type = window.VL.held(heldKey + ":type", () => el("select", { id: "dt" + uidn }, (r.status === "approved" ? ["Proxy Nomination Form"] : DOCS).map((d) => el("option", { value: d, selected: d === (r.capacity === "Proxy" && !r.docs.some((x) => x.docType === "Proxy Nomination Form") ? "Proxy Nomination Form" : r.capacity === "Tenant" ? "Rent Agreement" : "Sale Deed or Share Certificate") }, window.VL.docLabel(d)))));
+    const file = window.VL.held(heldKey + ":file", () => el("input", { id: "fl" + uidn, type: "file", accept: ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" }));
     const btn = el("button", { class: "btn", type: "button" }, "Add this document");
     btn.addEventListener("click", async () => {
       err.clear(); let f = file.files[0]; if (!f) { err.show("Please choose a file first."); return; }
@@ -208,11 +209,11 @@
         btn.textContent = "Adding…";
         try {
           const b64 = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1] || ""); fr.onerror = () => no(new Error("That file could not be read.")); fr.readAsDataURL(f); });
-          await api("POST", A(`/records/${r.id}/docs`), { docType: type.value, filename: f.name, mime, base64: b64 }); await loadMe(); draw(S.open || "docs"); toast("Document added.");
+          await api("POST", A(`/records/${r.id}/docs`), { docType: type.value, filename: f.name, mime, base64: b64 }); window.VL.drop(`doc:${r.id}:`); await loadMe(); draw(S.open || "docs"); toast("Document added.");
         } catch (x) { err.show(x.message); }
       });
     });
-    return [...(S.open === "confirm" ? [] : homeChips()),
+    return [...(where === "confirm" ? [] : homeChips()),
       el("p", { class: "muted" }, `You can add up to ${max} documents (PDF, JPG or PNG, 400 KB each; larger photos are made smaller automatically). Please cover any Social Security number or other ID number before you add a photo or scan.`),
       r.docs.length ? el("ul", { class: "docs", style: "list-style:none;padding:0" }, r.docs.map((d) => el("li", {}, el("span", {}, el("b", {}, window.VL.docLabel(d.docType)), " ", el("span", { class: "muted small" }, d.filename)),
         el("a", { class: "btn ghost small", href: A(`/records/${r.id}/docs/${d.id}`), target: "_blank", rel: "noopener" }, "View"),

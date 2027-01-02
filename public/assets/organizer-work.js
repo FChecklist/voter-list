@@ -21,7 +21,7 @@
       const d = R.data, c = d.counts;
       const tabs = el("div", { class: "chips", role: "group", "aria-label": "Show records" }, TABS.map(([k, label, key]) => el("button", { class: "chip", type: "button", "aria-pressed": String(R.tab === k), on: { click: () => { R.tab = k; R.off = 0; R.sel.clear(); load(); } } }, label, key ? ` (${c[key] || 0})` : ` (${d.total === undefined ? "" : (c.invited + c.draft + c.submitted + c.approved + c.sent_back)})`)));
       const q = el("input", { type: "search", placeholder: d.masked ? "Search by unit number" : "Search by unit, name or email address", value: R.q, "aria-label": "Search records" });
-      let t; q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { R.q = q.value.trim(); R.off = 0; load(); }, 350); });
+      let t; q.addEventListener("input", () => { clearTimeout(t); R.q = q.value.trim(); t = setTimeout(() => { R.off = 0; load(); }, 350); });
       const rows = d.records.map((r) => el("div", { class: "listrow" },
         open && (r.status === "submitted" || R.tab !== "submitted") ? window.VL.toggle("Select " + r.unit, R.sel.has(r.id), (on) => { on ? R.sel.add(r.id) : R.sel.delete(r.id); bar(); }, ["Selected", "Select"]) : null,
         el("div", { class: "main" }, el("b", {}, r.unit), " ", r.name, el("div", { class: "tiny muted" }, `${window.VL.cap(r.capacity)}${r.proxyFor ? " for " + r.proxyFor : ""}${r.docs ? ` · ${r.docs} document${r.docs > 1 ? "s" : ""}` : ""}${r.hasEarlierApproval && r.status === "submitted" ? " · changed after approval" : ""}${r.source === "upload" ? " · uploaded" : ""}`)),
@@ -113,7 +113,7 @@
   const keepPlace = (fn) => async () => { const y = window.scrollY; await fn(); window.scrollTo(0, y); };
   const flatCard = (u, open, after) => el("div", { class: "claim" }, el("b", {}, "Unit " + u.unit), u.people.map((o) => personRow(u, o, open, keepPlace(after))));
   const lookupBox = (open) => {
-    const out = el("div", {}); const q = el("input", { type: "text", placeholder: "Unit or house number", "aria-label": "Look up a unit", style: "max-width:14rem", value: S.lookupQ || "", on: { keydown: (e) => { if (e.key === "Enter") { e.preventDefault(); run(); } } } });
+    const out = el("div", {}); const q = el("input", { type: "text", placeholder: "Unit or house number", "aria-label": "Look up a unit", style: "max-width:14rem", value: S.lookupQ || "", on: { input: (e) => { S.lookupQ = e.target.value; }, keydown: (e) => { if (e.key === "Enter") { e.preventDefault(); run(); } } } });
     const run = async () => { const t = q.value.trim(); S.lookupQ = t; if (!t) { window.VL.fill(out, null); return; } try { const r = await api("GET", `/api/lists/${S.sid}/checks?find=${encodeURIComponent(t)}`); window.VL.fill(out, r.lookup.length ? r.lookup.map((u) => flatCard(u, open, () => OR.reload("checks"))) : el("p", { class: "muted small" }, "No unit like that is on the list yet.")); } catch (e) { fail(e); } };
     if (S.lookupQ) setTimeout(run, 0); // after a change the whole page is read again (the counts above must follow), and this look-up comes back with it
     return el("div", {}, el("h3", {}, "Look up any unit"), el("p", { class: "muted small" }, S.ov.role === "organizer" ? "Any unit, even one with a single person, can be checked here. You can take someone's authorization away (a reason is needed) or give it back." : "Any unit can be looked up here. The Organizer decides who may vote."), el("div", { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap" }, q, el("button", { class: "btn small", type: "button", on: { click: run } }, "Look up")), out);
@@ -131,7 +131,7 @@
     return [el("p", { class: "muted" }, "We look for problems in plain words, so the final list is right. Errors must be fixed. Warnings need an OK."), box, el("p", { class: "tiny muted" }, "What happens next: publish the draft so everyone can see it, then freeze it at the closing time.")];
   };
   function weightsBox(ws, open) {
-    const inputs = ws.map((w) => [w, el("input", { type: "text", inputmode: "decimal", value: String(w.weightMilli / 1000), "aria-label": "Weight of unit " + w.unit, style: "max-width:110px" })]);
+    const inputs = ws.map((w) => [w, window.VL.held(`weight:${S.sid}:${w.unit}:${w.weightMilli}`, () => el("input", { type: "text", inputmode: "decimal", value: String(w.weightMilli / 1000), "aria-label": "Weight of unit " + w.unit, style: "max-width:110px" }))]);
     return el("div", {}, el("h3", {}, "Vote weight per unit"), el("p", { class: "small muted" }, "For example 1 for a standard unit, 1.5 for a larger one."), inputs.map(([w, i]) => el("div", { class: "listrow" }, el("b", { class: "main" }, "Unit " + w.unit), i)),
       open ? el("div", { class: "row" }, el("button", { class: "btn", type: "button", on: { click: async () => { const items = inputs.filter(([w, i]) => i.value !== String(w.weightMilli / 1000)).map(([w, i]) => ({ unit: w.unit, weight: i.value })); if (!items.length) { toast("No weight was changed."); return; } try { for (let k = 0; k < items.length; k += 60) await api("PUT", `/api/lists/${S.sid}/weights`, { items: items.slice(k, k + 60) }); toast("Weights saved."); await OR.reload("checks"); } catch (e) { fail(e); } } } }, "Save weights")) : null);
   }
@@ -164,22 +164,28 @@
       } catch (x) { fail(x); }
     } } }, "Download the file for Attendance"), el("span", { class: "tiny muted" }, "It holds names and email addresses. Please keep it private.")) : null;
     if (frozen) {
-      const reason = el("input", { id: "rr", type: "text", maxlength: "300", placeholder: "Why? e.g. Special meeting in January" }), typed = el("input", { id: "rt", type: "text", placeholder: "REOPEN", autocomplete: "off" }), err = window.VL.err();
+      const { reason, typed } = window.VL.held("reopen:" + S.sid, () => ({ reason: el("input", { id: "rr", type: "text", maxlength: "300", placeholder: "Why? e.g. Special meeting in January" }), typed: el("input", { id: "rt", type: "text", placeholder: "REOPEN", autocomplete: "off" }) })), err = window.VL.err();
       return [el("p", { class: "note ok" }, "The final list is frozen and signed. Anyone with the voter link can see it and check the proof."), list, attendanceFile,
         el("div", { class: "row" }, el("a", { class: "btn ghost small", href: "https://wa.me/?text=" + encodeURIComponent("We made our voter list with Townhall Records: " + location.origin), target: "_blank", rel: "noopener" }, "Tell another association")),
         el("details", {}, el("summary", {}, "Need a new round? Reopen the list"), el("p", { class: "small muted" }, "Earlier final lists stay exactly as they are. Voters can enroll and change records again until you freeze a new list."), el("label", { for: "rr" }, "Reason"), reason, el("label", { for: "rt" }, "Type REOPEN to confirm"), typed, err,
-          el("div", { class: "row" }, el("button", { class: "btn", type: "button", on: { click: async () => { try { await api("POST", `/api/lists/${S.sid}/reopen`, { reason: reason.value, confirm: typed.value }); toast("Reopened."); await OR.reload("setup"); } catch (e) { err.show(e.message); } } } }, "Reopen the list")))];
+          el("div", { class: "row" }, el("button", { class: "btn", type: "button", on: { click: async () => { try { await api("POST", `/api/lists/${S.sid}/reopen`, { reason: reason.value, confirm: typed.value }); window.VL.drop("reopen:"); toast("Reopened."); await OR.reload("setup"); } catch (e) { err.show(e.message); } } } }, "Reopen the list")))];
     }
-    const err = window.VL.err(); const ack = el("div"); const state = { ackPending: false, ackWarnings: false, closeNow: false };
-    const ev = el("input", { id: "ev", type: "text", maxlength: "200", placeholder: "e.g. Annual meeting 2026" });
-    const type = el("select", { id: "et" }, [["meeting", "General meeting"], ["election", "Election"]].map(([v, t]) => el("option", { value: v }, t)));
-    const typed = el("input", { id: "ft", type: "text", placeholder: "FREEZE", autocomplete: "off" });
+    const err = window.VL.err(); const ack = el("div");
+    const { state, ev, type, typed, now } = window.VL.held("freeze:" + S.sid, () => {
+      const state = { closeNow: false };
+      const now = window.VL.toggle("Close enrollment now", false, (on) => { state.closeNow = on; }); now.id = "cn";
+      return { state, now,
+        ev: el("input", { id: "ev", type: "text", maxlength: "200", placeholder: "e.g. Annual meeting 2026" }),
+        type: el("select", { id: "et" }, [["meeting", "General meeting"], ["election", "Election"]].map(([v, t]) => el("option", { value: v }, t))),
+        typed: el("input", { id: "ft", type: "text", placeholder: "FREEZE", autocomplete: "off" }) };
+    });
+    state.ackPending = false; state.ackWarnings = false; // a warning is accepted again on a fresh card
     const cut = L.cutoffLocal ? (L.cutoffAt > ov.now ? "future" : "passed") : "none";
-    const now = window.VL.toggle("Close enrollment now", false, (on) => { state.closeNow = on; }); now.id = "cn";
+    if (cut === "passed") state.closeNow = false;
     const btn = el("button", { class: "btn brass big", type: "button" }, "Freeze and publish the final list");
     btn.addEventListener("click", () => window.VL.busy(btn, async () => {
       err.clear();
-      try { const x = await api("POST", `/api/lists/${S.sid}/publish/frozen`, { eventName: ev.value, eventType: type.value, confirm: typed.value, ...state }); toast("Final list published and signed."); await OR.reload("frozen"); }
+      try { const x = await api("POST", `/api/lists/${S.sid}/publish/frozen`, { eventName: ev.value, eventType: type.value, confirm: typed.value, ...state }); window.VL.drop("freeze:"); toast("Final list published and signed."); await OR.reload("frozen"); }
       catch (e) {
         if (e.code === "pending" || e.code === "warnings") {
           const field = e.code === "pending" ? "ackPending" : "ackWarnings";
@@ -215,9 +221,9 @@
   }
   async function paintErase(n) {
     const s = await api("GET", `/api/lists/${S.sid}/erase`); const org = OR.isOrg();
-    const typed = el("input", { type: "text", placeholder: "ERASE", autocomplete: "off", id: "er" }), err = window.VL.err();
+    const typed = window.VL.held("erase:" + S.sid, () => el("input", { type: "text", placeholder: "ERASE", autocomplete: "off", id: "er" })), err = window.VL.err();
     if (s.keptAlways) { window.VL.fill(n, el("p", { class: "small" }, "Voter details are kept safely with this list, always, with no end date. If a voter asks for a change, open their record and correct it: every correction is written to the signed trail. The signed trail never shows a name, an email address or a number. A record that a voter withdraws by their own choice is cleared after 30 days.")); return; }
     window.VL.fill(n, el("p", { class: "small" }, `Personal details are kept for ${s.retentionDays} days after the final list is frozen, in case it is questioned. After that you can erase them: records, documents and personal details in the history. The signed trail and the list's fingerprint stay, so the meeting can still be proved without showing who was on the list.`),
-      s.erased ? el("p", { class: "note ok" }, "The personal details of this list have been erased.") : s.allowedFrom && !s.allowedNow ? el("p", { class: "note" }, "Erasing becomes possible on " + window.VL.fmtDate(s.allowedFrom) + ".") : org ? [el("label", { for: "er" }, "Type ERASE to erase every voter's details from this list"), typed, err, el("div", { class: "row" }, el("button", { class: "btn danger", type: "button", on: { click: async () => { try { await api("POST", `/api/lists/${S.sid}/erase`, { confirm: typed.value }); toast("Erased."); await OR.reload(); } catch (e) { err.show(e.message); } } } }, "Erase now"))] : el("p", { class: "muted" }, "Only the Organizer can erase."));
+      s.erased ? el("p", { class: "note ok" }, "The personal details of this list have been erased.") : s.allowedFrom && !s.allowedNow ? el("p", { class: "note" }, "Erasing becomes possible on " + window.VL.fmtDate(s.allowedFrom) + ".") : org ? [el("label", { for: "er" }, "Type ERASE to erase every voter's details from this list"), typed, err, el("div", { class: "row" }, el("button", { class: "btn danger", type: "button", on: { click: async () => { try { await api("POST", `/api/lists/${S.sid}/erase`, { confirm: typed.value }); window.VL.drop("erase:"); toast("Erased."); await OR.reload(); } catch (e) { err.show(e.message); } } } }, "Erase now"))] : el("p", { class: "muted" }, "Only the Organizer can erase."));
   }
 })();
