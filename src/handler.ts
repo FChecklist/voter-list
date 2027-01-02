@@ -87,7 +87,8 @@ const SENT = { ok: true, message: "If that email address can be reached, a six-d
 route("GET", "/api/health", async () => json({ ok: true, service: "voter-list" }));
 // What the Organizer needs to know about the separate Attendance service: off, on, or set up wrongly (names only, never a value)
 route("GET", "/api/attendance-service", async (r) => { await staffSession(r); return json(statusOf(r.env)); });
-route("GET", "/api/config", async (r) => json({ turnstileSiteKey: r.env.TURNSTILE_SECRET && r.env.TURNSTILE_SITE_KEY ? r.env.TURNSTILE_SITE_KEY : "" }));
+// meetings and elections say which products are switched on, so the pages link only to what opens.
+route("GET", "/api/config", async (r) => json({ turnstileSiteKey: r.env.TURNSTILE_SECRET && r.env.TURNSTILE_SITE_KEY ? r.env.TURNSTILE_SITE_KEY : "", meetings: r.env.MEETINGS_ENABLED === "1", elections: r.env.ELECTIONS_ENABLED === "1" }));
 route("GET", "/api/public-key", async (r) => json({ algorithm: "Ed25519", publicKey: await publicKeyFromPrivate(r.env.SIGNING_KEY) }));
 route("GET", "/api/template.xlsx", async () => file(buildTemplateXlsx({ rows: 300 }), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "voter-list-template.xlsx"));
 route("GET", "/api/template.csv", async () => file(TEMPLATE_CSV, "text/csv; charset=utf-8", "voter-list-template.csv"));
@@ -161,7 +162,7 @@ route("POST", "/api/v/:slug/attendance/:aid/here", async (r) => {
 // Attendance for an organizer with no Voter List: the Excel template and the upload that makes the list
 route("GET", "/api/attendance/template.xlsx", async () => file(buildTemplateXlsx({ rows: 300, title: "Attendance list template" }), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "attendance-list-template.xlsx"));
 route("GET", "/api/attendance/template.csv", async () => file(TEMPLATE_CSV, "text/csv; charset=utf-8", "attendance-list-template.csv"));
-route("GET", "/api/attendance/lists", async (r) => json(await attendance.myLists(r.env, (await staffSession(r)).email)));
+route("GET", "/api/attendance/lists", async (r) => json({ ...(await attendance.myLists(r.env, (await staffSession(r)).email)), typedCounts: r.env.TEST_MODE === "1" && r.env.LEGACY_VOTING === "1" })); // the Meetings page offers no typed count where voting is by the emailed link only
 route("POST", "/api/attendance/rosters", async (r) => { const s = await staffSession(r); const x = await attendance.uploadRoster(r.env, r.now, s.email, (await r.body()) as attendance.RosterInput); if ("list" in x && x.list) r.actor.societyId = x.list.id; return json(x, x.dryRun ? 200 : 201); });
 route("GET", "/api/attendance/rosters", async (r) => { const s = await staffSession(r); return json({ lists: (await r.env.DB.prepare("SELECT s.id, s.name, s.verify_slug FROM memberships m JOIN societies s ON s.id = m.society_id WHERE m.email = ? AND m.status = 'active' AND s.purpose = 'attendance_upload' ORDER BY s.created_at DESC LIMIT 200").bind(s.email).all<{ id: string; name: string; verify_slug: string }>()).results.map((x) => ({ id: x.id, name: x.name, link: `/v/${x.verify_slug}` })) }); });
 

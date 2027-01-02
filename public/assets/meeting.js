@@ -48,6 +48,7 @@
     try {
       try { S.me = await api("GET", "/api/attendance/lists"); } catch (e) { if (e.status !== 401) throw e; S.me = null; }
       if (!S.me) { drawSignIn(); return; }
+      S.typedCounts = S.me.typedCounts !== false; // the server still refuses what is not allowed
       S.me = { ...S.me, lists: S.me.lists.filter((l) => l.kind === "voter_list") };
       const want = /^#\/(soc_[0-9a-f]+)(?:\/(mtg_[0-9a-f]+))?/.exec(location.hash || "") || [];
       S.sid = S.me.lists.some((l) => l.id === want[1]) ? want[1] : S.me.lists[0] ? S.me.lists[0].id : null;
@@ -298,7 +299,11 @@
     for (const x of S.motions.filter((y) => y.status !== "moved")) kids.push(el("p", { class: "small" }, `Motion ${x.n}: ${x.statusText}${x.result ? ", " + x.result.outcomeText : ""}.`));
     for (const x of moved) kids.push(motionCard(x));
     if (!moved.length && !S.motions.length) kids.push(el("p", { class: "muted" }, "No motion has been moved."));
-    if (d.meeting.status === "open" && canRun()) kids.push(moveForm());
+    // Where voting is secret and by the emailed link, a motion moved here can never get a result, and a meeting with such a motion cannot be closed. So none is offered.
+    if (!S.typedCounts) {
+      kids.push(el("p", { class: "note", id: "secret-only" }, "Voting is secret, by the link emailed to each voter who is marked present. The items marked for decision are voted on there, so no motion is moved on this page. The result shows on the secret voting page. It is not yet copied into the minutes."),
+        el("p", {}, el("a", { class: "btn brass", id: "secret-vote-link", href: `/poll/#list=${S.sid}&kind=meeting&ref=${S.mid}` }, "Open secret voting")));
+    } else if (d.meeting.status === "open" && canRun()) kids.push(moveForm());
     else if (d.meeting.status !== "open") kids.push(none("Motions can be moved while the meeting is open."));
     return kids;
   }
@@ -348,6 +353,12 @@
     const kids = [el("h3", {}, `Motion ${x.n}`), el("p", {}, x.text), el("p", { class: "small muted" }, `Needs ${x.majorityText.toLowerCase()}. Moved by ${x.mover.name}, seconded by ${x.seconder.name}.`)];
     if (!canRun()) return el("section", { class: "card" }, kids);
     const err = window.VL.err();
+    if (!S.typedCounts) { // a motion moved before this change: it can only be withdrawn, so the meeting can be closed
+      const wr = text(`w-${x.n}`, { maxlength: "300" }); const wb = el("button", { class: "btn ghost", type: "button", id: "wd-go-" + x.n }, "Withdraw the motion");
+      wb.addEventListener("click", () => act("motions", err, wb, () => api("POST", p("withdraw"), { reason: wr.value.trim() }), `Motion ${x.n} was withdrawn.`, new RegExp(`^w-${x.n}$`)));
+      kids.push(field(`w-${x.n}`, "Reason for withdrawing (needed to withdraw)", wr), wb, err);
+      return el("section", { class: "card" }, kids);
+    }
     if (v && v.state === "open") {
       kids.push(el("p", { id: "vote-open-" + x.n }, `The vote is open. ${v.cast} of ${v.mayVote} have voted.`), v.notice ? el("p", { class: "small muted" }, v.notice) : null);
       if (canSetup()) { const b = el("button", { class: "btn brass", type: "button", id: "vote-close-" + x.n }, "Close the vote and count it"); b.addEventListener("click", () => act("motions", err, b, () => api("POST", p("vote/close"), {}), "The vote was closed and counted.")); kids.push(b); }
