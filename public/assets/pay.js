@@ -6,7 +6,7 @@
   const plain = VL.api;
   // the three steps that can carry a fee, and the name of each fee
   const FEES = [[/^\/api\/lists\/([^/]+)\/publish\/frozen$/, "save_version_1", "the final list"], [/^\/api\/lists\/([^/]+)\/meetings$/, "meeting", "this meeting"], [/^\/api\/lists\/([^/]+)\/elections$/, "election", "this election"]];
-  const money = (minor, currency) => (currency === "USD" ? "US$" : "Rs ") + (minor / 100).toLocaleString("en-IN");
+  const money = (minor, currency) => new Intl.NumberFormat("en-US", { style: "currency", currency }).format(minor / 100); // the server says which currency
 
   // the payment window: it says "ready", we send the order, it answers "paid", "dismissed" or "failed"
   function openFrame(checkout) {

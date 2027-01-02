@@ -15,7 +15,7 @@ test("a fee due on freeze: order, window, check, then the same request again", a
       expect(body.razorpay_payment_id).toBe("pay_1"); paid = true; return { status: "paid" };
     },
   };
-  const window: any = { VL, confirm: (words: string) => { expect(words).toContain("US$49"); return true; }, addEventListener: (_: string, f: any) => { hear = f; }, removeEventListener() {} };
+  const window: any = { VL, confirm: (words: string) => { expect(words).toContain("$49.00"); return true; }, addEventListener: (_: string, f: any) => { hear = f; }, removeEventListener() {} };
   const document = { body: { appendChild: () => queueMicrotask(() => hear({ origin: "https://itservices-rajat-agarwal.pages.dev", source: frameWindow, data: { t: "ready" } })) } };
   new Function("window", "document", readFileSync("public/assets/pay.js", "utf8"))(window, document);
   expect(await VL.api("POST", "/api/lists/soc_1/publish/frozen", {})).toEqual({ ok: true });
