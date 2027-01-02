@@ -13,7 +13,7 @@ function runPage(file: string, api: (m: string, p: string, b?: any) => Promise<a
   const el = (tag: string, attrs: any = {}, ...kids: any[]) => ({ tag, attrs: attrs || {}, kids: kids.flat(9), addEventListener() {}, append(...k: any[]) { this.kids.push(...k.flat(9)); } });
   const root: any = { kids: [] as any[], replaceChildren(...k: any[]) { this.kids = k.flat(9); } };
   const who: any = { kids: [] as any[], replaceChildren(...k: any[]) { this.kids = k.flat(9); } };
-  const VL: any = {
+  const VL: any = { held: (_k: string, make: () => unknown) => make(), drop() {},
     el, api, toast() {}, fail: (e: any) => errs.push(e.message || String(e)), busy: async (_b: any, fn: () => Promise<void>) => fn(), captcha: () => ({ node: null, token: () => "t", reset() {} }),
     err: () => ({ clear() {}, show: (m: string) => errs.push(m) }), localTime: (s: any) => String(s), stepbar: () => null, plural: (n: number, a: string) => n + " " + a, copy() {}, focusStep() {}, fill() {}, table: (_h: any, rows: any) => el("table", {}, rows),
     stepcards: (steps: any[]) => steps.map((st) => [st.title, st.state === "locked" ? st.lockedNote : typeof st.body === "function" ? st.body() : st.body]),

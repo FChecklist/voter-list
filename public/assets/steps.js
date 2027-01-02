@@ -8,7 +8,12 @@
         el("span", { class: "dot " + (s.state === "done" ? "done" : s.state === "now" ? "now" : "") }, s.state === "done" ? "✓" : String(i + 1)),
         el("span", {}, s.short)))));
   };
-  // TH-06: Back and Next under the open step. A locked step is passed over; typed details are kept by VL.keep.
+  // Back, Next and the step bar draw the page again, which builds new fields. Nothing typed survives that by itself: each form has to keep it.
+  // VL.held keeps the same element (so a chosen file stays too) in memory only; drop(prefix) forgets it once it was sent, or on sign out.
+  const held = new Map();
+  VL.held = (key, make) => { if (!held.has(key)) held.set(key, make()); return held.get(key); };
+  VL.drop = (prefix = "") => { for (const k of [...held.keys()]) if (k.startsWith(prefix)) held.delete(k); };
+  // TH-06: Back and Next under the open step. A locked step is passed over.
   const nav = (steps, i, goto) => {
     const open = (list) => list.find((x) => x.state !== "locked");
     const back = open(steps.slice(0, i).reverse()), next = open(steps.slice(i + 1));
