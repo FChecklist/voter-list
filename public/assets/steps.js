@@ -8,6 +8,15 @@
         el("span", { class: "dot " + (s.state === "done" ? "done" : s.state === "now" ? "now" : "") }, s.state === "done" ? "✓" : String(i + 1)),
         el("span", {}, s.short)))));
   };
+  // TH-06: Back and Next under the open step. A locked step is passed over; typed details are kept by VL.keep.
+  const nav = (steps, i, goto) => {
+    const open = (list) => list.find((x) => x.state !== "locked");
+    const back = open(steps.slice(0, i).reverse()), next = open(steps.slice(i + 1));
+    const go = (s) => { goto(s.key); VL.focusStep(s.key); };
+    return el("div", { class: "row stepnav" },
+      back ? el("button", { class: "btn ghost small", type: "button", "aria-label": "Back: " + back.title, on: { click: () => go(back) } }, "Back") : null,
+      next ? el("button", { class: "btn ghost small", type: "button", "aria-label": "Next: " + next.title, on: { click: () => go(next) } }, "Next") : null);
+  };
   VL.stepcards = function (steps, goto) {
     return steps.map((s, i) => {
       const isOpen = s.open || s.state === "now";
@@ -18,7 +27,7 @@
         !isOpen && s.state !== "locked" ? el("button", { class: "btn ghost small", type: "button", "aria-label": (s.state === "done" ? "Change: " : "Open: ") + s.title, on: { click: () => goto(s.key) } }, s.state === "done" ? "Change" : "Open") : null,
         s.state === "locked" ? el("span", { class: "sum tiny" }, s.lockedNote || "Opens after the step above") : null);
       return el("section", { class: "step " + (s.state === "now" ? "now" : s.state === "locked" ? "locked" : ""), id: "step-" + s.key, "aria-labelledby": "h-" + s.key }, head,
-        isOpen && s.state !== "locked" ? el("div", { class: "body" }, s.body()) : null);
+        isOpen && s.state !== "locked" ? el("div", { class: "body" }, s.body(), nav(steps, i, goto)) : null);
     });
   };
   /** After a step opens, bring it into view and move keyboard focus to its heading. */

@@ -123,6 +123,13 @@
     const kindSync = () => { f.kindOther.parentElement.classList.toggle("hidden", f.kind.value !== "Others"); }; f.kind.addEventListener("change", kindSync);
     const btn = el("button", { class: "btn brass big", type: "submit" }, creating ? "Create the list and get the link" : "Save the changes");
     const dis = !org || frozen;
+    // A4-TH-04: the first card asks only what is needed; the rest has a sensible default and sits under "More settings".
+    const moreBox = el("details", { class: "more", open: !creating }, el("summary", { class: "big", style: "cursor:pointer" }, "More settings (optional)"),
+    el("div", { class: "fieldrow" }, el("div", {}, el("label", { for: "lr" }, "Registration number / ID (optional)"), f.regNo), el("div", {}, el("label", { for: "lg" }, "Registering office (optional)"), f.regOffice)),
+    el("label", { for: "lw" }, "How are votes counted?"), f.weight,
+    el("label", { for: "lq" }, "When someone is not allowed to vote, what may the public list say?"), f.reasonPublic, el("p", { class: "tiny muted" }, "The Organizer and the Co-organizers always see the reason, and so does the person, when they look up their own status. This only decides what everyone else can read on the published list. It applies when you publish the next draft or the final list; a draft that is already public stays as it was until you publish it again."),
+    el("label", { for: "lc" }, "Enrollment closes on (optional)"), f.cutoff, el("p", { class: "tiny muted" }, "Voters can enroll and change their details until this time. You can also close it yourself later."),
+    el("div", { style: "display:flex;gap:10px;align-items:center;font-weight:400" }, f.docs, el("span", {}, "Ask every voter for one supporting document")));
     const form = el("form", { on: { submit: async (e) => {
       e.preventDefault(); err.clear();
       if (rule === null) { err.show("Please choose who may vote."); return; }
@@ -138,16 +145,12 @@
     el("label", { for: "ln" }, "Name of the association"), f.name,
     el("div", { class: "fieldrow" }, el("div", {}, el("label", { for: "lk" }, "Kind"), f.kind), el("div", {}, el("label", { for: "ls" }, "State"), f.state)),
     el("div", {}, el("label", { for: "lo" }, "Kind (please describe)"), f.kindOther),
-    el("div", { class: "fieldrow" }, el("div", {}, el("label", { for: "lr" }, "Registration number / ID (optional)"), f.regNo), el("div", {}, el("label", { for: "lg" }, "Registering office (optional)"), f.regOffice)),
     el("fieldset", { style: "border:0;padding:0;margin:10px 0" }, el("legend", { class: "big", style: "font-weight:600" }, "Who may vote?"), ruleBox, el("p", { class: "tiny muted" }, "Please choose what the bylaws say. An attorney can confirm it.")),
-    el("label", { for: "lw" }, "How are votes counted?"), f.weight,
-    el("label", { for: "lq" }, "When someone is not allowed to vote, what may the public list say?"), f.reasonPublic, el("p", { class: "tiny muted" }, "The Organizer and the Co-organizers always see the reason, and so does the person, when they look up their own status. This only decides what everyone else can read on the published list. It applies when you publish the next draft or the final list; a draft that is already public stays as it was until you publish it again."),
-    el("label", { for: "lc" }, "Enrollment closes on (optional)"), f.cutoff, el("p", { class: "tiny muted" }, "Voters can enroll and change their details until this time. You can also close it yourself later."),
+    moreBox,
     !creating && !dis && !(L && L.cutoffAt && L.cutoffAt <= Date.now()) ? el("div", { class: "row" }, el("button", { class: "btn ghost small", type: "button", on: { click: async () => {
       if (!(await window.VL.confirm("Close enrollment now?", "Voters will no longer be able to enroll or change their details. You can still check what was sent.", "Yes, close it"))) return;
       try { await api("PATCH", `/api/lists/${S.sid}`, { closeNow: true }); S.me = await api("GET", "/api/me"); await reload("setup"); toast("Enrollment is closed."); } catch (x) { fail(x); } } } }, "Close enrollment now")) : null,
     !creating && L && L.cutoffAt && L.cutoffAt <= Date.now() ? el("p", { class: "note" }, "Enrollment is closed. People can no longer be added; you can still check and publish.") : null,
-    el("div", { style: "display:flex;gap:10px;align-items:center;font-weight:400" }, f.docs, el("span", {}, "Ask every voter for one supporting document")),
     err, el("div", { class: "row" }, dis ? null : btn));
     // TH-05: typed but unsent details survive a refresh or a change of step
     const keep = window.VL.keep(form, "setup:" + (L ? S.sid : "new"));
