@@ -450,13 +450,15 @@
     if (x.turnout) kids.push(el("p", { id: "turnout" }, `${x.turnout.voted} of ${x.turnout.eligible} people have voted. Only this number is shown while voting is on; what was chosen is never shown.`));
     if (x.next) kids.push(el("p", { class: "small muted" }, x.next));
     if (x.status === "candidates_final") {
-      if (!isOrg()) kids.push(staff() ? onlyOrganizer() : none("The Organizer opens the voting."));
+      if (x.linkVote) kids.push(none("Voting is secret, by the link emailed to each voter who is marked present. Its times are on the page for secret voting. Counting opens after it ends."));
+      else if (!isOrg()) kids.push(staff() ? onlyOrganizer() : none("The Organizer opens the voting."));
       else if (asking("open")) kids.push(...confirmPanel("voting", "open", `Open the voting of ${electionName()} now?`, ["Voters can vote from now on, between the opening and closing times. The server checks that nobody who runs the election is a candidate.", UNDONE], "Yes, open the voting",
         (err, yes) => act("voting", err, yes, () => api("POST", url("/open"), { confirm: "OPEN" }), "Voting was opened.")));
       else { const err = window.VL.err(); kids.push(err, el("div", { class: "row" }, goBtn("open-go", "Open the voting", () => askFor("voting", "open")))); }
       return kids;
     }
     if (x.status === "voting") {
+      if (x.linkVote) return kids; // voting is by emailed link: no paper desk, and the times are those of that vote
       if (isTeam()) kids.push(deskBlock());
       if (!isOrg()) { if (staff()) kids.push(onlyOrganizer()); return kids; }
       if (asking("close")) { kids.push(...confirmPanel("voting", "close", `Close the voting of ${electionName()} now?`, ["No more votes are taken once it is closed. If the stated closing time has not come, the reason typed is public.", UNDONE], "Yes, close the voting",
@@ -477,7 +479,7 @@
       r.draw ? el("p", { class: "small" }, "A tie was settled by a draw; the draw is recorded in the count.") : null));
   }
   function countView() {
-    const c = S.cnt, kids = [el("h3", {}, "The count"), el("p", { id: "count-line" }, `Count ${c.count} (${c.kind}). ${c.reconciled ? "The register, the ballots, the receipts and the signed trail match." : "These did not match: the result cannot be declared."}`)];
+    const c = S.cnt, kids = [el("h3", {}, "The count"), el("p", { id: "count-line" }, `Count ${c.count} (${c.kind}). ${c.reconciled ? (S.d.linkVote ? "The register, the ballots and the signed trail match." : "The register, the ballots, the receipts and the signed trail match.") : "These did not match: the result cannot be declared."}`)];
     if (c.reconciliation && c.reconciliation.problems && c.reconciliation.problems.length) kids.push(el("ul", { class: "note warn" }, c.reconciliation.problems.map((p) => el("li", {}, p))));
     const t = c.turnout; if (t) kids.push(el("p", { class: "small" }, `Voted online: ${t.online}. Voted on paper: ${t.paper}.${t.proxy !== undefined ? " Voted by proxy: " + t.proxy + "." : ""} People on the voter list: ${t.eligible}.`));
     kids.push(...resultCards(c.result), el("p", { class: "tiny muted" }, "Fingerprint of the count: " + c.fingerprint));
@@ -517,8 +519,8 @@
     else kids.push(el("p", { class: "small muted" }, "The server counts only after voting has closed, and shows its words if something is missing."));
     const pbtn = goBtn("paper-toggle", S.paperOn ? "Do not send paper counts" : "Type in paper counts", () => { S.paperOn = !S.paperOn; draw(); window.VL.focusStep("count"); }, "btn ghost");
     pbtn.setAttribute("aria-pressed", String(S.paperOn));
-    if (x.mode !== "online") kids.push(el("p", { class: "small muted" }, "If paper ballots were given out, type in the counts of each box. A recount without paper counts keeps the earlier ones."), pbtn);
-    if (S.paperOn && x.mode !== "online") kids.push(...paperFields());
+    if (x.mode !== "online" && !x.linkVote) kids.push(el("p", { class: "small muted" }, "If paper ballots were given out, type in the counts of each box. A recount without paper counts keeps the earlier ones."), pbtn);
+    if (S.paperOn && x.mode !== "online" && !x.linkVote) kids.push(...paperFields());
     kids.push(err, el("div", { class: "row" }, goBtn("count-go", recount ? "Count again" : "Count the votes", () => { const body = {}; if (recount) body.reason = why.value.trim(); if (S.paperOn && x.mode !== "online") body.paper = paperBody(); askFor("count", "count", { body }); })));
     return kids;
   }

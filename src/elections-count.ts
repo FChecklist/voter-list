@@ -9,9 +9,11 @@ import { HttpError, rateLimit } from "./auth";
 import { auditHead, commit, guardChanged, guardExists, pseudonym, pubUnit } from "./audit";
 import type { D1Stmt, Env } from "./db";
 import { EL } from "./election-messages";
-import { assertNotCancelled, clean, confirmIs, eventStmt, gate, getElection, HOUR, nominationsOf, officialsOf, postsOf, publicElection, publicTrail, rollFor, type ActorRole, type ElectionRow, type MemberCtx, type NomRow, type PostRow } from "./elections";
+import { assertNotCancelled, clean, confirmIs, eventStmt, gate, getElection, HOUR, linkPollOf, nominationsOf, officialsOf, postsOf, publicElection, publicTrail, rollFor, type ActorRole, type ElectionRow, type MemberCtx, type NomRow, type PostRow } from "./elections";
 import { elSignTablesExist } from "./election-signing-store";
 import { openChoiceWith, sealKey } from "./elections-vote";
+import { NOTA, sealKey as linkSealKey, type PollRow } from "./polls";
+import { aesDecrypt } from "./vendor/crypto";
 import { msToLocal, noContactDetails } from "./lists";
 import type { SocietyRow } from "./store";
 import { canonical } from "./vendor/canonical";
@@ -103,19 +105,51 @@ export async function reconcile(env: Env, e: ElectionRow, posts: PostRow[], pape
   return { ok: problems.length === 0, problems, facts: { onlineVoters: split ? onlineVoters : boxVoters, paperVoters, rollVoters: e.roll_voters ?? 0, receipts, ballotsPerPost, chainVotes: split ? chainVotes - proxyVoters : chainVotes, chainPaper, ...(split ? { proxyVoters } : {}) } };
 }
 
+/** The same check for a vote by emailed link: its register (which home voted), its sealed box and the signed trail. It has no paper ballots, proxies apart or receipts. */
+async function reconcileLink(env: Env, e: ElectionRow, posts: PostRow[], link: PollRow): Promise<Reconciliation> {
+  const contested = posts.filter((p) => p.kind === "contested");
+  const voted = await num(env, "SELECT COUNT(*) AS n FROM pl_voted WHERE poll_id = ?", link.id);
+  const allowed = await num(env, "SELECT COUNT(*) AS n FROM pl_voters WHERE poll_id = ?", link.id);
+  const weight = await num(env, "SELECT IFNULL(SUM(v.weight_milli), 0) AS n FROM pl_voted d JOIN pl_voters v ON v.poll_id = d.poll_id AND v.flat_key = d.flat_key WHERE d.poll_id = ?", link.id);
+  const chainVotes = await num(env, "SELECT COUNT(*) AS n FROM audit_entries WHERE society_id = ? AND type = 'poll.vote_submitted' AND json_extract(entry_json, '$.payload.poll') = ?", e.society_id, link.id);
+  const problems: string[] = [];
+  const ballotsPerPost: Record<string, number> = {};
+  for (const p of contested) {
+    ballotsPerPost[p.id] = await num(env, "SELECT COUNT(*) AS n FROM pl_ballots WHERE poll_id = ? AND question_id = ?", link.id, p.id);
+    if (ballotsPerPost[p.id] !== voted) problems.push(`Post ${p.n}: the box holds ${ballotsPerPost[p.id]} ballots but ${voted} homes voted.`);
+    if ((await num(env, "SELECT IFNULL(SUM(weight_milli), 0) AS n FROM pl_ballots WHERE poll_id = ? AND question_id = ?", link.id, p.id)) !== weight) problems.push(`Post ${p.n}: the weight of the ballots does not match the weight of the homes that voted.`);
+  }
+  const strays = await num(env, `SELECT COUNT(*) AS n FROM pl_ballots WHERE poll_id = ? AND question_id NOT IN (${contested.map(() => "?").join(",") || "''"})`, link.id, ...contested.map((p) => p.id));
+  if (strays) problems.push("The box holds ballots for a post that is not voted on.");
+  if (voted > allowed) problems.push("More homes voted than were allowed to vote.");
+  if (chainVotes !== voted) problems.push(`The signed trail has ${chainVotes} votes but the register has ${voted}.`);
+  return { ok: problems.length === 0, problems, facts: { onlineVoters: voted, paperVoters: 0, rollVoters: allowed, receipts: 0, ballotsPerPost, chainVotes, chainPaper: 0 } };
+}
+
 // ------------------------------------------------------------------------------------------------------------------ the count itself
 interface PostTally { ballots: number; blank: number; invalid: number; notaMilli: number; votes: Map<string, number> }
 
 /** Opens every sealed ballot and adds up the choices. Used only after voting has closed (the callers check the status first). */
-async function computeResult(env: Env, e: ElectionRow, posts: PostRow[], accepted: Map<string, NomRow[]>, paper: Paper) {
+async function computeResult(env: Env, e: ElectionRow, posts: PostRow[], accepted: Map<string, NomRow[]>, paper: Paper, link: PollRow | null) {
   const contested = posts.filter((p) => p.kind === "contested");
   const per = new Map<string, PostTally>(contested.map((p) => [p.id, { ballots: 0, blank: 0, invalid: 0, notaMilli: 0, votes: new Map((accepted.get(p.id) ?? []).map((n) => [n.id, 0])) }]));
-  const rows = (await env.DB.prepare("SELECT id, post_id, weight_milli, sealed FROM el_ballots WHERE election_id = ?").bind(e.id).all<{ id: string; post_id: string; weight_milli: number; sealed: string }>()).results;
-  const key = await sealKey(env, e);
+  type BallotRow = { id: string; post_id: string; weight_milli: number; sealed: string };
+  // the box: the sealed ballots of the vote by emailed link when there is one, otherwise those of the election's own box
+  const rows = (link
+    ? await env.DB.prepare("SELECT id, question_id AS post_id, weight_milli, sealed FROM pl_ballots WHERE poll_id = ?").bind(link.id).all<BallotRow>()
+    : await env.DB.prepare("SELECT id, post_id, weight_milli, sealed FROM el_ballots WHERE election_id = ?").bind(e.id).all<BallotRow>()).results;
+  const key = link ? await linkSealKey(env, link) : await sealKey(env, e);
+  const open = async (b: BallotRow): Promise<{ s: string[]; n: number } | null> => {
+    if (!link) return openChoiceWith(key, e.id, b.id, b.post_id, b.sealed);
+    let s: string[];
+    try { s = JSON.parse((await aesDecrypt(key, b.sealed, `${link.id}|${b.post_id}|${b.id}`)).trim()) as string[]; }
+    catch { throw new HttpError(500, "A ballot could not be read, so nothing is counted. Nothing is lost.", "ballot_unreadable"); }
+    return s.includes(NOTA) ? { s: [], n: 1 } : { s, n: 0 };
+  };
   for (const b of rows) {
     const t = per.get(b.post_id); if (!t) continue; // a ballot for a post that is not voted on is reported by the reconciliation
     t.ballots++;
-    const c = await openChoiceWith(key, e.id, b.id, b.post_id, b.sealed);
+    const c = await open(b);
     if (!c || c.s.some((id) => !t.votes.has(id))) { t.invalid++; continue; }
     if (c.n === 1) { t.notaMilli += b.weight_milli; continue; }
     if (!c.s.length) { t.blank++; continue; }
@@ -127,9 +161,10 @@ async function computeResult(env: Env, e: ElectionRow, posts: PostRow[], accepte
     for (const [id, n] of Object.entries(pp.candidates)) t.votes.set(id, (t.votes.get(id) ?? 0) + n * 1000);
   }
   // the box fingerprint: every ballot id and every register line. Ballot ids are random and fixed once voting has closed, so nobody can know the draw seed before the close.
+  const linkReg = link ? (await env.DB.prepare("SELECT flat_key FROM pl_voted WHERE poll_id = ? ORDER BY flat_key").bind(link.id).all<{ flat_key: string }>()).results : [];
   const reg = (await env.DB.prepare("SELECT roll_row_id, channel FROM el_voted WHERE election_id = ? ORDER BY roll_row_id").bind(e.id).all<{ roll_row_id: number; channel: string }>()).results;
   const proxied = (await env.DB.prepare("SELECT roll_row_id FROM el_proxy_voted WHERE election_id = ? ORDER BY roll_row_id").bind(e.id).all<{ roll_row_id: number }>()).results;
-  const box = await sha256Hex("election-box/v1\n" + rows.map((r) => r.id).sort(cmp).join(",") + "\n" + reg.map((r) => `${r.roll_row_id}:${r.channel}`).join(",") + (proxied.length ? "\nproxy:" + proxied.map((r) => r.roll_row_id).join(",") : ""));
+  const box = await sha256Hex("election-box/v1\n" + rows.map((r) => r.id).sort(cmp).join(",") + "\n" + reg.map((r) => `${r.roll_row_id}:${r.channel}`).join(",") + linkReg.map((r) => `${r.flat_key}:link`).join(",") + (proxied.length ? "\nproxy:" + proxied.map((r) => r.roll_row_id).join(",") : ""));
   const results: PostResult[] = [];
   for (const p of posts) {
     const cands = (accepted.get(p.id) ?? []).map((n) => ({ id: n.id, name: n.name, unit: pubUnit(n.unit) }));
@@ -170,9 +205,12 @@ const teamOnly = (a: Actor) => { if (a.role !== "returning_officer" && a.role !=
 /** The inspector of elections or a counting agent counts the votes (first count) or counts again with a written reason (recount). */
 export async function runCount(env: Env, now: number, society: SocietyRow, actor: Actor, eid: string, input: { paper?: unknown; reason?: unknown }) {
   gate(env); teamOnly(actor);
-  refuseLegacyVoting(env);
   const e = await getElection(env, society.id, eid, now);
   assertNotCancelled(e);
+  // A vote by emailed link is counted by the software from its sealed ballots: no typed number is taken (there are no paper ballots to type). Every other way of voting stays refused.
+  const link = await linkPollOf(env, e.id);
+  if (!link) refuseLegacyVoting(env);
+  else if (now < link.closes_at) throw new HttpError(409, EL.notClosed, "not_closed");
   if (e.status === "declared") throw new HttpError(409, EL.declared, "declared");
   if (e.status !== "closed" && e.status !== "counted") throw new HttpError(409, EL.notClosed, "not_closed");
   const recount = e.status === "counted", prev = await latestCount(env, e.id);
@@ -183,8 +221,8 @@ export async function runCount(env: Env, now: number, society: SocietyRow, actor
   const accepted = acceptedMap(noms), contested = posts.filter((p) => p.kind === "contested");
   const paperVoters = await num(env, "SELECT COUNT(*) AS n FROM el_voted WHERE election_id = ? AND channel = 'paper'", e.id);
   const paper = recount && input.paper === undefined && prev ? (JSON.parse(prev.paper_json) as Paper) : parsePaper(input.paper, e, contested, accepted, paperVoters);
-  const { core, results, fingerprint } = await computeResult(env, e, posts, accepted, paper);
-  const rec = await reconcile(env, e, posts, paper);
+  const { core, results, fingerprint } = await computeResult(env, e, posts, accepted, paper, link);
+  const rec = link ? await reconcileLink(env, e, posts, link) : await reconcile(env, e, posts, paper);
   const no = (prev?.count_no ?? 0) + 1, by = await pseudonym(env, actor.email), db = env.DB;
   const result = { ...core, reconciliation: rec, turnout: { online: rec.facts.onlineVoters, paper: rec.facts.paperVoters, ...(rec.facts.proxyVoters !== undefined ? { proxy: rec.facts.proxyVoters } : {}), eligible: rec.facts.rollVoters } };
   const stmts: D1Stmt[] = [
@@ -300,8 +338,9 @@ export async function declare(env: Env, now: number, society: SocietyRow, actor:
   // a fresh look at the box, not only the stored count: the register, the box, the receipts and the signed trail must agree, and the same ballots must still give the same count
   const [posts, noms] = await Promise.all([postsOf(env, e.id), nominationsOf(env, e.id)]);
   const paper = JSON.parse(last.paper_json) as Paper;
-  const live = await computeResult(env, e, posts, acceptedMap(noms), paper);
-  const rec = await reconcile(env, e, posts, paper);
+  const link = await linkPollOf(env, e.id);
+  const live = await computeResult(env, e, posts, acceptedMap(noms), paper, link);
+  const rec = link ? await reconcileLink(env, e, posts, link) : await reconcile(env, e, posts, paper);
   if (!last.reconciled || !rec.ok || live.fingerprint !== last.fingerprint) throw new HttpError(409, EL.mismatch, "mismatch");
   // EL-7: when the Organizer has set a signing rule, DECLARE (after every check above) asks the signers instead; the election is declared only when enough of them confirm it. No rule, or migration 0029 not applied: exactly as before.
   if (await signingRuleExists(env, e.id)) return (await import("./election-signing")).askForDeclaration(env, now, society, actor, e, origin);

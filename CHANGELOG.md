@@ -2,6 +2,13 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## 0.28.1 - 2027-01-02 (PRs 60, 62)
+
+Change ID CHG-TOWNHALL-20270102-003. No database change. Every fee stays off until its rupee price is set.
+
+- Meetings: the published result of the secret vote is shown on the Result step, written by the software under the minutes, and can be signed.
+- Elections: after the vote by emailed link ends, the election closes and the counting team counts its sealed ballots, then declares and reports as before. No typed count is taken.
+
 ## 0.28.0 - 2027-01-02 (PRs 54, 58, 63)
 
 Change ID CHG-TOWNHALL-20270102-PAY. Database migration 0036. Every fee stays off until its rupee price is set. The "Unreleased" entries of 2 Jan below are in this release or in 0.27.8.
