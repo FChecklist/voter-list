@@ -49,7 +49,16 @@ async function open(files: string[], pathname: string, answers: Record<string, u
     for (const f of b.listeners.click ?? []) await f({});
     await settle();
   };
-  return { field, type, press };
+  /** press the button with these words, anywhere on the page or in the signed-in bar */
+  const click = async (words: string) => {
+    const b = [...all(who), ...all(app)].find((e) => e.tagName === "button" && e.textContent === words);
+    if (!b) throw new Error("no button: " + words);
+    for (const f of b.listeners.click ?? []) await f({ target: b });
+    await settle();
+  };
+  const labelled = (label: string) => { const e = all(app).find((x) => x.attrs["aria-label"] === label); if (!e) throw new Error("not on the page: " + label); return e; };
+  const change = async (id: string, value: string) => { const e = field(id); e.value = value; for (const f of e.listeners.change ?? []) await f({ target: e }); await settle(); };
+  return { field, type, press, click, labelled, change };
 }
 
 describe("Back and Next keep what was typed", () => {
@@ -103,5 +112,41 @@ describe("Back and Next keep what was typed", () => {
     p.type("he", "helper@example.com");
     await p.press("team", "Next"); await p.press("review", "Back");
     expect(p.field("he").value).toBe("helper@example.com");
+  });
+});
+
+describe("nothing of one person or list is left for the next", () => {
+  test("voter, attendance: the sign-in box is empty after sign out", async () => {
+    const v = await open(["voter.js"], "/v/0123456789abcdef", {
+      "/api/v/0123456789abcdef": { name: "Sample", kind: "HOA", rule: { blurb: "", capacities: ["Owner"] }, enrolOpen: true, shown: null },
+      "/api/v/0123456789abcdef/me": 401,
+    });
+    v.type("em", "first@example.com"); // the address typed to sign in is held by the page
+    const a = await open(["voter.js"], "/v/0123456789abcdef", {
+      "/api/v/0123456789abcdef": { name: "Sample", kind: "HOA", rule: { blurb: "", capacities: ["Owner"] }, enrolOpen: true, shown: null },
+      "/api/v/0123456789abcdef/me": { email: "first@example.com", records: [] },
+    });
+    await a.click("Sign out");
+    expect(a.field("em").value).toBe("");
+    const t = await open(["attendance.js"], "/attendance/", {
+      "/api/attendance/lists": { email: "org@example.com", countries: ["United States"], lists: [] },
+    });
+    await t.click("Sign out");
+    expect(t.field("em").value).toBe("");
+  });
+
+  test("organizer: the unit look-up and the typed confirm word do not follow to another list", async () => {
+    const ov = (name: string, current: string) => ({ role: "organizer", now: 0, list: { name, kind: "HOA", ruleCode: "x", phase: "open", link: "/v/x" }, rules: [], steps: { done: { setup: true, share: true }, current }, counts: {}, team: { hostsUsed: 0, max: 10 }, checks: {}, publications: [] });
+    const checks = { onList: 1, notIncluded: 0, summary: { units: 1, authorized: 1, canVote: 1 }, flats: [], lookup: [], issues: [], weights: [] };
+    for (const [step, read] of [["checks", (p: any) => p.labelled("Look up a unit")], ["frozen", (p: any) => p.field("ft")]] as const) {
+      const p = await open(["organizer.js", "organizer-work.js"], "/", {
+        "/api/me": { email: "org@example.com", lists: [{ id: "soc_1", name: "One" }, { id: "soc_2", name: "Two" }], rules: [] },
+        "/api/lists/soc_1": ov("One", step), "/api/lists/soc_2": ov("Two", step),
+        "/api/lists/soc_1/checks": checks, "/api/lists/soc_2/checks": checks,
+      });
+      const box = read(p); box.value = "A-101"; for (const f of box.listeners.input ?? []) f({ target: box });
+      await p.change("sw", "soc_2");
+      expect(read(p).value).toBe("");
+    }
   });
 });

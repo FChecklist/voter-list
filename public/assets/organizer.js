@@ -32,8 +32,10 @@
   const askBox = () => el("div", { class: "note" }, el("p", {}, "New to Voter List? Townhall Records sets up each Organizer first."),
     el("div", { class: "row" }, el("a", { class: "btn ghost", href: "https://wa.me/919650397480?text=" + encodeURIComponent(ASK), target: "_blank", rel: "noopener" }, "Ask us on WhatsApp to set up an association"),
       el("a", { class: "btn ghost", href: "mailto:grievance@townhall-records.com?subject=" + encodeURIComponent("Set up an association") + "&body=" + encodeURIComponent(ASK) }, "Ask us by email")));
+  // The unit look-up and the typed confirm words (FREEZE, REOPEN, ERASE) belong to one list: they are not carried to the next.
+  const leaveList = () => { S.lookupQ = ""; for (const p of ["freeze:", "reopen:", "erase:"]) window.VL.drop(p); };
   function drawSignIn() {
-    window.VL.drop(); // nothing typed by one person is kept for the next
+    window.VL.drop(); S.lookupQ = ""; // nothing typed by one person is kept for the next
     const err = window.VL.err(); const web = [];
     if (!S.codeSent) {
       const em = el("input", { id: "em", type: "email", autocomplete: "email", required: true, value: S.email, placeholder: "name@example.com" });
@@ -57,7 +59,7 @@
     if (!/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return;
     try { const j = await (await fetch(`/dev/code?to=${encodeURIComponent(S.email)}`)).json(); const n = document.getElementById("devhint"); if (n && j.code) { n.textContent = "Test mode: the code is " + j.code; n.classList.remove("hidden"); } } catch { /* not the dev server */ }
   }
-  async function signOut() { window.VL.forgetDrafts(); try { await api("POST", "/api/auth/logout", {}); } catch { /* already out */ } S.me = null; S.ov = null; S.sid = null; drawSignIn(); }
+  async function signOut() { window.VL.forgetDrafts(); try { await api("POST", "/api/auth/logout", {}); } catch { /* already out */ } S.me = null; S.ov = null; S.sid = null; S.email = ""; S.codeSent = false; drawSignIn(); }
 
   // ------------------------------------------------------------------------------------------------ the page
   function stepsFor() {
@@ -85,8 +87,8 @@
       return;
     }
     const ov = S.ov, steps = stepsFor();
-    const switcher = S.me.lists.length > 1 ? el("div", { class: "row" }, el("label", { for: "sw", class: "tiny" }, "Lists"), el("select", { id: "sw", on: { change: async (e) => { S.sid = e.target.value; location.hash = "#/" + S.sid; S.open = null; await reload(); } } }, S.me.lists.map((l) => el("option", { value: l.id, selected: l.id === S.sid }, l.name)))) : null;
-    const newBtn = ov.role === "organizer" || true ? el("button", { class: "btn ghost small", type: "button", on: { click: () => { S.creating = true; S.ov = null; draw(); } } }, "Start another list") : null;
+    const switcher = S.me.lists.length > 1 ? el("div", { class: "row" }, el("label", { for: "sw", class: "tiny" }, "Lists"), el("select", { id: "sw", on: { change: async (e) => { leaveList(); S.sid = e.target.value; location.hash = "#/" + S.sid; S.open = null; await reload(); } } }, S.me.lists.map((l) => el("option", { value: l.id, selected: l.id === S.sid }, l.name)))) : null;
+    const newBtn = ov.role === "organizer" || true ? el("button", { class: "btn ghost small", type: "button", on: { click: () => { leaveList(); S.creating = true; S.ov = null; draw(); } } }, "Start another list") : null;
     const frozenNote = ov.list.phase === "frozen" ? el("p", { class: "note ok" }, "This list is frozen. Its records are fixed. Step 7 has the final list and the way to reopen it for a new meeting.") : null;
     const page = el("div", { class: "page" }, el("div", { class: "hero" }, el("h1", {}, ov.list.name), el("p", { class: "muted" }, "You are signed in as ", el("b", {}, roleWord()), ov.masked ? ". Names, mobile numbers and email addresses are masked for you until you open a record." : "."), switcher, el("div", { class: "row" }, newBtn)),
       frozenNote, window.VL.stepbar(steps, OR.go), window.VL.stepcards(steps, OR.go), ...OR.extras());
