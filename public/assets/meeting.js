@@ -48,6 +48,7 @@
     try {
       try { S.me = await api("GET", "/api/attendance/lists"); } catch (e) { if (e.status !== 401) throw e; S.me = null; }
       if (!S.me) { drawSignIn(); return; }
+      S.typedCounts = S.me.typedCounts !== false; // the server still refuses what is not allowed
       S.me = { ...S.me, lists: S.me.lists.filter((l) => l.kind === "voter_list") };
       const want = /^#\/(soc_[0-9a-f]+)(?:\/(mtg_[0-9a-f]+))?/.exec(location.hash || "") || [];
       S.sid = S.me.lists.some((l) => l.id === want[1]) ? want[1] : S.me.lists[0] ? S.me.lists[0].id : null;
@@ -116,6 +117,7 @@
     const decided = S.motions.filter((x) => x.status === "decided"), moved = S.motions.filter((x) => x.status === "moved");
     const sg = has ? d.signing : null, versions = S.mins ? S.mins.versions : [];
     const running = ["open", "adjourned"].includes(m), live = ["open", "adjourned", "closed"].includes(m);
+    const vote = has && S.mins ? S.mins.secretVote : null; // the published result of the vote by emailed link
     const S_ = (key, short, title, o) => ({ key, short, title, ...o });
     const blocked = (key, why) => ({ word: "Blocked", reason: S.R[key] || why });
     const out = [
@@ -125,9 +127,9 @@
       S_("notice", "Notice", "Step 4. Notice", !has ? { lock: "Opens after the meeting is set up" } : m === "cancelled" ? { word: "Canceled" } : m !== "draft" ? { word: "Done", done: true } : S.R.notice ? blocked("notice") : { word: "Not started" }),
       S_("attend", "Attendance", "Step 5. Attendance and opening", m === "cancelled" ? { lock: "This meeting was canceled" } : m === "draft" || !has ? { lock: "Opens after the notice is sent" } : m === "noticed" ? (S.R.attend ? blocked("attend") : { word: "In progress" }) : running ? (q && q.met ? { word: "Done", done: true } : blocked("attend", (q && q.words) || "The quorum is not met.")) : { word: "Done", done: true }),
       S_("motions", "Motions", "Step 6. Motions", !live ? { lock: "Opens after the meeting is open" } : S.R.motions ? blocked("motions") : moved.length ? { word: "In progress" } : decided.length || m === "closed" ? { word: "Done", done: true } : { word: "Not started" }),
-      S_("result", "Result", "Step 7. Result", !decided.length && !moved.length ? { lock: "Opens after the first motion is moved" } : moved.length ? { word: "In progress" } : { word: "Done", done: true }),
+      S_("result", "Result", "Step 7. Result", !decided.length && !moved.length && !vote ? { lock: "Opens after a motion is moved or the secret vote has ended" } : moved.length ? { word: "In progress" } : { word: "Done", done: true }),
       S_("minutes", "Minutes", "Step 8. Minutes", m !== "closed" ? { lock: "Opens after the meeting is closed" } : S.R.minutes ? blocked("minutes") : S.mins && S.mins.approved ? { word: "Done", done: true } : versions.length ? { word: "In progress" } : { word: "Not started" }),
-      S_("sign", "Sign", "Step 9. Signatures on the result", !live || !decided.length ? { lock: "Opens after a motion has a result" } : S.R.sign ? blocked("sign") : !sg || !sg.asked ? { word: "Not started" } : sg.state === "final" ? { word: "Done", done: true } : sg.state === "open" ? { word: "In progress" } : blocked("sign", sg.stateText)),
+      S_("sign", "Sign", "Step 9. Signatures on the result", !live || (!decided.length && !vote) ? { lock: "Opens after a motion or the secret vote has a result" } : S.R.sign ? blocked("sign") : !sg || !sg.asked ? { word: "Not started" } : sg.state === "final" ? { word: "Done", done: true } : sg.state === "open" ? { word: "In progress" } : blocked("sign", sg.stateText)),
       S_("close", "Close", "Step 10. Close the meeting", !live ? { lock: "Opens after the meeting is open" } : m === "closed" ? { word: "Done", done: true } : S.R.close ? blocked("close") : { word: "In progress" }),
     ];
     let nowSet = false;
@@ -298,7 +300,11 @@
     for (const x of S.motions.filter((y) => y.status !== "moved")) kids.push(el("p", { class: "small" }, `Motion ${x.n}: ${x.statusText}${x.result ? ", " + x.result.outcomeText : ""}.`));
     for (const x of moved) kids.push(motionCard(x));
     if (!moved.length && !S.motions.length) kids.push(el("p", { class: "muted" }, "No motion has been moved."));
-    if (d.meeting.status === "open" && canRun()) kids.push(moveForm());
+    // Where voting is secret and by the emailed link, a motion moved here can never get a result, and a meeting with such a motion cannot be closed. So none is offered.
+    if (!S.typedCounts) {
+      kids.push(el("p", { class: "note", id: "secret-only" }, "Voting is secret, by the link emailed to each voter who is marked present. The items marked for decision are voted on there, so no motion is moved on this page. The result shows on the secret voting page."),
+        el("p", {}, el("a", { class: "btn brass", id: "secret-vote-link", href: `/poll/#list=${S.sid}&kind=meeting&ref=${S.mid}` }, "Open secret voting")));
+    } else if (d.meeting.status === "open" && canRun()) kids.push(moveForm());
     else if (d.meeting.status !== "open") kids.push(none("Motions can be moved while the meeting is open."));
     return kids;
   }
@@ -348,6 +354,12 @@
     const kids = [el("h3", {}, `Motion ${x.n}`), el("p", {}, x.text), el("p", { class: "small muted" }, `Needs ${x.majorityText.toLowerCase()}. Moved by ${x.mover.name}, seconded by ${x.seconder.name}.`)];
     if (!canRun()) return el("section", { class: "card" }, kids);
     const err = window.VL.err();
+    if (!S.typedCounts) { // a motion moved before this change: it can only be withdrawn, so the meeting can be closed
+      const wr = text(`w-${x.n}`, { maxlength: "300" }); const wb = el("button", { class: "btn ghost", type: "button", id: "wd-go-" + x.n }, "Withdraw the motion");
+      wb.addEventListener("click", () => act("motions", err, wb, () => api("POST", p("withdraw"), { reason: wr.value.trim() }), `Motion ${x.n} was withdrawn.`, new RegExp(`^w-${x.n}$`)));
+      kids.push(field(`w-${x.n}`, "Reason for withdrawing (needed to withdraw)", wr), wb, err);
+      return el("section", { class: "card" }, kids);
+    }
     if (v && v.state === "open") {
       kids.push(el("p", { id: "vote-open-" + x.n }, `The vote is open. ${v.cast} of ${v.mayVote} have voted.`), v.notice ? el("p", { class: "small muted" }, v.notice) : null);
       if (canSetup()) { const b = el("button", { class: "btn brass", type: "button", id: "vote-close-" + x.n }, "Close the vote and count it"); b.addEventListener("click", () => act("motions", err, b, () => api("POST", p("vote/close"), {}), "The vote was closed and counted.")); kids.push(b); }
@@ -368,8 +380,14 @@
     return el("section", { class: "card" }, kids);
   }
 
+  function voteCard(v) {
+    return el("section", { class: "card", id: "secret-result" }, el("h3", {}, "Result of the secret vote"),
+      el("p", { class: "small muted" }, `Homes allowed to vote: ${v.allowed}. Voted: ${v.voted}. ${v.note}`),
+      el("ol", {}, v.questions.map((q) => el("li", {}, `${q.title}: ${q.outcome}. ${q.figures.map((f) => `${f.label} ${f.votes !== undefined ? f.votes : f.percent + "%"}`).join(", ")}.`))));
+  }
   function resultBody() {
     const kids = [statusLine("result")];
+    if (S.mins && S.mins.secretVote) kids.push(voteCard(S.mins.secretVote));
     for (const x of S.motions) {
       const r = x.result;
       kids.push(el("section", { class: "card" }, el("h3", {}, `Motion ${x.n}`), el("p", {}, x.text),
@@ -435,7 +453,7 @@
     const body = el("textarea", { id: "min-text", rows: "8", maxlength: "20000" }), src = el("select", { id: "min-src" }, opts([["human", "Written by a person"], ["ai", "Written by an AI helper"]])), why = text("min-why", { maxlength: "300" });
     const btn = el("button", { class: "btn brass", type: "submit", id: "min-go" }, vs.length ? "Save a corrected version" : "Save the draft");
     kids.push(el("form", { novalidate: true, on: { submit: (e) => { e.preventDefault(); act("minutes", err, btn, () => api("POST", `/api/lists/${S.sid}/meetings/${S.mid}/minutes`, { body: body.value, source: src.value, ...(vs.length ? { reason: why.value.trim() } : {}) }), "The minutes were saved.", /^min-(text|src|why)$/); } } },
-      el("h3", {}, vs.length ? "A corrected version" : "Write the minutes"), field("min-text", "The minutes", body), field("min-src", "Who wrote the draft", src), vs.length ? field("min-why", "Why it changed", why) : null, err, el("div", { class: "row" }, btn)));
+      el("h3", {}, vs.length ? "A corrected version" : "Write the minutes"), field("min-text", "The minutes", body), mn.secretVote ? el("p", { class: "small muted" }, "The result of the secret vote is added below what is typed here, from the ballots. It cannot be typed or changed.") : null, field("min-src", "Who wrote the draft", src), vs.length ? field("min-why", "Why it changed", why) : null, err, el("div", { class: "row" }, btn)));
     return kids;
   }
 
