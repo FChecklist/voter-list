@@ -9,6 +9,7 @@ import { need, seesFull, type StaffCtx } from "./store";
 import { maskEmail, maskName } from "./vendor/masking";
 import { squeeze } from "./text";
 import { approvalGate, minutesExtras } from "./meeting-minutes-sign";
+import { secretVoteOf, voteText, VOTE_MARK } from "./meeting-secret-vote";
 
 export interface MinutesRow { id: string; society_id: string; meeting_id: string; version: number; body: string; source: "human" | "ai"; status: "draft" | "approved"; supersedes_id: string | null; reason: string; fingerprint: string; created_by: string; created_at: number; accepted_by: string | null; accepted_at: number | null; approved_by: string | null; approved_at: number | null; approved_in_meeting_id: string | null }
 interface ActionRow { id: string; society_id: string; meeting_id: string; motion_id: string | null; text: string; owner_name: string; owner_email: string; due_date: string; status: "open" | "done" | "dropped"; created_by: string; created_at: number; updated_at: number }
@@ -31,7 +32,8 @@ export async function listMinutes(ctx: StaffCtx, meetingId: string) {
   const approved = [...rows].reverse().find((r) => r.status === "approved") ?? null;
   const latest = rows[rows.length - 1] ?? null;
   // MT-7: the rule, the circulation and the signing appear only when the Organizer typed a rule or something was sent or signed, so a list with none keeps exactly this shape
-  return { versions: rows.map((r) => viewMinutes(r, false)), latest: latest ? viewMinutes(latest) : null, approved: approved ? viewMinutes(approved) : null, ...(await minutesExtras(ctx, m, latest)) };
+  const vote = (await secretVoteOf(ctx.env, m, ctx.now)).result;
+  return { ...(vote ? { secretVote: vote } : {}), versions: rows.map((r) => viewMinutes(r, false)), latest: latest ? viewMinutes(latest) : null, approved: approved ? viewMinutes(approved) : null, ...(await minutesExtras(ctx, m, latest)) };
 }
 
 /** A new draft. After the meeting is closed, by a person or an AI helper (the source is recorded). The second and later versions are corrections: they need a reason. */
@@ -40,7 +42,13 @@ export async function draftMinutes(ctx: StaffCtx, meetingId: string, raw: unknow
   const input = asInput(raw);
   const m = await meetingOf(ctx.env, ctx.society.id, meetingId);
   if (m.status !== "closed") throw new HttpError(409, MSG.notClosed, "not_closed");
-  const body = longText(input.body, "the minutes", 10, 20000);
+  const vote = await secretVoteOf(ctx.env, m, ctx.now);
+  if (vote.running) throw new HttpError(409, MSG.minutesVoteRunning, "vote_open");
+  // the result of the secret vote is written by the software under what the person wrote; a block typed or carried over from an earlier version is replaced
+  const typed = String(input.body ?? "").split(VOTE_MARK)[0];
+  const written = longText(typed, "the minutes", 10, 20000);
+  const body = vote.result ? `${written}\n\n${voteText(vote.result)}` : written;
+  if (body.length > 20000) throw new HttpError(400, MSG.minutesTooLong, "too_long");
   const source = oneOf(input.source, SOURCES, MSG.badSource);
   const rows = await minutesOfMeeting(ctx, m.id);
   const last = rows[rows.length - 1] ?? null;

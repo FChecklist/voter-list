@@ -2,6 +2,11 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
+## Unreleased - 2 Jan 2027 (meeting and election by the secret vote can be finished; not deployed)
+
+- Meetings: the published result of the secret vote is shown on the Result step, written by the software under the minutes, and can be signed.
+- Elections: after the vote by emailed link ends, the election closes and the counting team counts its sealed ballots, then declares and reports as before. No typed count is taken.
+
 ## Unreleased - 2 Jan 2027 (payment: pay window and decided prices; not deployed)
 - Organizer pages open the payment window of IT Services when a fee is due, check the payment, then finish the step.
 - Three charges: first frozen list, each meeting, each election. Rupees in India, US dollars elsewhere. Each is off until its price is set.
