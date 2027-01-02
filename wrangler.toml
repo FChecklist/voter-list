@@ -13,6 +13,9 @@ migrations_dir = "migrations"
 
 # Secrets (never in this file): SIGNING_KEY, PEPPER, PAY_SERVICE_KEY (with the plain variables PAY_SITE and PRICE_INR; the central payment service of IT SERVICES BY RAJAT AGARWAL, off until all are set), and CF_EMAIL_TOKEN and CF_ACCOUNT_ID (the Cloudflare Email Service; RESEND_API_KEY is the older route), MAIL_FROM. The separate Attendance service (off unless all three are set; docs/ATTENDANCE-SERVICE.md): the plain variables ATTENDANCE_URL and ATTENDANCE_PUBLIC_KEY, and the secret ATTENDANCE_SERVICE_KEY.
 # Do NOT set TEST_MODE in production.
+# Payment settings, plain variables (owner's go only). Decided prices, India rupees / other countries US dollars:
+#   PAY_SITE=console.townhall-records.com  PRICE_INR=4410 PRICE_USD=49  MEETING_PRICE_INR=900 MEETING_PRICE_USD=10  ELECTION_PRICE_INR=1800 ELECTION_PRICE_USD=20
+# Apply migration 0036 before this code is deployed.
 # Results stay dark: leave RESULTS_ENABLED unset (every Results address then answers "not found"). Set it to "1" only when the owner gives the go-ahead.
 
 # The smoke-test (preview) deployment uses its own empty database, never the live one.
