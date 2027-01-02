@@ -109,7 +109,7 @@
     const btn = el("button", { class: "btn brass big", type: "submit" }, opts.cta);
     const form = el("form", { on: { submit: async (e) => {
       e.preventDefault(); err.clear();
-      await window.VL.busy(btn, async () => { btn.textContent = "Saving…"; try { await opts.save({ unit: unit.value, name: name.value, mobile: mobile.value, capacity: chosen, proxyFor: chosen === "Proxy" ? proxy.value : "" }); keep.clear(); } catch (x) { err.show(x.message); } });
+      await window.VL.busy(btn, async () => { btn.textContent = "Saving…"; try { await opts.save({ unit: unit.value, name: name.value, mobile: window.PhoneField ? window.PhoneField.value(mobile) : mobile.value, capacity: chosen, proxyFor: chosen === "Proxy" ? proxy.value : "" }); keep.clear(); } catch (x) { err.show(x.message); } });
     } } },
     el("fieldset", { style: "border:0;padding:0;margin:0" }, el("legend", { class: "big", style: "font-weight:600" }, "I am the"), el("div", { class: "choices" }, radios)),
     proxyRow,
