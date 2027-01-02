@@ -71,3 +71,8 @@ export async function waiting(h: Harness, sid: string, jar: Jar) {
   const r = await h.call("GET", `/api/lists/${sid}/records?status=submitted&limit=200`, undefined, jar);
   return (r.json.records as any[]).map((x) => ({ id: x.id as string, rev: x.revision as number }));
 }
+/** A person the team added is only invited. This stands for their own sign-in and confirm followed by the team's approval, without using up sign-in codes. */
+export function confirmAndApprove(h: Harness) {
+  h.raw.query("INSERT INTO voter_events (society_id, voter_id, ts, actor_email, actor_role, kind) SELECT society_id, id, 1, email, 'voter', 'confirmed' FROM voters WHERE status = 'invited'").run();
+  h.raw.query("UPDATE voters SET status = 'approved', confirmed_at = 1, submitted_at = 1, decided_at = 1, decided_by = 'organizer@sample.example' WHERE status = 'invited'").run();
+}
