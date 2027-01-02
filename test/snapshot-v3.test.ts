@@ -240,3 +240,12 @@ describe("snapshot version 3: who may ask, and the refusals", () => {
     expect((await w.snap()).status).toBe(429);
   });
 });
+
+// TH-12: Attendance takes only a version 3 file issued to the person sending it, so the download button must ask for exactly that.
+test("the Attendance download button asks for a version 3 file issued to the Organizer", async () => {
+  const js = readFileSync("public/assets/organizer-work.js", "utf8");
+  const extra = /\/snapshot\?asOf=\$\{day\}([^`]*)`/.exec(js)![1]!;
+  const w = await world(); const r = await w.snap(extra);
+  expect(r.status).toBe(200);
+  expect(r.json.snapshotVersion).toBe(3); expect(r.json.issuedTo).toBe(w.email);
+});

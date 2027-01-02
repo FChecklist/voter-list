@@ -152,11 +152,21 @@
   OR.body.frozen = function () {
     const ov = S.ov, L = ov.list, frozen = L.phase === "frozen";
     const pubs = ov.publications.filter((p) => p.kind === "frozen");
-    const list = pubs.length ? el("div", {}, el("h3", {}, "Final lists"), pubs.map((p) => el("div", { class: "claim" }, el("b", {}, p.event || "Final list " + p.seq), el("div", { class: "small muted" }, `Frozen at the cutoff of ${window.VL.localTime(p.cutoffLocal)} · ${p.people} people in ${p.units} units`), el("div", { class: "small" }, "Fingerprint ", el("span", { class: "mono" }, p.fingerprintShort)),
+    const list = pubs.length ? el("div", {}, el("h3", {}, "Final lists"), pubs.map((p) => el("div", { class: "claim" }, el("b", {}, p.event || "Final list " + p.seq), el("div", { class: "small muted" }, `Frozen at the cutoff of ${window.VL.localTime(p.cutoffLocal)} · ${p.people} people in ${p.units} units`), el("details", { class: "small" }, el("summary", {}, "Technical proof"), "Fingerprint ", el("span", { class: "mono" }, p.fingerprintShort)),
       el("div", { class: "row" }, el("a", { class: "btn ghost small", href: `/api/lists/${S.sid}/publications/${p.id}/export.pdf` }, "Masked PDF"), el("a", { class: "btn ghost small", href: `/api/lists/${S.sid}/publications/${p.id}/export.csv` }, "Masked CSV"), el("a", { class: "btn ghost small", href: `/api/lists/${S.sid}/publications/${p.id}/export.pdf?full=1` }, "Full PDF (Organizer)"), el("a", { class: "btn ghost small", href: `/api/lists/${S.sid}/publications/${p.id}/export.csv?full=1` }, "Full CSV (Organizer)"))))) : null;
+    // TH-12: one button gives the signed file of the final list that Attendance asks for (it holds names and email addresses: the Organizer only).
+    const attendanceFile = frozen && ov.role === "organizer" && pubs.length ? el("div", { class: "row" }, el("button", { class: "btn", type: "button", on: { click: async () => {
+      const day = String([...pubs].sort((a, b) => b.seq - a.seq)[0].cutoffLocal || "").slice(0, 10);
+      try {
+        const file = await api("GET", `/api/v/${String(L.link).split("/").pop()}/snapshot?asOf=${day}&snapshotVersion=3`);
+        const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(file)], { type: "application/json" })), download: `voter-list-final-${day}.json` });
+        document.body.append(a); a.click(); URL.revokeObjectURL(a.href); a.remove();
+      } catch (x) { fail(x); }
+    } } }, "Download the file for Attendance"), el("span", { class: "tiny muted" }, "It holds names and email addresses. Please keep it private.")) : null;
     if (frozen) {
       const reason = el("input", { id: "rr", type: "text", maxlength: "300", placeholder: "Why? e.g. Special meeting in January" }), typed = el("input", { id: "rt", type: "text", placeholder: "REOPEN", autocomplete: "off" }), err = window.VL.err();
-      return [el("p", { class: "note ok" }, "The final list is frozen and signed. Anyone with the voter link can see it and check the proof."), list,
+      return [el("p", { class: "note ok" }, "The final list is frozen and signed. Anyone with the voter link can see it and check the proof."), list, attendanceFile,
+        el("div", { class: "row" }, el("a", { class: "btn ghost small", href: "https://wa.me/?text=" + encodeURIComponent("We made our voter list with Townhall Records: " + location.origin), target: "_blank", rel: "noopener" }, "Tell another association")),
         el("details", {}, el("summary", {}, "Need a new round? Reopen the list"), el("p", { class: "small muted" }, "Earlier final lists stay exactly as they are. Voters can enroll and change records again until you freeze a new list."), el("label", { for: "rr" }, "Reason"), reason, el("label", { for: "rt" }, "Type REOPEN to confirm"), typed, err,
           el("div", { class: "row" }, el("button", { class: "btn", type: "button", on: { click: async () => { try { await api("POST", `/api/lists/${S.sid}/reopen`, { reason: reason.value, confirm: typed.value }); toast("Reopened."); await OR.reload("setup"); } catch (e) { err.show(e.message); } } } }, "Reopen the list")))];
     }
