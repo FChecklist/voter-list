@@ -8,10 +8,12 @@ import { offsetAt, tzOf, usWhen, type Tz } from "./tz";
 import { HttpError, rateLimit, sendMail } from "./auth";
 import { commit, guardMissing, pseudonym, staffActor } from "./audit";
 import type { Env } from "./db";
+import type { PollResult } from "./polls";
 import { localToMs } from "./lists";
 import { MSG } from "./meeting-messages";
 import { guardExists } from "./audit";
 import { fingerprintOf, meetingOf, needMeet, notErased, words, whole, type MeetingRow } from "./meeting-core";
+import { secretVoteOf } from "./meeting-secret-vote";
 import { Collector, D1SignStore, OpenMotionError, StaleResultError, resultVersion, signTablesExist, type InvRow, type ReqRow } from "./meeting-signing-store";
 import { need, type SocietyRow, type StaffCtx } from "./store";
 import { cleanEmail } from "./text";
@@ -38,9 +40,13 @@ export async function resultOf(env: Env, m0: MeetingRow) {
   const rs = new Map((await db.prepare("SELECT * FROM mtg_results WHERE meeting_id = ?").bind(m.id).all<Record<string, unknown>>()).results.map((r) => [r.motion_id as string, r]));
   const numberOf = new Map(xs.map((x) => [x.id as string, x.number as number]));
   const n = (v: unknown) => (v === undefined ? null : v);
+  // the stored result of the meeting's secret vote, if it has been published (never added up here: this has no clock). A meeting without one keeps the same fingerprint as before.
+  const stored = await db.prepare("SELECT results_json FROM pl_polls WHERE society_id = ? AND kind = 'meeting' AND ref_id = ? AND source_version = ? AND state = 'open' AND results_json IS NOT NULL").bind(m.society_id, m.id, m.notice_version).first<{ results_json: string }>();
+  const vote = stored ? (JSON.parse(stored.results_json) as PollResult) : null;
   const doc = {
     kind: "meeting-result", version: 1,
     meeting: { id: m.id, number: m.number, title: m.title, type: m.meeting_type, startsAt: m.starts_at },
+    ...(vote ? { secretVote: vote } : {}),
     decisions: xs.map((x) => {
       const r = rs.get(x.id as string);
       return {
@@ -49,7 +55,7 @@ export async function resultOf(env: Env, m0: MeetingRow) {
       };
     }),
   };
-  return { doc, version, decided: xs.filter((x) => rs.has(x.id as string)).length, fingerprint: await fingerprintOf(doc) };
+  return { doc, version, decided: xs.filter((x) => rs.has(x.id as string)).length + (vote?.questions.length ?? 0), fingerprint: await fingerprintOf(doc) };
 }
 
 /** A motion that is moved and has no result yet. While one is open the result cannot be asked for signing and cannot become final (it could then never be decided: a final result cannot change). */
@@ -140,6 +146,7 @@ export async function askSigners(ctx: StaffCtx, meetingId: string, raw: unknown,
   const dl = typeof o.deadline === "string" ? localToMs(o.deadline, tzOf(ctx.society)) : null;
   if (dl === null || dl < ctx.now + MIN_TTL || dl > ctx.now + MAX_TTL) throw new HttpError(400, MSG.signBadDeadline, "bad_deadline");
   if (await openMotions(ctx.env, m.id)) throw new HttpError(409, MSG.signMotionOpen, "motion_open");
+  if ((await secretVoteOf(ctx.env, m, ctx.now)).running) throw new HttpError(409, MSG.signVoteRunning, "vote_open"); // also adds the ballots up, once, when voting has ended
   const result = await resultOf(ctx.env, m);
   if (result.decided < 1) throw new HttpError(409, MSG.signNothing, "nothing_to_sign");
   const live = await liveOf(ctx.env, m.id);
@@ -273,7 +280,7 @@ export async function showToSigner(env: Env, society: SocietyRow, meetingId: str
   const { id: _id, ...meeting } = cur.doc.meeting; // the meeting's own id is the address of the page; everything else is exactly what the fingerprint covers
   const at = (ms: number) => new Date(ms + offsetAt(tzOf(society), ms) * 60_000).toISOString().slice(0, 16);
   return {
-    body: { state: "open", text: MSG.signViewOpen, words: MSG.signConfirmWords, result: { kind: cur.doc.kind, version: cur.doc.version, meeting: { ...meeting, startsAtLocal: at(meeting.startsAt as number) }, decisions: cur.doc.decisions }, fingerprint: cur.fingerprint, deadline: at(rq.deadline_at), deadlineText: usWhen(rq.deadline_at, tzOf(society)), startsAtText: usWhen(meeting.startsAt as number, tzOf(society)) },
+    body: { state: "open", text: MSG.signViewOpen, words: MSG.signConfirmWords, result: { kind: cur.doc.kind, version: cur.doc.version, meeting: { ...meeting, startsAtLocal: at(meeting.startsAt as number) }, decisions: cur.doc.decisions, ...(cur.doc.secretVote ? { secretVote: cur.doc.secretVote } : {}) }, fingerprint: cur.fingerprint, deadline: at(rq.deadline_at), deadlineText: usWhen(rq.deadline_at, tzOf(society)), startsAtText: usWhen(meeting.startsAt as number, tzOf(society)) },
     status: 200, headers: NO_STORE,
   };
 }

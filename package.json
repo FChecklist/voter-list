@@ -1,7 +1,7 @@
 {
   "name": "voter-list",
   "private": true,
-  "version": "0.28.0",
+  "version": "0.28.1",
   "type": "module",
   "description": "Townhall Records Voter List: build, clean, review, publish and freeze an association's voter list, with a signed audit trail.",
   "scripts": {
