@@ -2,7 +2,11 @@
 
 Newest first. Dates are in IST. Every deployed change gets a new version here, in `public/version.json` and in `KNOWLEDGE.md` (see the Version section there).
 
-## Unreleased - 2 Jan 2027 (every voter signs in by email; not deployed)
+## 0.27.8 - 2027-01-02 (PRs 52, 53)
+
+Change ID CHG-TOWNHALL-20270102-002. No database change, no terms or legal text change. The commit field names `b7f706f`.
+
+- Also: sign-in screens offer a way to ask for set-up; registration number optional; no invite is claimed when no e-mail is sent; large photos are shrunk; the activity file shows local time; no voting rule is preselected.
 
 - A person added by the team is now invited, not approved: they sign in, confirm and send, then the team approves.
 - The one-button bulk approval of uploaded people (never released) is removed.
