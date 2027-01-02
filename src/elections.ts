@@ -13,6 +13,7 @@ import { localToMs, msToLocal, noContactDetails } from "./lists";
 import { need, type SocietyRow, type StaffCtx } from "./store";
 import { cleanEmail, squeeze } from "./text";
 import { canonical } from "./vendor/canonical";
+import type { PollRow } from "./polls";
 import { randomHex, sha256Hex } from "./vendor/crypto";
 import { maskEmail } from "./vendor/masking";
 
@@ -59,13 +60,26 @@ export const hiddenDraft = (e: Pick<ElectionRow, "status" | "cancelled_from">): 
 /** Every action that must not touch a cancelled election starts here. */
 export function assertNotCancelled(e: Pick<ElectionRow, "status">): void { if (e.status === "cancelled") throw new HttpError(409, EL.cancelled, "cancelled"); }
 
+/** Project TOWNHALL, CHG-TOWNHALL-20270102-VOTERESULTS: the election's opened secret vote by emailed link, if there is one. Its own end time is when voting closes. */
+export const linkPollOf = (env: Env, eid: string) => env.DB.prepare("SELECT * FROM pl_polls WHERE kind = 'election' AND ref_id = ? AND state = 'open'").bind(eid).first<PollRow>();
+
+/** What the election screens need about a vote by link: its times and, as the turnout, how many homes have voted (never what). */
+async function linkPart(env: Env, e: ElectionRow, now: number) {
+  const p = e.status === "cancelled" ? null : await linkPollOf(env, e.id);
+  if (!p) return {};
+  const n = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM pl_voted WHERE poll_id = ?) AS voted, (SELECT COUNT(*) FROM pl_voters WHERE poll_id = ?) AS eligible").bind(p.id, p.id).first<{ voted: number; eligible: number }>();
+  return { linkVote: { id: p.id, ended: now >= p.closes_at }, turnout: { voted: n?.voted ?? 0, eligible: n?.eligible ?? 0 } };
+}
+
 /** Reads one election. Voting that has reached its stated closing time is closed here, by itself, before the row is returned (EL-5): see `settleClosing`. */
 export async function getElection(env: Env, societyId: string, eid: string, now: number): Promise<ElectionRow> {
   const read = () => env.DB.prepare("SELECT * FROM el_elections WHERE society_id = ? AND id = ?").bind(societyId, String(eid).slice(0, 60)).first<ElectionRow>();
   const first = await read();
   if (!first) throw new HttpError(404, EL.notFound, "not_found");
   let e = norm(first);
-  if (e.status === "voting" && now >= e.voting_close_at) { await settleClosing(env, societyId, e, now); e = norm((await read()) ?? e); }
+  const link = await linkPollOf(env, e.id);
+  if (link && (e.status === "candidates_final" || e.status === "voting") && now >= link.closes_at) { await settleClosing(env, societyId, e, now, link.closes_at); e = norm((await read()) ?? e); }
+  else if (e.status === "voting" && now >= e.voting_close_at) { await settleClosing(env, societyId, e, now); e = norm((await read()) ?? e); }
   return e;
 }
 
@@ -74,7 +88,7 @@ async function settleAll(env: Env, societyId: string, rs: ElectionRow[], now: nu
   const out: ElectionRow[] = [];
   for (const raw of rs) {
     const e = norm(raw);
-    if (e.status !== "voting" || now < e.voting_close_at) { out.push(e); continue; }
+    if (e.status !== "candidates_final" && (e.status !== "voting" || now < e.voting_close_at)) { out.push(e); continue; }
     try { out.push(await getElection(env, societyId, e.id, now)); } catch { out.push(e); } // one election that cannot be settled never affects the others
   }
   return out;
@@ -85,12 +99,12 @@ async function settleAll(env: Env, societyId: string, rs: ElectionRow[], now: nu
  *  The close is recorded at the stated closing time (`closed_at = voting_close_at`), with a trail line and a signed audit entry that say it closed by itself.
  *  Fail closed: the rule that stops a manual CLOSE (nobody who can run the election may stand) is checked inside the same batch. If it is broken the election is NOT closed:
  *  it stays 'voting', but no vote is accepted (the clock checks and the ballot guards refuse it) and no count can start (a count needs 'closed') until the rule is mended; the next request then closes it. */
-async function settleClosing(env: Env, societyId: string, e: ElectionRow, now: number): Promise<void> {
-  const closeAt = e.voting_close_at;
+async function settleClosing(env: Env, societyId: string, e: ElectionRow, now: number, linkEnd?: number): Promise<void> {
+  const closeAt = linkEnd ?? e.voting_close_at;
   try {
     await commit(env, societyId, [
       guardMissing(env, EL.staffStands, "SELECT 1 FROM el_nominations n WHERE n.election_id = ? AND n.status IN ('submitted','accepted') AND lower(n.email) IN (SELECT lower(email) FROM memberships WHERE society_id = ? AND status = 'active')", e.id, societyId),
-      env.DB.prepare("UPDATE el_elections SET status = 'closed', closed_at = voting_close_at WHERE id = ? AND status = 'voting' AND voting_close_at <= ?").bind(e.id, now), guardChanged(env, EL.notStatus),
+      env.DB.prepare("UPDATE el_elections SET status = 'closed', closed_at = ? WHERE id = ? AND status = ? AND ? <= ?").bind(closeAt, e.id, e.status, closeAt, now), guardChanged(env, EL.notStatus),
       eventStmt(env, societyId, e.id, closeAt, "election.voting_closed", "system", "Voting closed by itself at the stated closing time."),
     ], "election.voting_closed_auto", { system: true }, { election: e.id, closedAt: closeAt, auto: 1 }, now);
   } catch (err) {
@@ -340,6 +354,7 @@ export async function staffView(ctx: StaffCtx, eid: string) {
     nominations: noms.map((n) => ({ ...nomView(n, true), ...(ctx.role === "organizer" ? {} : { email: maskEmail(n.email) }) })), // a co-organizer sees nominees' email addresses masked, as in nominationsForTeam
     turnout: e.status === "draft" || e.status === "notice" || e.status === "candidates_final" || e.status === "cancelled" ? null : await counts(ctx.env, e),
     scheduleHistory: await scheduleHistory(ctx.env, e.id, tzOf(ctx.society)),
+    ...(await linkPart(ctx.env, e, ctx.now)),
     // EL-7: present only when a signing rule or request exists, so every older election keeps exactly the shape it had (the module is loaded only then)
     ...((await (await import("./election-signing-store")).elSignTablesExist(ctx.env)) ? await (await import("./election-signing")).signingPart(ctx.env, e, tzOf(ctx.society), ctx.now) : {}),
   };
@@ -382,6 +397,7 @@ export async function publicElection(env: Env, now: number, society: SocietyRow,
     scheduleHistory: await scheduleHistory(env, e.id, tzOf(society)),
     candidates: final ? accepted.map((n) => nomView(n, false)) : [],
     turnout: ["voting", "closed", "counted", "declared"].includes(e.status) ? await counts(env, e) : null,
+    ...(await linkPart(env, e, now)),
     signoff: e.signoff_json ? JSON.parse(e.signoff_json) : null,
   };
 }
