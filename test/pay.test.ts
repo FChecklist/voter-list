@@ -167,3 +167,40 @@ describe("price slot: round 31 fixes", () => {
     expect(calls.length).toBe(0);
   });
 });
+
+// CHG-TOWNHALL-20270102-PAY: rupees in India, US dollars elsewhere, and one fee for each meeting and each election.
+describe("the decided prices", () => {
+  const ALL = { PRICE_INR: "4410", PRICE_USD: "49", MEETING_PRICE_INR: "900", MEETING_PRICE_USD: "10", ELECTION_PRICE_INR: "1800", ELECTION_PRICE_USD: "20", PAY_SERVICE_KEY: "site-key-for-tests", PAY_SITE: "voterlist.example", MEETINGS_ENABLED: "1", ELECTIONS_ENABLED: "1" };
+
+  test("India pays rupees and every other country pays US dollars, for each of the three fees", async () => {
+    for (const [country, currency, amounts] of [["IN", "INR", [441000, 90000, 180000]], ["US", "USD", [4900, 1000, 2000]]] as const) {
+      const calls = fakeCentral();
+      const { h, jar, sid } = await listWithOnePerson(ALL);
+      for (const [i, purpose] of (["save_version_1", "meeting", "election"] as const).entries()) {
+        const o = await h.call("POST", `/api/lists/${sid}/orders`, { purpose }, jar, { "cf-ipcountry": country });
+        expect(o.status).toBe(201);
+        expect(o.json.checkout.currency).toBe(currency);
+        expect(o.json.checkout.amount).toBe(amounts[i]!);
+        expect(calls.at(-1)!.body.plan).toBe(purpose);
+      }
+    }
+  });
+
+  test("a US dollar payment is checked and freezes the list; a meeting asks for its own fee and uses it once", async () => {
+    const answers: { amount: number; currency: string; plan?: string } = { amount: 4900, currency: "USD" };
+    fakeCentral(answers);
+    const { h, jar, sid } = await listWithOnePerson(ALL);
+    const o = await h.call("POST", `/api/lists/${sid}/orders`, { purpose: "save_version_1" }, jar, { "cf-ipcountry": "GB" });
+    expect((await h.call("POST", `/api/lists/${sid}/orders/${o.json.id}/verify`, verifyBody(o.json.checkout.orderId), jar)).json.status).toBe("paid");
+    expect((await h.call("POST", `/api/lists/${sid}/publish/frozen`, FREEZE, jar)).status).toBe(201);
+
+    const meeting = { title: "Annual meeting", type: "annual", mode: "in_person", place: "Hall", startsAt: "2030-01-10T10:00" };
+    const refused = await h.call("POST", `/api/lists/${sid}/meetings`, meeting, jar);
+    expect(refused.json.code).toBe("payment_required");
+    Object.assign(answers, { amount: 90000, currency: "INR", plan: "meeting" });
+    const m = await h.call("POST", `/api/lists/${sid}/orders`, { purpose: "meeting" }, jar);
+    expect((await h.call("POST", `/api/lists/${sid}/orders/${m.json.id}/verify`, verifyBody(m.json.checkout.orderId), jar)).json.status).toBe("paid");
+    expect((await h.call("POST", `/api/lists/${sid}/meetings`, meeting, jar)).status).toBe(201);
+    expect((await h.call("POST", `/api/lists/${sid}/meetings`, meeting, jar)).json.code).toBe("payment_required");
+  });
+});

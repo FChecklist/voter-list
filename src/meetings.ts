@@ -17,6 +17,7 @@ import { signingPart } from "./meeting-signing";
 import { DAY_TYPES, checkWindow, dayNumber, type DayType } from "./meeting-window";
 import { buildRoll, localToday, need, seesFull, type StaffCtx } from "./store";
 import { maskEmail, maskName } from "./vendor/masking";
+import { paidOrder, useOrder } from "./orders";
 
 const actorOf = (ctx: StaffCtx) => staffActor(ctx.env, ctx.email, ctx.role);
 type Input = Record<string, unknown>;
@@ -92,12 +93,14 @@ export async function createMeeting(ctx: StaffCtx, raw: unknown) {
   const visibility = input.visibility === undefined ? "private" : oneOf(input.visibility, VISIBILITY, MSG.badVisibility);
   const session = input.attendanceSessionId === undefined || input.attendanceSessionId === null || input.attendanceSessionId === "" ? null : await linkable(ctx.env, ctx.society, input.attendanceSessionId, ctx.now);
   const pid = await pseudonym(ctx.env, ctx.email);
+  const paid = await paidOrder(ctx, "meeting", "Each meeting needs its fee to be paid first. Nothing has been charged.");
   for (let attempt = 0; ; attempt++) {
     const id = uid("mtg");
     try {
       const seq = await commit(ctx.env, ctx.society.id, [
         ctx.env.DB.prepare("INSERT INTO mtg_meetings (id, society_id, number, title, meeting_type, starts_at, place, mode, status, visibility, attendance_session_id, notice_version, created_by, created_at) SELECT ?, ?, COALESCE(MAX(number), 0) + 1, ?, ?, ?, ?, ?, 'draft', ?, ?, 0, ?, ? FROM mtg_meetings WHERE society_id = ?")
           .bind(id, ctx.society.id, title, type, at, place, mode, visibility, session, pid, ctx.now, ctx.society.id),
+        ...(paid ? useOrder(ctx.env, paid, id) : []),
       ], "meeting.created", await actorOf(ctx), { meeting: id, type, mode, visibility, linked: !!session }, ctx.now);
       return { meeting: viewMeeting(await meetingOf(ctx.env, ctx.society.id, id), tzOf(ctx.society)), audit: seq };
     } catch (e) {
