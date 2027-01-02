@@ -14,6 +14,15 @@ import { electionsOn } from "./elections";
 import { msToLocal } from "./lists";
 import { tzOf } from "./tz";
 import type { Env } from "./db";
+
+/** TH-15: plain names for the activity file. The technical name stays in its own column. The first match wins. */
+const PLAIN: Array<[RegExp, string]> = [
+  [/records\/import/, "Uploaded a list"], [/records\/approve-uploaded/, "Approved uploaded people"], [/records\/decide/, "Approved or sent back records"], [/records\/remove/, "Removed records"],
+  [/\/confirm$/, "A voter sent a record"], [/\/docs/, "A document was added or removed"], [/\/records/, "A record was added or changed"], [/\/team/, "The team was changed"], [/\/start$/, "A sign-in code was asked for"], [/\/verify$/, "Signed in"], [/\/logout$/, "Signed out"],
+  [/publish|freeze/, "The list was published"], [/ballot|poll/, "Voting"], [/attendance/, "Attendance"], [/meetings/, "Meetings"], [/mail|email|otp/i, "An email was handled"], [/^(POST|PATCH) \/api\/lists\/[^/]+$/, "List settings were changed"],
+];
+const tzLabel = (s: SocietyRow) => s.tz_name || "list time";
+const plainAction = (action: string) => PLAIN.find(([re]) => re.test(action))?.[1] ?? "Other activity";
 import type { SocietyRow, StaffCtx } from "./store";
 
 export interface PollReq { env: Env; now: number; url: URL; params: Record<string, string>; ip: string; actor: { email?: string; societyId?: string }; body: (maxBytes?: number) => Promise<Record<string, unknown>> }
@@ -54,8 +63,8 @@ export function mountPolls(m: PollMount) {
   route("GET", `${L}/activity.csv`, async (r) => {
     const c = await m.anyList(r);
     if (c.role !== "organizer") throw new HttpError(403, "Only the Organizer can do this.", "forbidden");
-    const rows = (await activityOf(c.env, c.society.id)).map((a) => [msToLocal(a.ts, tzOf(c.society)).replace("T", " "), a.action, a.email, a.ip, a.status || ""]);
-    return file(toCsv([["Date and time", "Transaction", "Email", "IP address", "Status"], ...rows]), "text/csv; charset=utf-8", "activity-log.csv");
+    const rows = (await activityOf(c.env, c.society.id)).map((a) => [new Date(a.ts).toISOString().slice(0, 19).replace("T", " "), plainAction(a.action), msToLocal(a.ts, tzOf(c.society)).replace("T", " "), a.action, a.email, a.ip, a.status || ""]);
+    return file(toCsv([["Date and time (UTC)", "What happened", `Date and time (${tzLabel(c.society)})`, "Transaction", "Email", "IP address", "Status"], ...rows]), "text/csv; charset=utf-8", "activity-log.csv");
   });
 
   // the holder of a voting link

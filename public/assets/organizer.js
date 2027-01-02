@@ -118,13 +118,14 @@
       weight: el("select", { id: "lw" }, [["equal", "Equal: every unit has the same weight"], ["unequal", "Votes are weighted (for example by share of the building)"]].map(([v, t]) => el("option", { value: v, selected: L ? L.weightMode === v : v === "equal" }, t))),
       reasonPublic: el("select", { id: "lq" }, [["role", "Only reasons that follow from the role (for example Tenant or Co-owner). Dues and private notes stay private."], ["none", "No reasons at all on the public list"], ["all", "Every reason, including unpaid dues and private notes"]].map(([v, t]) => el("option", { value: v, selected: (L && L.reasonPublic ? L.reasonPublic : "role") === v }, t))),
     };
-    let rule = L ? L.ruleCode : 2;
-    const ruleBox = el("div", { class: "choices" }, rules.map((r) => el("label", {}, el("input", { type: "radio", name: "rule", value: r.code, checked: r.code === rule, on: { change: () => { rule = r.code; } } }), el("span", {}, r.name, el("small", {}, r.blurb + (r.proxy ? " A signed proxy form is needed." : ""))))));
+    let rule = L ? L.ruleCode : null; // A4-TH-01: nothing is chosen until the person chooses what the bylaws say
+    const ruleBox = el("div", { class: "choices" }, rules.map((r) => el("label", {}, el("input", { type: "radio", name: "rule", value: r.code, required: true, checked: r.code === rule, on: { change: () => { rule = r.code; } } }), el("span", {}, r.name, el("small", {}, r.blurb + (r.proxy ? " A signed proxy form is needed." : ""))))));
     const kindSync = () => { f.kindOther.parentElement.classList.toggle("hidden", f.kind.value !== "Others"); }; f.kind.addEventListener("change", kindSync);
     const btn = el("button", { class: "btn brass big", type: "submit" }, creating ? "Create the list and get the link" : "Save the changes");
     const dis = !org || frozen;
     const form = el("form", { on: { submit: async (e) => {
       e.preventDefault(); err.clear();
+      if (rule === null) { err.show("Please choose who may vote."); return; }
       const body = { name: f.name.value, kind: f.kind.value, kindOther: f.kindOther.value, state: f.state.value, ...(creating ? { country: f.country.value, tzName: VL.browserZone() } : {}), regNo: f.regNo.value, regOffice: f.regOffice.value, ruleCode: rule, weightMode: f.weight.value, reasonPublic: f.reasonPublic.value, docsRequired: f.docs.isOn(), cutoff: f.cutoff.value || null };
       await window.VL.busy(btn, async () => {
         try {
@@ -185,16 +186,16 @@
         else if (ta.value.trim()) body = { format: "paste", text: ta.value }; else { err.show("Please choose a file or paste some rows."); return; }
         const x = await api("POST", `/api/lists/${S.sid}/records/import`, { ...body, dryRun: dry });
         if (dry) {
-          window.VL.fill(out, el("div", { class: "note" }, el("b", {}, `${x.willAdd} people will be invited`), `, out of ${x.read} rows read.`, " Skipped: ", Object.entries(x.skipped).filter(([, n]) => n).map(([k, n]) => `${n} ${({ duplicate: "already there", noEmail: "without a usable email address", noUnit: "without a unit", notAllowed: "with a role this list does not allow", noName: "without a name", badUnit: "with a unit or member ID that could not be used (too long, odd characters, or a mobile number or email address)" })[k]}`).join(", ") || "none", "."),
+          window.VL.fill(out, el("div", { class: "note" }, el("b", {}, `${x.willAdd} people will be added`), `, out of ${x.read} rows read.`, " Skipped: ", Object.entries(x.skipped).filter(([, n]) => n).map(([k, n]) => `${n} ${({ duplicate: "already there", noEmail: "without a usable email address", noUnit: "without a unit", notAllowed: "with a role this list does not allow", noName: "without a name", badUnit: "with a unit or member ID that could not be used (too long, odd characters, or a mobile number or email address)" })[k]}`).join(", ") || "none", "."),
             x.problems.length ? el("ul", { class: "small" }, x.problems.slice(0, 8).map((p) => el("li", {}, typeof p === "string" ? p : p.message || JSON.stringify(p)))) : null,
             x.rights && x.rights.wouldRefuse ? el("p", { class: "note bad" }, x.rights.wouldRefuse) : null,
-            x.willAdd && !(x.rights && x.rights.wouldRefuse) ? el("div", { class: "row" }, el("button", { class: "btn brass", type: "button", on: { click: () => send(false) } }, `Invite ${x.willAdd} people`)) : null);
-        } else { paste.clear(); toast(`${x.added} people invited. They will find their details ready when they sign in.`); await OR.reload("share"); }
+            x.willAdd && !(x.rights && x.rights.wouldRefuse) ? el("div", { class: "row" }, el("button", { class: "btn brass", type: "button", on: { click: () => send(false) } }, `Add ${x.willAdd} people`)) : null);
+        } else { paste.clear(); toast(`${x.added} people added. No email is sent: share the link, and they will find their details ready when they sign in.`); await OR.reload("share"); }
       } catch (x) { err.show(x.message); }
     };
     const paste = window.VL.keep(ta, "upload:" + S.sid);
     return el("details", { style: "margin-top:12px", open: !!ta.value }, el("summary", { class: "big", style: "cursor:pointer" }, "Already have a list? Upload it (optional)"),
-      el("p", { class: "small muted" }, "People you upload are invited, not approved. Each one signs in, checks their details and confirms. ", el("a", { href: "/api/template.xlsx" }, "Excel template"), " · ", el("a", { href: "/api/template.csv" }, "CSV template")),
+      el("p", { class: "small muted" }, "People you upload are added, not yet approved. No email is sent to them. Each one signs in, checks their details and confirms. ", el("a", { href: "/api/template.xlsx" }, "Excel template"), " · ", el("a", { href: "/api/template.csv" }, "CSV template")),
       el("label", { for: "uf" }, "A CSV or Excel file"), file, ta, err, el("div", { class: "row" }, el("button", { class: "btn", type: "button", on: { click: () => send(true) } }, "Preview what will happen")), out);
   }
 

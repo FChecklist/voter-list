@@ -3,9 +3,9 @@
   const { el, api, toast, fail } = window.VL;
   const OR = window.OR, S = OR.S;
   const R = { tab: "submitted", q: "", sel: new Set(), data: null, off: 0 };
-  const TABS = [["submitted", "Waiting", "submitted"], ["sent_back", "Sent back", "sent_back"], ["approved", "Approved", "approved"], ["invited", "Invited", "invited"], ["all", "All", null]];
+  const TABS = [["submitted", "Waiting", "submitted"], ["sent_back", "Sent back", "sent_back"], ["approved", "Approved", "approved"], ["invited", "Uploaded", "invited"], ["all", "All", null]];
   const HK = { created: "Started by the voter", confirmed: "Sent by the voter", edited: "Details changed", resubmitted: "Sent again by the voter", approved: "Approved", sent_back: "Sent back", imported: "Prepared from an upload", added: "Added by the team", corrected: "Corrected", removed: "Removed", withdrawn: "Withdrawn by the voter", undone: "Undone", doc_added: "Document added", doc_removed: "Document removed", voter_chosen: "Authorized (or un-authorized) to vote for the unit", weight: "Vote weight set" };
-  const STATUS = { invited: ["Invited", "info"], draft: ["Not sent", ""], submitted: ["Waiting", "warn"], approved: ["Approved", "ok"], sent_back: ["Sent back", "bad"] };
+  const STATUS = { invited: ["Uploaded", "info"], draft: ["Not sent", ""], submitted: ["Waiting", "warn"], approved: ["Approved", "ok"], sent_back: ["Sent back", "bad"] };
 
   // ------------------------------------------------------------------------------------------------ Step 4: check the records
   OR.body.review = function () {
@@ -34,10 +34,10 @@
     }
     const bulk = el("div");
     function bar() {
-      const n = R.sel.size; const items = () => R.data.records.filter((r) => R.sel.has(r.id)).map((r) => ({ id: r.id, rev: r.revision }));
+      const n = R.sel.size; const waiting = R.data.records.filter((r) => R.sel.has(r.id)).every((r) => r.status === "submitted"); /* TH-08: only a record the voter has sent can be approved or sent back */ const items = () => R.data.records.filter((r) => R.sel.has(r.id)).map((r) => ({ id: r.id, rev: r.revision }));
       window.VL.fill(bulk, n ? el("div", { class: "bulkbar", role: "region", "aria-label": "Actions for the selected records" }, el("b", {}, `${n} selected`),
-        el("button", { class: "btn brass small", type: "button", on: { click: () => decide(items(), "approve") } }, "Approve"),
-        el("button", { class: "btn small", type: "button", on: { click: async () => { const a = await window.VL.ask("Not approved: tell the voter what to fix", "The voter sees this and can fix and send again. Please do not write mobile numbers or email addresses.", [{ name: "reason", type: "textarea", label: "What should the voter fix?", max: 400 }], "Send back"); if (a) decide(items(), "send_back", a.reason); } } }, "Not approved…"),
+        waiting ? el("button", { class: "btn brass small", type: "button", on: { click: () => decide(items(), "approve") } }, "Approve") : null,
+        !waiting ? null : el("button", { class: "btn small", type: "button", on: { click: async () => { const a = await window.VL.ask("Not approved: tell the voter what to fix", "The voter sees this and can fix and send again. Please do not write mobile numbers or email addresses.", [{ name: "reason", type: "textarea", label: "What should the voter fix?", max: 400 }], "Send back"); if (a) decide(items(), "send_back", a.reason); } } }, "Not approved…"),
         el("button", { class: "btn ghost small", style: "color:#fff;border-color:#fff", type: "button", on: { click: async () => { const a = await window.VL.ask("Remove these records?", "They leave the list and the queue. You can undo this straight after.", [{ name: "reason", label: "Why? (a few words)", max: 200 }], "Remove"); if (a) { try { const x = await api("POST", `/api/lists/${S.sid}/records/remove`, { ids: [...R.sel], reason: a.reason }); R.sel.clear(); toast(`${x.removed} removed.`); await OR.reload("review"); } catch (e) { fail(e); } } } } }, "Remove…")) : null);
     }
     async function decide(items, decision, reason) {
@@ -86,7 +86,7 @@
       el("h3", {}, "History"), el("ol", { class: "timeline" }, x.history.map((h) => el("li", { class: h.kind === "sent_back" ? "bad" : h.kind === "approved" ? "ok" : "" }, el("b", {}, HK[h.kind] || h.kind), / by /.test(HK[h.kind] || "") ? "" : " by " + h.by, h.you ? " (you)" : "", " ", el("span", { class: "muted small" }, window.VL.fmtDate(h.at)), h.reason && h.kind === "sent_back" ? el("div", { class: "small" }, h.reason) : null))),
       open ? el("details", {}, el("summary", {}, "Correct a detail"), el("div", { class: "fieldrow" }, el("div", {}, el("label", { for: "e1" }, "Unit"), ed.unit), el("div", {}, el("label", { for: "e2" }, "Name"), ed.name), el("div", {}, el("label", { for: "e3" }, "Mobile number"), ed.mobile), el("div", {}, el("label", { for: "e4" }, "Role"), ed.capacity)), el("label", { for: "e5" }, "Proxy for (owner's name)"), ed.proxyFor, el("label", { for: "e7" }, "Allowed to vote?"), vs.can, el("div", {}, el("label", { for: "e8" }, "Why is this person not allowed to vote?"), vs.why, vs.note, locked ? el("p", { class: "tiny muted" }, "The Organizer gave this reason, so only the Organizer can change it.") : null), el("label", { for: "e6" }, "Why is it being corrected?"), why, err, el("div", { class: "row" }, el("button", { class: "btn small", type: "button", on: { click: saveEdit } }, "Save the correction"))) : null,
       el("div", { class: "row end" }, el("button", { class: "btn ghost", type: "button", on: { click: () => d.close() } }, "Close"),
-        open && r.status !== "approved" ? [el("button", { class: "btn", type: "button", on: { click: act("send_back") } }, "Not approved…"), el("button", { class: "btn brass", type: "button", on: { click: act("approve") } }, "Approve")] : null,
+        open && r.status === "submitted" ? [el("button", { class: "btn", type: "button", on: { click: act("send_back") } }, "Not approved…"), el("button", { class: "btn brass", type: "button", on: { click: act("approve") } }, "Approve")] : null,
         null));
     d.addEventListener("close", () => d.remove()); document.body.append(d); voteSync(); d.showModal();
   }

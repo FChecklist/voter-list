@@ -178,6 +178,20 @@
   }
 
   // ---- step 5
+  /** A large photo becomes a JPEG under 400 KB, in steps of smaller size. If the browser cannot do it, the original goes on to the size check. */
+  async function shrinkPhoto(f) {
+    try {
+      const img = await createImageBitmap(f);
+      for (const side of [2000, 1600, 1200, 900]) {
+        const k = Math.min(1, side / Math.max(img.width, img.height));
+        const c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+        const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.8));
+        if (blob && blob.size <= 400 * 1024) return new File([blob], f.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
+      }
+    } catch { /* an old browser: keep the original */ }
+    return f;
+  }
   function docsBody() {
     const r = cur(); if (!r) return [];
     const err = window.VL.err(); const max = r.docsMax || 3;
@@ -186,7 +200,8 @@
     const file = el("input", { id: "fl" + uidn, type: "file", accept: ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" });
     const btn = el("button", { class: "btn", type: "button" }, "Add this document");
     btn.addEventListener("click", async () => {
-      err.clear(); const f = file.files[0]; if (!f) { err.show("Please choose a file first."); return; }
+      err.clear(); let f = file.files[0]; if (!f) { err.show("Please choose a file first."); return; }
+      if (f.size > 400 * 1024 && /^image\/(jpeg|png)$/.test(f.type)) f = await shrinkPhoto(f); // TH-10: phone photos are made smaller on the phone itself
       if (f.size > 400 * 1024) { err.show("That file is larger than 400 KB. Please use a smaller scan or photo."); return; }
       const mime = f.type || (/\.pdf$/i.test(f.name) ? "application/pdf" : ""); if (!["application/pdf", "image/jpeg", "image/png"].includes(mime)) { err.show("Please choose a PDF, JPG or PNG file."); return; }
       await window.VL.busy(btn, async () => {
@@ -198,7 +213,7 @@
       });
     });
     return [...(S.open === "confirm" ? [] : homeChips()),
-      el("p", { class: "muted" }, `You can add up to ${max} documents (PDF, JPG or PNG, 400 KB each). Please cover any Social Security number or other ID number before you add a photo or scan.`),
+      el("p", { class: "muted" }, `You can add up to ${max} documents (PDF, JPG or PNG, 400 KB each; larger photos are made smaller automatically). Please cover any Social Security number or other ID number before you add a photo or scan.`),
       r.docs.length ? el("ul", { class: "docs", style: "list-style:none;padding:0" }, r.docs.map((d) => el("li", {}, el("span", {}, el("b", {}, window.VL.docLabel(d.docType)), " ", el("span", { class: "muted small" }, d.filename)),
         el("a", { class: "btn ghost small", href: A(`/records/${r.id}/docs/${d.id}`), target: "_blank", rel: "noopener" }, "View"),
         r.status !== "approved" ? el("button", { class: "btn ghost small", type: "button", on: { click: async () => { try { await api("DELETE", A(`/records/${r.id}/docs/${d.id}`)); await loadMe(); draw(S.open || "docs"); } catch (x) { fail(x); } } } }, "Remove") : null))) : el("p", { class: "muted" }, "No documents added yet."),
